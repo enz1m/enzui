@@ -669,6 +669,18 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         {
             self.tokens.window_radius = 0.0;
         }
+        // No floating inset either when the window fills its space (maximized, fullscreen or
+        // tiled), as every app window on a phone does: the inset would leave a margin round the app.
+        if self.maximized
+            || self.fullscreen
+            || self.desktop.maximized
+            || self.desktop.fullscreen
+            || self.desktop.tiled.any()
+        {
+            self.tokens.edge_inset = Some(0.0);
+            // and panes meeting the window edge square too (no rounded notch at the corners)
+            self.tokens.pane_radius = 0.0;
+        }
         crate::window_frame_clip::publish(
             self.tokens_normalized().window_radius,
             !self.draws_no_window_chrome(),
