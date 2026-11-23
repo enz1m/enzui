@@ -36,6 +36,20 @@ pub fn is_phone() -> bool {
     })
 }
 
+static WINDOW_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The app window's height (logical px), as last resized (0: not known yet)
+pub fn note_window_height(height: f32) {
+    WINDOW_HEIGHT.store(height.max(0.0) as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The on-screen keyboard is up (the compositor shrank the window for it): a phone's bottom
+/// navigation steps aside like Android's and iOS's
+pub fn keyboard_up() -> bool {
+    let h = WINDOW_HEIGHT.load(std::sync::atomic::Ordering::Relaxed);
+    is_phone() && h > 0 && h < 520
+}
+
 /// Use the phone layout for a window this wide: on a phone, or narrow anywhere
 pub fn is_compact(window_width: f32) -> bool {
     is_phone() || (window_width > 0.0 && window_width < COMPACT_WIDTH)
@@ -83,6 +97,9 @@ fn semibold() -> Font {
 
 /// Bottom navigation bar (Material 3 / iOS tab bar): icon in a pill when selected, label under it
 pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> Element<'a, Message> {
+    if keyboard_up() {
+        return Space::new().height(Length::Fixed(0.0)).into();
+    }
     let mut bar = row![].width(Length::Fill);
     for item in items {
         let selected = item.selected;
