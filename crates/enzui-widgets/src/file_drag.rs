@@ -295,7 +295,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
                     .or_else(|| (!viewport.contains(*position)).then_some(*position))
                     .map(|position| (position, None))
             }
-            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+            // Phone: a finger moving is a scroll, never a file drag (otherwise a slow scroll that
+            // began on a folder row would become a native Move into whatever folder it ended over)
+            Event::Touch(touch::Event::FingerMoved { id, position }) if !crate::phone::is_phone() => {
                 Some((*position, Some(*id)))
             }
             _ => None,
