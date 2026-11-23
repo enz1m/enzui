@@ -633,9 +633,12 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             tokens.titlebar_height = tokens
                 .titlebar_height
                 .max(ISLAND_HEIGHT + 2.0 * ISLAND_MARGIN);
-            tokens.window_radius = tokens
-                .window_radius
-                .max(ISLAND_HEIGHT / 2.0 + ISLAND_MARGIN);
+            // (a phone's window fills the screen square: no corner to match the island to)
+            if !crate::phone::is_phone() {
+                tokens.window_radius = tokens
+                    .window_radius
+                    .max(ISLAND_HEIGHT / 2.0 + ISLAND_MARGIN);
+            }
         }
         tokens
     }
