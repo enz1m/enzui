@@ -225,7 +225,10 @@ impl<'a, Message: Clone + 'a> EnzMenuRow<'a, Message> {
     /// Set the trailing shortcut hint and its native accessibility property
     /// (for example, `"Ctrl+S"`). An empty hint is omitted from both.
     pub fn trailing(mut self, s: impl Into<String>) -> Self {
-        self.trailing = s.into();
+        // a phone has no keyboard shortcuts to hint at ("Ctrl+X" only clutters a touch menu)
+        if !crate::phone::is_phone() {
+            self.trailing = s.into();
+        }
         self
     }
 
