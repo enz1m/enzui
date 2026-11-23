@@ -704,6 +704,12 @@ pub enum MenuKey {
     CloseSubmenu,
 }
 
+/// The session is a phone (`ENZ_FORM_FACTOR=phone`, see `enzui_widgets::phone`)
+fn phone_session() -> bool {
+    static PHONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PHONE.get_or_init(|| std::env::var("ENZ_FORM_FACTOR").is_ok_and(|v| v.eq_ignore_ascii_case("phone")))
+}
+
 /// Decodes a keypress for an open menu.
 ///
 /// Unclaimed keys and keys modified by Ctrl, Alt, or Logo return `None` so application chords can bubble. Shift remains menu-owned, and Escape dismisses regardless of modifiers.
@@ -719,6 +725,13 @@ pub fn key_for_open_menu(event: &keyboard::Event) -> Option<MenuKey> {
     };
     // Check Escape first so modifiers cannot prevent menu dismissal.
     if matches!(pressed, keyboard::Key::Named(key::Named::Escape)) {
+        return Some(MenuKey::Dismiss);
+    }
+    // Phone: the system Back (Alt+Left from the compositor, or a Back key) closes the menu first
+    if phone_session()
+        && (matches!(pressed, keyboard::Key::Named(key::Named::BrowserBack | key::Named::GoBack))
+            || (modifiers.alt() && matches!(pressed, keyboard::Key::Named(key::Named::ArrowLeft))))
+    {
         return Some(MenuKey::Dismiss);
     }
     if modifiers.control() || modifiers.alt() || modifiers.logo() {
