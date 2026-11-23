@@ -66,6 +66,7 @@ impl ExternalImage {
         self
     }
 
+
     /// How the image fits the widget's bounds; [`ContentFit::Contain`] by
     /// default.
     #[must_use]
