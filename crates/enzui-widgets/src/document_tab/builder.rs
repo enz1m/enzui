@@ -70,7 +70,7 @@ pub fn enz_document_tab<Message: Clone>(
         focused: false,
         close_visible: true,
         fill_width: false,
-        tab_height: DEFAULT_TAB_HEIGHT,
+        tab_height: enzui_theme::control_scale::control_px(DEFAULT_TAB_HEIGHT),
         tab_min_width: DEFAULT_TAB_MIN_WIDTH,
         tab_max_width: DEFAULT_TAB_MAX_WIDTH,
         tab_radius: enzui_theme::text_defaults::shape_radius(|s| s.tab),

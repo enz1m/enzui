@@ -83,8 +83,9 @@ impl MenuRowTokens {
             separator: p.border,
             check_accent: p.accent,
             focus_ring: p.focus_ring,
-            row_height: ui_px(28.0),
-            row_height_two_line: ui_px(46.0),
+            // a touch screen's theme lifts the control scale: finger-sized menu items
+            row_height: enzui_theme::control_scale::control_px(ui_px(28.0)),
+            row_height_two_line: enzui_theme::control_scale::control_px(ui_px(46.0)),
             row_radius: 6.0,
             background_inset_y: 1.0,
             padding_x: 12.0,

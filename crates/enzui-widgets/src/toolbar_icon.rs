@@ -130,8 +130,8 @@ impl TitlebarAffordanceTokens {
     /// wins; the floor never becomes glyph size nor changes row geometry.
     #[must_use]
     pub fn effective_control_size(self) -> f32 {
-        self.control_size
-            .max(enzui_theme::SizingTokens::default().min_hit_target)
+        enzui_theme::control_scale::control_px(self.control_size)
+            .max(enzui_theme::control_scale::control_px(enzui_theme::SizingTokens::default().min_hit_target))
     }
 }
 
@@ -234,8 +234,9 @@ impl ToolbarIconTokens {
             pressed_background: p.overlay_pressed(),
             // One geometry authority; consumers apply the hit-target floor
             // after this preferred size.
-            button_size: geometry.control_size,
-            slot_height: geometry.slot_height,
+            // a touch screen's theme lifts the control scale: finger-sized toolbar buttons
+            button_size: enzui_theme::control_scale::control_px(geometry.control_size),
+            slot_height: enzui_theme::control_scale::control_px(geometry.slot_height),
             icon_size: geometry.glyph_size,
             // Dedicated focus-ring token, matching the shared
             // `ButtonTokens::focus_ring` / `focus_ring_width` convention.

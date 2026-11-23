@@ -748,7 +748,7 @@ where
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) {
-        let hit_floor = enzui_theme::SizingTokens::default().min_hit_target;
+        let hit_floor = enzui_theme::control_scale::control_px(enzui_theme::SizingTokens::default().min_hit_target);
 
         // Budget the gap before laying out the switch so the row never
         // exceeds its limits: at widths where the switch would otherwise

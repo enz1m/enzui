@@ -493,6 +493,10 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
             None
         };
 
+        // A touch theme's minimum control height (`sizing.min_control_height`) makes the whole
+        // row a finger-sized target; 0 on the desktop leaves the row at its natural height.
+        let inner = crate::min_height::min_height(inner, enzui_theme::control_scale::min_height())
+            .align_y(iced::Alignment::Center);
         let mut fb = focus_button_maybe_with(inner, on_press).semantics(semantics);
         // Forward a caller-supplied stable id so `focus(id)` reaches the
         // FocusButton that owns focus registration.

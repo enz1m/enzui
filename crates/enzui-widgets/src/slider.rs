@@ -288,7 +288,7 @@ impl SliderGeometry {
     /// custom thumb) — intended. On vertical this is the control's WIDTH: the
     /// 24 px WCAG floor holds on whichever axis is narrow.
     fn hit_thickness(&self) -> f32 {
-        self.row_thickness().max(MIN_HIT_HEIGHT)
+        self.row_thickness().max(enzui_theme::control_scale::control_px(MIN_HIT_HEIGHT))
     }
 
     /// The control's `(width, height)` for a given along-axis length.

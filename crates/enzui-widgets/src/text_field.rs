@@ -57,7 +57,7 @@ impl TextFieldSize {
         // The text and the slot holding it follow the desktop text size.
         let ui = enzui_theme::text_scale::ui_px;
         crate::tokens::FieldSizeTokens {
-            height: ui(tokens.height),
+            height: enzui_theme::control_scale::control_px(ui(tokens.height)),
             text_size: ui(tokens.text_size),
             ..tokens
         }

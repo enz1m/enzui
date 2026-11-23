@@ -216,7 +216,7 @@ pub fn enz_pressable_maybe<'a, Message: Clone + 'a>(
         min_height: None,
         min_height_center: false,
         content_align_x: None,
-        min_hit: crate::accessibility_metrics::DEFAULT_MIN_HIT_TARGET,
+        min_hit: crate::accessibility_metrics::min_hit_target(),
         padding: None,
         embedded: false,
         on_enter: None,

@@ -149,6 +149,18 @@ impl SwitcherTokens {
         }
     }
 
+    /// The heights at the published control scale ([`enzui_theme::control_scale`]): taller
+    /// tabs on a touch screen
+    #[must_use]
+    pub fn at_control_scale(self) -> Self {
+        let scale = enzui_theme::control_scale::control_px;
+        Self {
+            strip_height: scale(self.strip_height),
+            tab_height: scale(self.tab_height + 2.0 * self.padding) - 2.0 * self.padding,
+            ..self
+        }
+    }
+
     /// Normalize dimensions using [`Self::ROUNDED_STRIP`] fallbacks.
     /// Label size must be positive; other dimensions allow zero.
     #[must_use]
@@ -505,7 +517,8 @@ impl<'a, Message: Clone + 'a> EnzViewSwitcher<'a, Message> {
     /// copied directly; [`Self::tokens`] performs explicit normalization.
     pub fn policy(mut self, policy: SwitcherPolicy) -> Self {
         self.policy = policy;
-        self.tokens = policy.tokens;
+        // a touch screen's theme lifts the control scale: finger-sized tabs
+        self.tokens = policy.tokens.at_control_scale();
         self.selection_bounds = policy.selection_bounds;
         self
     }
@@ -556,11 +569,13 @@ impl<'a, Message: Clone + 'a> EnzViewSwitcher<'a, Message> {
     /// twice the track padding, clamped at zero. Nonpositive or nonfinite input
     /// uses [`crate::button_group::DEFAULT_BUTTON_HEIGHT`].
     pub fn button_height(mut self, h: f32) -> Self {
-        let h = enzui_core::metrics::FinitePositive::new_or(
-            h,
-            crate::button_group::DEFAULT_BUTTON_HEIGHT,
-        )
-        .get();
+        let h = enzui_theme::control_scale::control_px(
+            enzui_core::metrics::FinitePositive::new_or(
+                h,
+                crate::button_group::DEFAULT_BUTTON_HEIGHT,
+            )
+            .get(),
+        );
         self.tokens = SwitcherTokens {
             strip_height: h,
             tab_height: (h - 2.0 * self.tokens.padding).max(0.0),
@@ -1060,7 +1075,8 @@ pub(crate) fn switcher_with<'a, Message: Clone + 'a>(
         policy,
         presentation: SwitcherPresentation::default(),
         enabled: true,
-        tokens: policy.tokens,
+        // a touch screen's theme lifts the control scale: finger-sized tabs
+        tokens: policy.tokens.at_control_scale(),
         tab_id_prefix: None,
         selection_bounds: policy.selection_bounds,
         aria_label: None,

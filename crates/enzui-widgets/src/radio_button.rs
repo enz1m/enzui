@@ -202,6 +202,10 @@ where
             None
         };
 
+        // A touch theme's minimum control height (`sizing.min_control_height`) makes the whole
+        // row a finger-sized target; 0 on the desktop leaves the row at its natural height.
+        let inner = crate::min_height::min_height(inner, enzui_theme::control_scale::min_height())
+            .align_y(iced::Alignment::Center);
         let mut fb = focus_button_maybe_with(inner, on_press)
             .embedded(embedded)
             .semantics(semantics)

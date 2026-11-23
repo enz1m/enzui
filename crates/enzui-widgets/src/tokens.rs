@@ -674,7 +674,8 @@ impl ButtonSizeTokens {
     pub fn at_text_scale(self) -> Self {
         let ui = enzui_theme::text_scale::ui_px;
         Self {
-            height: ui(self.height),
+            // a touch screen's theme lifts the control scale: finger-sized buttons
+            height: enzui_theme::control_scale::control_px(ui(self.height)),
             text_size: ui(self.text_size),
             icon_size: ui(self.icon_size),
             ..self

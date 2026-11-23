@@ -80,8 +80,11 @@ impl Default for PreferencesRowTokens {
             // Compact desktop rhythm, as macOS System Settings rows: a
             // control keeps a few pixels above and below, and rows read as a
             // list rather than spaced-out cards.
-            row_height: ui(sizing.control_height + 4.0),
-            row_height_with_subtitle: ui(sizing.control_height + 14.0),
+            // a touch screen's theme lifts the control scale: finger-sized rows
+            row_height: enzui_theme::control_scale::control_px(ui(sizing.control_height + 4.0)),
+            row_height_with_subtitle: enzui_theme::control_scale::control_px(ui(
+                sizing.control_height + 14.0,
+            )),
             row_radius: 6.0,
             padding_x: 10.0,
             gap: 10.0,

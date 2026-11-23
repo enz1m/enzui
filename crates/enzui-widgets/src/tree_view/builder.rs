@@ -109,11 +109,14 @@ pub fn enz_tree_view<Message: Clone>(items: Vec<EnzTreeItem>) -> EnzTreeView<'st
         selected: None,
         selected_key: None,
         aria_label: enzui_core::localization::text("enzui-tree-view-tree"),
-        tree_row_height: enzui_core::metrics::FinitePositive::new_or(
-            enzui_theme::text_defaults::sizing().row_height,
-            ROW_HEIGHT,
-        )
-        .get(),
+        // a touch screen's theme lifts the control scale: finger-sized rows
+        tree_row_height: enzui_theme::control_scale::control_px(
+            enzui_core::metrics::FinitePositive::new_or(
+                enzui_theme::text_defaults::sizing().row_height,
+                ROW_HEIGHT,
+            )
+            .get(),
+        ),
         tree_row_gap: crate::list_row_surface::DEFAULT_ROW_GAP,
         indent_width: INDENT_WIDTH,
         direction: None,
@@ -287,7 +290,9 @@ impl<'a, Message: Clone + 'a> EnzTreeView<'a, Message> {
     }
     /// Row height in px; garbage falls back to 34.
     pub fn tree_row_height(mut self, h: f32) -> Self {
-        self.tree_row_height = enzui_core::metrics::FinitePositive::new_or(h, ROW_HEIGHT).get();
+        self.tree_row_height = enzui_theme::control_scale::control_px(
+            enzui_core::metrics::FinitePositive::new_or(h, ROW_HEIGHT).get(),
+        );
         self
     }
     /// In-cell separation: pitch stays `tree_row_height` (uniform, so scroll

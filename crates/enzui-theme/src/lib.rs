@@ -23,6 +23,7 @@
 //! through the host runtime. Font, material and motion feeds have their own
 //! feature switches.
 //!
+pub mod control_scale;
 pub mod breakpoints;
 pub mod find_match;
 pub mod font_preferences;

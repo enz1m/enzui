@@ -1024,7 +1024,7 @@ impl<'a, Message: Clone + 'a> ActionBarWidget<'a, Message> {
             }
             if let Some(tokens) = tokens {
                 let mut tokens = tokens.sanitized();
-                let floor = enzui_theme::SizingTokens::default().min_hit_target;
+                let floor = enzui_theme::control_scale::control_px(enzui_theme::SizingTokens::default().min_hit_target);
                 tokens.button_size = tokens.button_size.max(tokens.icon_size).max(floor);
                 tokens.slot_height = tokens.slot_height.max(tokens.button_size);
                 button = button.tokens(tokens);

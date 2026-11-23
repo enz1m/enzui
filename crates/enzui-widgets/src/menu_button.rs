@@ -318,7 +318,7 @@ pub fn enz_menu_button<'a, Message: Clone + 'a>(
         split: false,
         split_divider: false,
         enabled: true,
-        height: 30.0,
+        height: enzui_theme::control_scale::control_px(30.0),
         radius: TRIGGER_RADIUS,
         radius_pinned: false,
         arrow_width: 26.0,
@@ -440,7 +440,7 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
 
     /// Trigger height.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = FinitePositive::new_or(height, 30.0).get();
+        self.height = enzui_theme::control_scale::control_px(FinitePositive::new_or(height, 30.0).get());
         self
     }
 

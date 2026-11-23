@@ -54,6 +54,13 @@ pub struct SizingTokens {
 
     /// Minimum touch target, in logical pixels.
     pub touch_target: f32,
+    /// Scale on the heights of interactive controls (buttons, fields, switchers, toolbar
+    /// buttons, menu items, list rows): 1.0 on a desktop, about 1.35 on a phone. Published
+    /// process-wide by the theme integration ([`crate::control_scale`]).
+    pub control_scale: f32,
+    /// Minimum height of an interactive control in logical px after the control scale (0 = no
+    /// minimum); a touch theme sets ~44. Published with the scale ([`crate::control_scale`]).
+    pub min_control_height: f32,
 
     /// Status-bar height, in logical pixels.
     pub statusbar_height: f32,
@@ -123,6 +130,8 @@ impl Default for SizingTokens {
             dialog_width_lg: 640.0,
 
             touch_target: 36.0,
+            control_scale: 1.0,
+            min_control_height: 0.0,
             statusbar_height: 28.0,
 
             icon_xxs: 10.0,

@@ -513,6 +513,8 @@ impl ThemeIntegration {
         let policy = config.fonts.policy().clone();
         let _ = runtime.set_font_policy(policy);
         let _ = text_scale::publish(runtime.text_scale());
+        let _ = enzui_theme::control_scale::publish(runtime.theme().sizing.control_scale);
+        let _ = enzui_theme::control_scale::publish_min_height(runtime.theme().sizing.min_control_height);
         let follows_reduced_motion =
             config.follow_reduced_motion && config.probe == ProbeOverride::None;
         let mut shared = SharedState {
@@ -608,6 +610,8 @@ impl ThemeIntegration {
             ThemeEvent::Loaded(load) => {
                 shared.runtime.accept(load);
                 let _ = text_scale::publish(shared.runtime.text_scale());
+                let _ = enzui_theme::control_scale::publish(shared.runtime.theme().sizing.control_scale);
+                let _ = enzui_theme::control_scale::publish_min_height(shared.runtime.theme().sizing.min_control_height);
             }
             ThemeEvent::OsBootstrap(theme) => {
                 if !shared.saw_live_os {
@@ -652,6 +656,8 @@ impl ThemeIntegration {
                     let scale = settings.text_scale.map(|factor| TextScale::admit(factor).0);
                     let _ = shared.runtime.set_platform_text_scale(scale);
                     let _ = text_scale::publish(shared.runtime.text_scale());
+                let _ = enzui_theme::control_scale::publish(shared.runtime.theme().sizing.control_scale);
+                let _ = enzui_theme::control_scale::publish_min_height(shared.runtime.theme().sizing.min_control_height);
                 }
             }
         }
@@ -859,6 +865,8 @@ impl ThemeIntegration {
         };
         let changed = edit(&mut shared.runtime);
         let _ = text_scale::publish(shared.runtime.text_scale());
+                let _ = enzui_theme::control_scale::publish(shared.runtime.theme().sizing.control_scale);
+                let _ = enzui_theme::control_scale::publish_min_height(shared.runtime.theme().sizing.min_control_height);
         changed
     }
 

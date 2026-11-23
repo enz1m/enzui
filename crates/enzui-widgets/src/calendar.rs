@@ -63,8 +63,14 @@ pub const NAV_SIZE: f32 = 26.0;
 
 /// Half the header control height, in pixels.
 #[must_use]
-pub const fn nav_pill_radius() -> f32 {
-    NAV_SIZE / 2.0
+pub fn nav_pill_radius() -> f32 {
+    nav_size() / 2.0
+}
+
+/// [`NAV_SIZE`] at the published control scale (finger-sized on a touch theme)
+#[must_use]
+pub fn nav_size() -> f32 {
+    enzui_theme::control_scale::control_px(NAV_SIZE)
 }
 
 /// Chevron glyph size in pixels.
@@ -162,7 +168,7 @@ pub fn enz_calendar<'a, Message>(
         on_event: std::rc::Rc::new(on_event),
         on_day_context: None,
         tokens: None,
-        cell_size: CELL_SIZE,
+        cell_size: enzui_theme::control_scale::control_px(CELL_SIZE),
         fill_width: false,
         round_days: false,
         cell_spacing: 0.0,
@@ -877,7 +883,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
         let title = focus_button_maybe_with(
             container(title)
                 .center_x(Length::Fill)
-                .center_y(NAV_SIZE)
+                .center_y(nav_size())
                 .padding(Padding::from([0.0, 6.0])),
             title_message,
         )
@@ -930,10 +936,10 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             );
             focus_button_maybe_with(
                 container(glyph.into_element::<Message>())
-                    .width(NAV_SIZE)
-                    .height(NAV_SIZE)
-                    .center_x(NAV_SIZE)
-                    .center_y(NAV_SIZE),
+                    .width(nav_size())
+                    .height(nav_size())
+                    .center_x(nav_size())
+                    .center_y(nav_size()),
                 message,
             )
             .id(id)
@@ -965,7 +971,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                 container(title)
                     .width(Length::Fill)
                     .center_x(Length::Fill)
-                    .center_y(NAV_SIZE),
+                    .center_y(nav_size()),
                 right_arrow,
             ]
             .align_y(iced::Alignment::Center),
@@ -1007,10 +1013,10 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             );
             focus_button_maybe_with(
                 container(glyph.into_element::<Message>())
-                    .width(NAV_SIZE)
-                    .height(NAV_SIZE)
-                    .center_x(NAV_SIZE)
-                    .center_y(NAV_SIZE),
+                    .width(nav_size())
+                    .height(nav_size())
+                    .center_x(nav_size())
+                    .center_y(nav_size()),
                 message,
             )
             .id(id)
@@ -1061,7 +1067,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                 container(year_label)
                     .width(Length::Fill)
                     .center_x(Length::Fill)
-                    .center_y(NAV_SIZE),
+                    .center_y(nav_size()),
                 year_step(1, NAV_ICON_NEXT),
             ]
             .align_y(iced::Alignment::Center),

@@ -8,13 +8,12 @@
 //! fluid children fill the padded control slot. Content is aligned and clipped
 //! inside the button's focus ring.
 //!
-//! The default requested minimum is [`DEFAULT_MIN_HIT_TARGET`] logical pixels
+//! The default requested minimum is [`DEFAULT_MIN_HIT_TARGET`](crate::accessibility_metrics::DEFAULT_MIN_HIT_TARGET) logical pixels
 //! per axis. Fixed sizes bypass it, and parent constraints can limit layout.
 //! [`EnzClickable::min_hit`] accepts zero to remove the minimum. Provide a label
 //! when content has no usable text name. [`crate::pressable::EnzPressable`] also
 //! supports persistent selection styling.
 
-use crate::accessibility_metrics::DEFAULT_MIN_HIT_TARGET;
 use crate::focus_button::{
     FocusStatus, focus_button_maybe, focus_button_maybe_with, focus_button_maybe_with_point,
 };
@@ -190,7 +189,7 @@ pub fn enz_clickable_maybe<'a, Message: Clone + 'a>(
         padding: Padding::new(0.0),
         radius: 0.0,
         border_width: 0.0,
-        min_hit: DEFAULT_MIN_HIT_TARGET,
+        min_hit: crate::accessibility_metrics::min_hit_target(),
         align_x: None,
         align_y: None,
     }
@@ -334,7 +333,7 @@ impl<'a, Message: Clone + 'a> EnzClickable<'a, Message> {
         self
     }
 
-    /// Set a requested minimum per axis in logical pixels, defaulting to [`DEFAULT_MIN_HIT_TARGET`].
+    /// Set a requested minimum per axis in logical pixels, defaulting to [`DEFAULT_MIN_HIT_TARGET`](crate::accessibility_metrics::DEFAULT_MIN_HIT_TARGET).
     ///
     /// Zero removes the minimum. Invalid values leave the previous value
     /// unchanged. Fixed lengths bypass the minimum, and parent constraints may

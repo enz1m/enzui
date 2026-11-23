@@ -252,7 +252,7 @@ where
         on_activate: Box::new(on_activate),
         group_enabled: true,
         kind: ButtonKind::Secondary,
-        button_height: DEFAULT_BUTTON_HEIGHT,
+        button_height: enzui_theme::control_scale::control_px(DEFAULT_BUTTON_HEIGHT),
         corner_radius: None,
         block: false,
         label_size: enzui_theme::text_scale::ui_px(12.0),
@@ -290,8 +290,9 @@ impl<'a, Message: Clone + 'a> EnzButtonGroup<'a, Message> {
     /// Button height in px. Non-finite or non-positive input falls back to the
     /// shared [`DEFAULT_BUTTON_HEIGHT`].
     pub fn button_height(mut self, h: f32) -> Self {
-        self.button_height =
-            enzui_core::metrics::FinitePositive::new_or(h, DEFAULT_BUTTON_HEIGHT).get();
+        self.button_height = enzui_theme::control_scale::control_px(
+            enzui_core::metrics::FinitePositive::new_or(h, DEFAULT_BUTTON_HEIGHT).get(),
+        );
         self
     }
 

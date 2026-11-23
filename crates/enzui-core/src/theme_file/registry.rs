@@ -630,6 +630,8 @@ fn build() -> Vec<TokenDescriptor> {
         [control_height, min_hit_target, control_min_hit,]
     );
     num_token!(v, sizing, row_height, 0.0, 8192.0, Unit::Px);
+    num_token!(v, sizing, control_scale, 0.75, 2.0, Unit::Ratio);
+    num_token!(v, sizing, min_control_height, 0.0, 96.0, Unit::Px);
     num_group!(
         v,
         sizing,

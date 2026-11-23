@@ -104,7 +104,9 @@ impl ListRowSurfaceTokens {
             focus_ring: p.focus_ring,
             focus_ring_width: enzui_theme::text_defaults::focus_ring_width(),
             text_color: p.text,
-            row_height: enzui_theme::text_defaults::sizing().row_height,
+            row_height: enzui_theme::control_scale::control_px(
+                enzui_theme::text_defaults::sizing().row_height,
+            ),
             row_radius: enzui_theme::text_defaults::shape_radius(|shape| shape.row),
             border_width: 0.0,
             outer_gutter: DEFAULT_OUTER_GUTTER,

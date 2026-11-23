@@ -598,9 +598,12 @@ impl<'a, Message: Clone + 'a> EnzSidebarRow<'a, Message> {
         let row_height = if pinned.is_some() {
             t.row_height
         } else if let Some(sizing) = self.sizing {
-            enzui_core::metrics::FiniteNonNeg::new_or(sizing.sidebar_row_height, t.row_height).get()
+            enzui_theme::control_scale::control_px(
+                enzui_core::metrics::FiniteNonNeg::new_or(sizing.sidebar_row_height, t.row_height).get(),
+            )
         } else {
-            t.row_height
+            // a touch screen's theme lifts the control scale: finger-sized rows
+            enzui_theme::control_scale::control_px(t.row_height)
         };
         // The row-chrome gutter is geometry too — the composed
         // `list_row_surface` consumes it in `layout()`, where iced supplies no

@@ -60,6 +60,13 @@ use iced::Color;
 /// determination — see the module docs).
 pub const DEFAULT_MIN_HIT_TARGET: f32 = 24.0;
 
+/// [`DEFAULT_MIN_HIT_TARGET`] at the published control scale and minimum control height: a
+/// finger-sized floor on a touch theme (`sizing.min_control_height`), 24 px on the desktop.
+#[must_use]
+pub fn min_hit_target() -> f32 {
+    enzui_theme::control_scale::control_px(DEFAULT_MIN_HIT_TARGET)
+}
+
 pub(crate) fn hit_floor(length: iced::Length, floor: f32) -> iced::Length {
     use iced::Length;
     use iced::advanced::graphics::core::length::{Bounds, Constraint};
