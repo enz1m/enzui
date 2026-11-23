@@ -708,6 +708,12 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             geometry.content_width = available.max(0.0);
             geometry.secondary_content_fits = false;
         }
+        if crate::phone::is_phone() {
+            // panes meet the phone's screen edges square (a pane style's own radius would leave
+            // rounded top corners under the status bar)
+            geometry.content_corner_radii = [0.0; 4];
+            geometry.secondary_content_corner_radii = [0.0; 4];
+        }
         geometry
     }
 }

@@ -319,6 +319,11 @@ pub(crate) fn take_own_frame() -> bool {
 
 /// The theme's window shadow for a self-drawn frame, as the platform takes it.
 pub(crate) fn platform_shadow() -> Option<iced::window::Shadow> {
+    // a phone app fills the screen: no cast shadow (the platform would draw it as a rounded
+    // outline round the window)
+    if crate::phone::is_phone() {
+        return None;
+    }
     let shadow = enzui_theme::text_defaults::window_shadow();
     if shadow.is_none() {
         return None;
@@ -401,6 +406,8 @@ where
     Renderer: iced::advanced::Renderer + 'a,
 {
     let radius = RADIUS.with(|cell| cell.replace(0.0));
+    // a phone app fills the screen edge to edge: square
+    let radius = if crate::phone::is_phone() { 0.0 } else { radius };
     crate::rounded_clip::rounded_clip(view, radius)
         .paint_only()
         .into()

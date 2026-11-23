@@ -100,7 +100,12 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                 .material_ink(enzui_theme::MaterialInk::Strong);
         }
         let tokens = self.tokens_normalized();
-        let corners = style.radius_corners_or(tokens.pane_radius);
+        // a phone's panes meet the screen edges square, whatever radius a style pins
+        let corners = if crate::phone::is_phone() {
+            [0.0; 4]
+        } else {
+            style.radius_corners_or(tokens.pane_radius)
+        };
         let pane = surface
             .grain(style.grain)
             .tone(style.tone)
@@ -136,6 +141,11 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     /// The window frame's material: the theme's `window.frame` decides over
     /// the app's [`ShellTokens::frame_material`].
     pub(crate) fn frame_material(&self) -> Option<enzui_theme::MaterialStyle> {
+        // a phone app fills the screen opaquely: no glass window frame (it would show the
+        // wallpaper around the rounded screen corners)
+        if crate::phone::is_phone() {
+            return None;
+        }
         enzui_theme::text_defaults::window_frame().resolve(self.tokens.frame_material)
     }
 

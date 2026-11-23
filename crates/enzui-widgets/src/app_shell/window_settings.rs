@@ -333,6 +333,20 @@ pub fn enz_window_settings_with_frame(
             settings.platform_specific.shadow = crate::window_frame_clip::platform_shadow();
         }
     }
+    if crate::phone::is_phone() {
+        // a phone app fills the screen: no rounded corners to see through, no cast shadow (its
+        // margin would make the compositor shrink the window to fit), no minimum wider than a phone
+        settings.transparent = false;
+        settings.min_size = None;
+        settings.decorations = false;
+        #[cfg(target_os = "linux")]
+        {
+            settings.platform_specific.shadow = Default::default();
+            // app-drawn decorations add resize / shadow margins round the surface; on a phone
+            // they would make the surface wider than the screen and the compositor shrink it to fit
+            settings.platform_specific.app_drawn_decorations = false;
+        }
+    }
     settings
 }
 

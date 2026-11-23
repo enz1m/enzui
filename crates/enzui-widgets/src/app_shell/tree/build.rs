@@ -666,6 +666,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             || self.desktop.maximized
             || self.desktop.fullscreen
             || self.desktop.tiled.any()
+            || crate::phone::is_phone()
         {
             self.tokens.window_radius = 0.0;
         }
@@ -676,10 +677,15 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             || self.desktop.maximized
             || self.desktop.fullscreen
             || self.desktop.tiled.any()
+            || crate::phone::is_phone()
         {
             self.tokens.edge_inset = Some(0.0);
             // and panes meeting the window edge square too (no rounded notch at the corners)
             self.tokens.pane_radius = 0.0;
+        }
+        // a phone's apps are closed by gesture (app switcher), not a window button
+        if crate::phone::is_phone() {
+            self.tokens.show_close = false;
         }
         crate::window_frame_clip::publish(
             self.tokens_normalized().window_radius,
