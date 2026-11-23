@@ -118,6 +118,8 @@ pub struct EnzButton<'a, Message> {
     size_tokens_override: Option<ButtonSizeTokens>,
     min_width: Option<f32>,
     width: Option<Length>,
+    /// Overrides the size token's fixed height (phone keypads fill their rows)
+    height: Option<Length>,
     id: Option<iced::advanced::widget::Id>,
     audit_contrast: bool,
     audit_elision: bool,
@@ -166,6 +168,7 @@ pub fn enz_button<'a, Message>(
         size_tokens_override: None,
         min_width: None,
         width: None,
+        height: None,
         id: None,
         audit_contrast: false,
         audit_elision: false,
@@ -219,6 +222,7 @@ pub fn enz_button_with<'a, Message>(
         size_tokens_override: None,
         min_width: None,
         width: None,
+        height: None,
         id: None,
         audit_contrast: false,
         audit_elision: false,
@@ -258,6 +262,7 @@ pub fn enz_disabled_button<'a, Message: Clone + 'a>(
         size_tokens_override: None,
         min_width: None,
         width: None,
+        height: None,
         id: None,
         audit_contrast: false,
         audit_elision: false,
@@ -299,6 +304,7 @@ pub fn enz_inert_button<'a, Message: Clone + 'a>(
         size_tokens_override: None,
         min_width: None,
         width: None,
+        height: None,
         id: None,
         audit_contrast: false,
         audit_elision: false,
@@ -456,6 +462,12 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
     /// Non-Shrink widths centre content; Fill covers the full allocated hit region.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = Some(width.into());
+        self
+    }
+    /// Set the button height; defaults to the size token's fixed height. A taller button keeps
+    /// its label centred (e.g. a phone keypad whose keys fill their rows).
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.height = Some(height.into());
         self
     }
     /// Set a stable widget ID for focus and routed actions.
@@ -625,7 +637,7 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
             &size_tokens,
             padding_x,
         ))
-        .height(Length::Fixed(size_tokens.height))
+        .height(self.height.unwrap_or(Length::Fixed(size_tokens.height)))
         .relinquish_focus_while(self.relinquish_focus_while_open)
         .reclaim_focus_on_return(self.reclaim_focus_on_return.clone());
         if icon_only(&self.label, &self.icon, self.icon_position) {
