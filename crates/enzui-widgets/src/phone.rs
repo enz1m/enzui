@@ -36,18 +36,24 @@ pub fn is_phone() -> bool {
     })
 }
 
-static WINDOW_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static WINDOW_SIZE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The app window's height (logical px), as last resized (0: not known yet)
-pub fn note_window_height(height: f32) {
-    WINDOW_HEIGHT.store(height.max(0.0) as u32, std::sync::atomic::Ordering::Relaxed);
+/// The app window's size (logical px), as last resized
+pub fn note_window_size(width: f32, height: f32) {
+    let packed = ((width.max(0.0) as u64) << 32) | height.max(0.0) as u64;
+    WINDOW_SIZE.store(packed, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The on-screen keyboard is up (the compositor shrank the window for it): a phone's bottom
-/// navigation steps aside like Android's and iOS's
+/// navigation steps aside like Android's and iOS's.
+///
+/// Judged by the window's shape, which works on any screen size: a portrait phone's app window
+/// is at least ~1.7× as tall as it is wide (16:9 and taller screens); with the enzimOS keyboard
+/// up it is ~1.4× (measured on a 20:9 phone). The cut-off sits between: 1.6×.
 pub fn keyboard_up() -> bool {
-    let h = WINDOW_HEIGHT.load(std::sync::atomic::Ordering::Relaxed);
-    is_phone() && h > 0 && h < 520
+    let packed = WINDOW_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    let (w, h) = ((packed >> 32) as f32, (packed & 0xffff_ffff) as f32);
+    is_phone() && w > 0.0 && h > 0.0 && h < w * 1.6
 }
 
 /// Use the phone layout for a window this wide: on a phone, or narrow anywhere

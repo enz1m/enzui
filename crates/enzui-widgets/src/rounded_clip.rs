@@ -275,9 +275,9 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // the window's height for the phone layout (a keyboard shrinks the window)
+        // the window's size for the phone layout (a keyboard shrinks the window)
         if let Event::Window(iced::window::Event::Resized(size)) = event {
-            crate::phone::note_window_height(size.height);
+            crate::phone::note_window_size(size.width, size.height);
         }
         let radius = tree.state.downcast_ref::<ClipState>().radius.get();
         let cursor = self.masked_cursor(radius, layout.bounds(), cursor);
