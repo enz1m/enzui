@@ -303,6 +303,12 @@ impl<Tag> ChooserSession<Tag> {
         if self.is_pending() {
             return Ok(());
         }
+        // Phone: the in-app chooser (Open, Save, folders), sized for the screen, instead of a
+        // desktop portal dialog: a desktop-sized dialog over a phone app is the wrong shape
+        if crate::phone::is_phone() && self.fallback_enabled {
+            self.open_fallback(tag, operation, &options);
+            return Ok(());
+        }
         let (policy, handle) = match &parent {
             ChooserParent::None => (PortalParent::None, super::ParentHandle::none()),
             ChooserParent::X11 { window, handle } => {
