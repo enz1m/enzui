@@ -1139,7 +1139,8 @@ where
                 bounds,
                 border: Border {
                     color: tokens.border,
-                    width: 1.0,
+                    // a phone shows the picture edge to edge: an outline would frame the screen
+                    width: if crate::phone::is_phone() { 0.0 } else { 1.0 },
                     radius: radius.into(),
                 },
                 shadow: Shadow::default(),
