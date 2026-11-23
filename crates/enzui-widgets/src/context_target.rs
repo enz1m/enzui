@@ -27,6 +27,57 @@ struct State {
     context_menu_pending: bool,
     // Overlay traversal supplies the content-to-window correction missing from update.
     translation: Vector,
+    /// Phone: a finger held still on the target (finger, where it landed in window coordinates,
+    /// since, menu already opened), and where it landed in the target's own coordinates
+    hold: Option<(iced::touch::Finger, Point, std::time::Instant, bool)>,
+    hold_at: Point,
+    /// This target's identity for [`LONG_PRESS_OWNER`] (0 until first pressed)
+    target_id: u64,
+}
+
+thread_local! {
+    /// The innermost target under the finger owns its long press (a row's menu, not the list's
+    /// background menu): presses visit parents first, so the last target to claim it wins
+    static LONG_PRESS_OWNER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+static NEXT_TARGET_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// How long a finger rests on a target before its context menu opens (Android: 400–500 ms)
+const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(450);
+/// How far the finger may drift and still be a long press (a scroll otherwise)
+const LONG_PRESS_SLOP: f32 = 10.0;
+/// The screen-edge strips the system's Back swipe starts in: the compositor takes such a touch
+/// (wl_touch.cancel, which iced doesn't report), so a press there never becomes a long press
+const EDGE_ZONE: f32 = 24.0;
+
+impl State {
+    /// A press still waiting for its long-press moment (the time to wake for)
+    fn long_press_wake(&self) -> Option<std::time::Instant> {
+        match self.hold {
+            Some((_, _, since, false)) if self.owns_long_press() => Some(since + LONG_PRESS),
+            _ => None,
+        }
+    }
+
+    fn owns_long_press(&self) -> bool {
+        self.target_id != 0 && LONG_PRESS_OWNER.with(|o| o.get()) == self.target_id
+    }
+
+    /// The held finger's context menu is due: opens it (once). Measured on the real clock: the
+    /// redraw event's timestamp isn't comparable with `Instant::now()` here.
+    fn long_press_due(&mut self, _frame: std::time::Instant) -> Option<Point> {
+        if !self.owns_long_press() {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        match self.hold.as_mut() {
+            Some((_, _, since, fired)) if !*fired && now.duration_since(*since) >= LONG_PRESS => {
+                *fired = true;
+                Some(self.hold_at)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Capture secondary-button presses within the resolved frame.
@@ -187,6 +238,84 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzContextTarget<
         viewport: &Rectangle,
     ) {
         let child_layout = child_layout(layout, tree);
+        // Phone: a touch long-press is the right click. Tracked before the child sees the event, so
+        // the lift that ends a long press reaches it as a cancel (no tap / open after the menu).
+        if self.enabled && crate::phone::is_phone() {
+            use iced::touch;
+            let state = tree.state.downcast_mut::<State>();
+            match event {
+                // The cursor, not the event's position: scrollables translate the cursor into their
+                // content, not touch positions. The start (window coordinates) is kept to measure drift.
+                Event::Touch(touch::Event::FingerPressed { id, position })
+                    if position.x > EDGE_ZONE && position.x < viewport.x + viewport.width - EDGE_ZONE =>
+                {
+                    if let Some(over) = cursor.position_over(layout.bounds()) {
+                        if state.target_id == 0 {
+                            state.target_id = NEXT_TARGET_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        LONG_PRESS_OWNER.with(|o| o.set(state.target_id));
+                        let now = std::time::Instant::now();
+                        state.hold = Some((*id, *position, now, false));
+                        state.hold_at = over;
+                        shell.request_redraw_at(iced::window::RedrawRequest::At(now + LONG_PRESS));
+                    }
+                }
+                Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                    if state.hold.is_some_and(|(f, start, _, fired)| f == *id && !fired && start.distance(*position) > LONG_PRESS_SLOP) {
+                        state.hold = None;
+                    }
+                }
+                Event::Touch(touch::Event::FingerLifted { id, position } | touch::Event::FingerLost { id, position }) => {
+                    if let Some((f, _, since, fired)) = state.hold
+                        && f == *id
+                    {
+                        state.hold = None;
+                        // held long enough but no frame came to open the menu while holding: open
+                        // it now, at the lift (a lift, not a cancel)
+                        let owner = state.owns_long_press();
+                        let fired = fired && owner;
+                        let late = owner
+                            && !fired
+                            && since.elapsed() >= LONG_PRESS
+                            && matches!(event, Event::Touch(touch::Event::FingerLifted { .. }));
+                        if late {
+                            let translation = state.translation;
+                            shell.publish((self.on_right_click)(to_window(state.hold_at, translation)));
+                            shell.request_redraw();
+                        }
+                        if fired || late {
+                            let lost = Event::Touch(touch::Event::FingerLost { id: *id, position: *position });
+                            self.child.as_widget_mut().update(
+                                &mut tree.children[0],
+                                &lost,
+                                child_layout,
+                                cursor,
+                                renderer,
+                                shell,
+                                viewport,
+                            );
+                            shell.capture_event();
+                            return;
+                        }
+                    }
+                }
+                // Back (Alt+Left from the compositor) or any key: a held press is over
+                Event::Keyboard(iced::keyboard::Event::KeyPressed { .. }) => {
+                    state.hold = None;
+                }
+                Event::Window(iced::window::Event::RedrawRequested(now)) => {
+                    if let Some(at) = state.long_press_due(*now) {
+                        let translation = state.translation;
+                        shell.publish((self.on_right_click)(to_window(at, translation)));
+                        shell.request_redraw();
+                    } else if let Some(wake) = state.long_press_wake() {
+                        // an earlier "next frame" request superseded the timed one: ask again
+                        shell.request_redraw_at(iced::window::RedrawRequest::At(wake));
+                    }
+                }
+                _ => {}
+            }
+        }
         self.child.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -231,6 +360,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzContextTarget<
     fn frame_interest(&self, tree: &Tree) -> bool {
         (self.enabled && self.id.is_some())
             || tree.state.downcast_ref::<State>().context_menu_pending
+            || tree.state.downcast_ref::<State>().hold.is_some_and(|h| !h.3)
             || crate::frame_routing::interest_opaque(tree)
     }
 
@@ -261,6 +391,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzContextTarget<
             let centre = to_window(layout.bounds().center(), state.translation);
             shell.publish((self.on_right_click)(centre));
             shell.request_redraw();
+        }
+        if self.enabled
+            && let Event::Window(iced::window::Event::RedrawRequested(now)) = event
+        {
+            if let Some(at) = state.long_press_due(*now) {
+                let translation = state.translation;
+                shell.publish((self.on_right_click)(to_window(at, translation)));
+                shell.request_redraw();
+            } else if let Some(wake) = state.long_press_wake() {
+                shell.request_redraw_at(iced::window::RedrawRequest::At(wake));
+            }
         }
     }
 
