@@ -1,0 +1,275 @@
+//! Phone presentation.
+//!
+//! Desktop enzUI apps keep their sections in a sidebar or a titlebar switcher and their actions in
+//! titlebar buttons. On a phone those sit out of thumb reach and are small, so a phone layout
+//! moves them:
+//!
+//! - top-level sections go to a [bottom navigation bar](enz_bottom_nav)
+//! - sub-pages are full-screen pages with a [header that has a back button](enz_page_header); the
+//!   system back gesture (delivered as Alt+Left, see [`is_back_key`]) does the same as that button
+//! - root pages start with a [large title](enz_large_title)
+//!
+//! Whether to use the phone layout is [`is_phone`] (the session says so: `ENZ_FORM_FACTOR=phone`,
+//! set by the enzimOS phone shell) or [`is_compact`] (a narrow window anywhere). Apps choose their
+//! layout from that; the same app on a desktop is unchanged.
+
+use std::sync::OnceLock;
+
+use iced::widget::{Space, button, column, container, row, text};
+use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding};
+
+use crate::enz_icon;
+use crate::theme_lookup::palette;
+
+/// Width below which a window gets the phone layout even on a desktop
+pub const COMPACT_WIDTH: f32 = 600.0;
+/// Room left under the bottom navigation bar for the system gesture handle
+pub const GESTURE_INSET: f32 = 14.0;
+/// Minimum touch target (Material / Apple HIG: 44–48)
+pub const TOUCH: f32 = 48.0;
+
+/// The session is a phone (`ENZ_FORM_FACTOR=phone`)
+pub fn is_phone() -> bool {
+    static PHONE: OnceLock<bool> = OnceLock::new();
+    *PHONE.get_or_init(|| {
+        std::env::var("ENZ_FORM_FACTOR").map(|v| v.eq_ignore_ascii_case("phone")).unwrap_or(false)
+    })
+}
+
+/// Use the phone layout for a window this wide: on a phone, or narrow anywhere
+pub fn is_compact(window_width: f32) -> bool {
+    is_phone() || (window_width > 0.0 && window_width < COMPACT_WIDTH)
+}
+
+/// The system back (the phone's back gesture arrives as Alt+Left; also the Back media key)
+pub fn is_back_key(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> bool {
+    use iced::keyboard::{Key, key::Named};
+    match key {
+        Key::Named(Named::ArrowLeft) => modifiers.alt(),
+        Key::Named(Named::BrowserBack) | Key::Named(Named::GoBack) => true,
+        _ => false,
+    }
+}
+
+/// One destination of the bottom navigation bar
+pub struct NavItem<Message> {
+    /// Icon name (enzUI / lucide)
+    pub icon: &'static str,
+    /// Label under the icon
+    pub label: String,
+    /// This is the current section
+    pub selected: bool,
+    /// Message when tapped
+    pub on_press: Message,
+    /// A count shown on the icon (unread, updates, …)
+    pub badge: Option<u32>,
+}
+
+impl<Message> NavItem<Message> {
+    /// A destination
+    pub fn new(icon: &'static str, label: impl Into<String>, selected: bool, on_press: Message) -> Self {
+        Self { icon, label: label.into(), selected, on_press, badge: None }
+    }
+    /// Show a count on the icon (0 shows none)
+    pub fn badge(mut self, n: u32) -> Self {
+        self.badge = (n > 0).then_some(n);
+        self
+    }
+}
+
+fn semibold() -> Font {
+    Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }
+}
+
+/// Bottom navigation bar (Material 3 / iOS tab bar): icon in a pill when selected, label under it
+pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> Element<'a, Message> {
+    let mut bar = row![].width(Length::Fill);
+    for item in items {
+        let selected = item.selected;
+        let icon_el: Element<'a, Message> = {
+            let glyph = container(
+                enz_icon(item.icon)
+                    .size(22.0)
+                    .tint_resolved(move |theme| {
+                        let p = palette(theme);
+                        if selected { p.accent } else { p.text_muted }
+                    })
+                    .into_element(),
+            )
+                .center_x(Length::Fixed(60.0))
+                .padding([5, 0])
+                .style(move |theme: &iced::Theme| {
+                    let p = palette(theme);
+                    container::Style {
+                        background: selected.then(|| Background::Color(Color { a: 0.18, ..p.accent })),
+                        border: Border { radius: 16.0.into(), ..Default::default() },
+                        text_color: Some(if selected { p.accent } else { p.text_muted }),
+                        ..Default::default()
+                    }
+                });
+            match item.badge {
+                None => glyph.into(),
+                Some(n) => iced::widget::stack![
+                    glyph,
+                    container(
+                        container(text(if n > 99 { "99+".to_owned() } else { n.to_string() }).size(10.0).font(semibold()))
+                            .padding([1, 5])
+                            .style(|theme: &iced::Theme| {
+                                let p = palette(theme);
+                                container::Style {
+                                    background: Some(Background::Color(p.danger)),
+                                    border: Border { radius: 8.0.into(), ..Default::default() },
+                                    text_color: Some(Color::WHITE),
+                                    ..Default::default()
+                                }
+                            })
+                    )
+                    .width(Length::Fixed(60.0))
+                    .align_x(Alignment::End)
+                    .padding(Padding { top: 0.0, right: 8.0, bottom: 0.0, left: 0.0 }),
+                ]
+                .into(),
+            }
+        };
+        let label = text(item.label).size(12.0).font(if selected { semibold() } else { Font::DEFAULT }).style(move |theme: &iced::Theme| {
+            let p = palette(theme);
+            text::Style { color: Some(if selected { p.text } else { p.text_muted }) }
+        });
+        bar = bar.push(
+            button(column![icon_el, label].spacing(3).align_x(Alignment::Center))
+                .on_press(item.on_press)
+                .padding([7, 0])
+                .width(Length::Fill)
+                .style(|_, _| button::Style { background: None, ..Default::default() }),
+        );
+    }
+    container(bar)
+        .padding(Padding { top: 2.0, right: 6.0, bottom: GESTURE_INSET, left: 6.0 })
+        .width(Length::Fill)
+        .style(|theme: &iced::Theme| {
+            let p = palette(theme);
+            container::Style {
+                background: Some(Background::Color(p.surface_alt)),
+                border: Border { color: p.border, width: 0.0, radius: 0.0.into() },
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
+/// A round header button (back, close, an action): 44 px target, a wash when pressed
+pub fn enz_header_button<'a, Message: Clone + 'a>(icon: &'static str, on_press: Message) -> Element<'a, Message> {
+    button(container(enz_icon(icon).size(22.0).tint_resolved(|theme| palette(theme).text).into_element()).center_x(Length::Fixed(44.0)).center_y(Length::Fixed(44.0)))
+        .on_press(on_press)
+        .padding(0)
+        .style(|theme: &iced::Theme, status| {
+            let p = palette(theme);
+            button::Style {
+                background: matches!(status, button::Status::Pressed).then(|| Background::Color(p.surface_selected)),
+                border: Border { radius: 22.0.into(), ..Default::default() },
+                text_color: p.text,
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
+/// A sub-page's header: back button, title, trailing actions
+pub fn enz_page_header<'a, Message: Clone + 'a>(
+    title: impl Into<String>,
+    on_back: Option<Message>,
+    trailing: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut r = row![].spacing(4).align_y(Alignment::Center).height(Length::Fixed(56.0));
+    match on_back {
+        Some(m) => r = r.push(enz_header_button("arrow-left", m)),
+        None => r = r.push(Space::new().width(Length::Fixed(12.0))),
+    }
+    r = r.push(
+        text(title.into())
+            .size(20.0)
+            .font(semibold())
+            .wrapping(text::Wrapping::None)
+            .width(Length::Fill)
+            .style(|theme: &iced::Theme| text::Style { color: Some(palette(theme).text) }),
+    );
+    for t in trailing {
+        r = r.push(t);
+    }
+    container(r).padding(Padding { top: 0.0, right: 6.0, bottom: 0.0, left: 4.0 }).width(Length::Fill).into()
+}
+
+/// A root page's large title (with optional trailing actions)
+pub fn enz_large_title<'a, Message: Clone + 'a>(title: impl Into<String>, trailing: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let mut r = row![
+        text(title.into())
+            .size(30.0)
+            .font(Font { weight: iced::font::Weight::Bold, ..Font::DEFAULT })
+            .width(Length::Fill)
+            .style(|theme: &iced::Theme| text::Style { color: Some(palette(theme).text) })
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    for t in trailing {
+        r = r.push(t);
+    }
+    container(r).padding(Padding { top: 8.0, right: 8.0, bottom: 6.0, left: 18.0 }).width(Length::Fill).into()
+}
+
+/// Horizontal chips to pick a sub-section (what a desktop sidebar listed), scrolls sideways
+pub fn enz_chip_bar<'a, Message: Clone + 'a>(chips: Vec<(String, bool, Message)>) -> Element<'a, Message> {
+    let mut r = row![].spacing(8).padding(Padding { top: 4.0, right: 16.0, bottom: 8.0, left: 16.0 });
+    for (label, on, msg) in chips {
+        r = r.push(
+            button(container(text(label).size(14.0).font(if on { semibold() } else { Font::DEFAULT })).padding([8, 16]))
+                .on_press(msg)
+                .padding(0)
+                .style(move |theme: &iced::Theme, status| {
+                    let p = palette(theme);
+                    let pressed = matches!(status, button::Status::Pressed);
+                    button::Style {
+                        background: Some(Background::Color(if on {
+                            Color { a: 0.20, ..p.accent }
+                        } else if pressed {
+                            p.surface_selected
+                        } else {
+                            p.surface_hover
+                        })),
+                        border: Border { radius: 18.0.into(), ..Default::default() },
+                        text_color: if on { p.accent } else { p.text },
+                        ..Default::default()
+                    }
+                }),
+        );
+    }
+    iced::widget::scrollable(r)
+        .direction(iced::widget::scrollable::Direction::Horizontal(
+            iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
+        ))
+        .width(Length::Fill)
+        .into()
+}
+
+/// The phone page frame: header on top, content filling, bottom navigation under it
+pub fn enz_phone_frame<'a, Message: Clone + 'a>(
+    header: Option<Element<'a, Message>>,
+    content: Element<'a, Message>,
+    bottom: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut col = column![].width(Length::Fill).height(Length::Fill);
+    if let Some(h) = header {
+        col = col.push(h);
+    }
+    col = col.push(container(content).width(Length::Fill).height(Length::Fill));
+    if let Some(b) = bottom {
+        col = col.push(b);
+    }
+    container(col)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(Background::Color(palette(theme).background)),
+            ..Default::default()
+        })
+        .into()
+}
