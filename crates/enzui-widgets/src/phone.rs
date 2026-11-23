@@ -266,11 +266,33 @@ pub fn enz_chip_bar<'a, Message: Clone + 'a>(chips: Vec<(String, bool, Message)>
         );
     }
     iced::widget::scrollable(r)
+        .id(CHIP_BAR_ID)
         .direction(iced::widget::scrollable::Direction::Horizontal(
             iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
         ))
         .width(Length::Fill)
         .into()
+}
+
+/// The [`enz_chip_bar`]'s scrollable (one chip bar per page)
+pub const CHIP_BAR_ID: &str = "enz-chip-bar";
+
+/// Scroll the [`enz_chip_bar`] so chip `index` of `labels` is in view (return it from the update
+/// that selected the chip). The chip's position is estimated from the labels; the bar clamps the
+/// rest, so the last chips simply scroll the bar to its end.
+pub fn reveal_chip<T>(labels: &[&str], index: usize) -> iced::Task<T> {
+    // chip = label (≈ 7.6 px a character at 14 px) + 32 padding, 8 apart, after a 16 inset
+    let before: f32 = labels
+        .iter()
+        .take(index)
+        .map(|l| l.chars().count() as f32 * 7.6 + 32.0 + 8.0)
+        .sum();
+    let x = (before - 16.0).max(0.0);
+    iced::widget::operation::scroll_to(
+        CHIP_BAR_ID,
+        iced::widget::operation::AbsoluteOffset { x: Some(x), y: None },
+        iced::widget::operation::Animation::Instant,
+    )
 }
 
 /// The phone page frame: header on top, content filling, bottom navigation under it
