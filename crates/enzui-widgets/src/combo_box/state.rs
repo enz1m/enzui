@@ -18,6 +18,9 @@ pub(crate) struct ComboState {
     pub(crate) window_key: u64,
     /// The search query the list was last filtered by.
     pub(crate) query: String,
+    /// Phone: where a finger went down on the closed trigger. The list opens when it lifts
+    /// there, so a scroll that starts on the field does not open it.
+    pub(crate) touch_down: Option<iced::Point>,
     /// The list unrolling as it opens.
     pub(crate) reveal: crate::anchored_overlay::PopupReveal,
     /// The widest row's width, keyed by the options it was measured for.

@@ -875,7 +875,38 @@ where
 
         let trigger = self.trigger_bounds(layout, &tree.children[0].children);
 
-        if let Some(hit) = enzui_core::focus::press_focus_from_cursor(event, cursor, trigger) {
+        let mut hit = enzui_core::focus::press_focus_from_cursor(event, cursor, trigger);
+        if crate::phone::is_phone() {
+            use iced::touch::Event as T;
+            const SLOP: f32 = 10.0;
+            let state = tree.state.downcast_mut::<ComboState>();
+            match event {
+                iced::Event::Touch(T::FingerPressed { position, .. })
+                    if !state.open && trigger.contains(*position) =>
+                {
+                    state.touch_down = Some(*position);
+                    hit = None;
+                }
+                iced::Event::Touch(T::FingerMoved { position, .. }) => {
+                    if state.touch_down.is_some_and(|d| d.distance(*position) > SLOP) {
+                        state.touch_down = None;
+                    }
+                }
+                iced::Event::Touch(T::FingerLifted { position, .. }) => {
+                    if state
+                        .touch_down
+                        .take()
+                        .is_some_and(|d| d.distance(*position) <= SLOP)
+                        && trigger.contains(*position)
+                    {
+                        hit = Some(enzui_core::focus::PressFocus::Take);
+                    }
+                }
+                iced::Event::Touch(T::FingerLost { .. }) => state.touch_down = None,
+                _ => {}
+            }
+        }
+        if let Some(hit) = hit {
             use enzui_core::focus::PressFocus;
             let mut opened_at: Option<usize> = None;
             let state = tree.state.downcast_mut::<ComboState>();
