@@ -30,20 +30,42 @@ pub const TOUCH: f32 = 48.0;
 /// The smallest a dense surface's icon button gets on a phone (a row's close / action buttons)
 pub const MIN_TAP: f32 = 40.0;
 
-/// The session is a phone (`ENZ_FORM_FACTOR=phone`)
+/// Width (logical px) from which a phone app's window gets its desktop layout after all: it is
+/// shown on a desktop (the phone's desktop mode forwards its apps there), not on the phone's own
+/// screen (~400 wide upright, ~800 in landscape)
+pub const DESKTOP_WIDTH: f32 = 900.0;
+
+/// Use the phone layout: the session is a phone (`ENZ_FORM_FACTOR=phone`) and the window isn't a
+/// wide one on a desktop. Moving between the two switches the layout live (see
+/// [`note_window_size`]).
 pub fn is_phone() -> bool {
+    phone_session() && !on_desktop()
+}
+
+/// The session is a phone (`ENZ_FORM_FACTOR=phone`)
+fn phone_session() -> bool {
     static PHONE: OnceLock<bool> = OnceLock::new();
     *PHONE.get_or_init(|| {
         std::env::var("ENZ_FORM_FACTOR").map(|v| v.eq_ignore_ascii_case("phone")).unwrap_or(false)
     })
 }
 
+/// The window is a wide landscape one (an app forwarded to a desktop)
+fn on_desktop() -> bool {
+    let packed = WINDOW_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    let (w, h) = ((packed >> 32) as f32, (packed & 0xffff_ffff) as f32);
+    w >= DESKTOP_WIDTH && w > h
+}
+
 static WINDOW_SIZE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The app window's size (logical px), as last resized
-pub fn note_window_size(width: f32, height: f32) {
+/// The app window's size (logical px), as last resized; true if that changed [`is_phone`] (the
+/// caller rebuilds the app's widgets then)
+pub fn note_window_size(width: f32, height: f32) -> bool {
+    let before = is_phone();
     let packed = ((width.max(0.0) as u64) << 32) | height.max(0.0) as u64;
     WINDOW_SIZE.store(packed, std::sync::atomic::Ordering::Relaxed);
+    is_phone() != before
 }
 
 /// The on-screen keyboard is up (the compositor shrank the window for it): a phone's bottom

@@ -275,9 +275,12 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // the window's size for the phone layout (a keyboard shrinks the window)
+        // the window's size for the phone layout (a keyboard shrinks the window; a phone app shown
+        // on a desktop gets its desktop layout): the app's view again when that flips
         if let Event::Window(iced::window::Event::Resized(size)) = event {
-            crate::phone::note_window_size(size.width, size.height);
+            if crate::phone::note_window_size(size.width, size.height) {
+                shell.invalidate_widgets();
+            }
         }
         let radius = tree.state.downcast_ref::<ClipState>().radius.get();
         let cursor = self.masked_cursor(radius, layout.bounds(), cursor);
