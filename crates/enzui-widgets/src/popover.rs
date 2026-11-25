@@ -151,6 +151,13 @@ impl<'a, Message: Clone + 'a> EnzPopover<'a, Message> {
             .gap(POPOVER_GAP)
             .alignment(self.alignment)
             .direction(direction);
+        // a phone's screen edges are rounded and are where the Back swipe starts: panels keep
+        // clear of them
+        let placement = if crate::phone::is_phone() {
+            placement.insets(iced::Padding::from([0.0, 6.0]))
+        } else {
+            placement
+        };
         let material = self.material;
         let padding = self.padding;
         let width = self.width;

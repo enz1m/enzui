@@ -500,9 +500,13 @@ impl<'a, Message: Clone + 'a> EnzToolbarIcon<'a, Message> {
     /// the scan probe.
     pub fn into_element(self) -> Element<'a, Message> {
         let material = self.material;
-        let radius: f32 = self
-            .size_override
-            .map_or(14.0, |(control, _)| control / 2.0);
+        let radius: f32 = self.size_override.map_or(14.0, |(control, _)| {
+            if crate::phone::is_phone() {
+                control.max(crate::phone::MIN_TAP) / 2.0
+            } else {
+                control / 2.0
+            }
+        });
         crate::glass::wrap(self.build_element(), material, radius)
     }
 
@@ -558,7 +562,14 @@ impl<'a, Message: Clone + 'a> EnzToolbarIcon<'a, Message> {
                 variant: self.variant,
             },
             box_size: self.size_override.map_or(geom.button_size, |(control, _)| {
-                enzui_core::metrics::FiniteNonNeg::new_or(control, geom.button_size).get()
+                let control =
+                    enzui_core::metrics::FiniteNonNeg::new_or(control, geom.button_size).get();
+                // a dense surface's explicit size is still a finger's target on a phone
+                if crate::phone::is_phone() {
+                    control.max(crate::phone::MIN_TAP)
+                } else {
+                    control
+                }
             }),
             icon_size: self.size_override.map_or(geom.icon_size, |(_, glyph)| {
                 enzui_core::metrics::FiniteNonNeg::new_or(glyph, geom.icon_size).get()

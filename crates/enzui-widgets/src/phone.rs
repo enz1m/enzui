@@ -27,6 +27,8 @@ pub const COMPACT_WIDTH: f32 = 600.0;
 pub const GESTURE_INSET: f32 = 14.0;
 /// Minimum touch target (Material / Apple HIG: 44–48)
 pub const TOUCH: f32 = 48.0;
+/// The smallest a dense surface's icon button gets on a phone (a row's close / action buttons)
+pub const MIN_TAP: f32 = 40.0;
 
 /// The session is a phone (`ENZ_FORM_FACTOR=phone`)
 pub fn is_phone() -> bool {

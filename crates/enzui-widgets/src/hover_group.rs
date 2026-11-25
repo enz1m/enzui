@@ -133,7 +133,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzHoverGroup<'_,
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) {
         if let Some(builder) = &self.builder {
-            let hovered = tree.state.downcast_ref::<State>().hovered;
+            // a finger never hovers: on a phone the hover-revealed content (close buttons,
+            // row actions) is always out; hover still tints the chrome
+            let hovered = tree.state.downcast_ref::<State>().hovered || crate::phone::is_phone();
             self.content = builder(hovered);
             tree.diff_children(std::slice::from_mut(&mut self.content));
         }
@@ -357,7 +359,7 @@ where
     E: Into<Element<'a, Message>>,
 {
     let builder: ContentFn<'a, Message> = Box::new(move |hovered| build(hovered).into());
-    let content = builder(false);
+    let content = builder(crate::phone::is_phone());
     EnzHoverGroup {
         content,
         builder: Some(builder),
