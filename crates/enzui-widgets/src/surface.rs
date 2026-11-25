@@ -362,6 +362,7 @@ pub struct EnzSurface<'a, Message> {
     material_tint_opacity: Option<f32>,
     grain: enzui_theme::GrainSpec,
     backdrop: crate::desktop_glass::Backdrop,
+    static_backdrop: u64,
     window_frame: bool,
     fill_override: Option<Color>,
     border_color_override: Option<Color>,
@@ -616,6 +617,16 @@ impl<'a, Message: 'a> EnzSurface<'a, Message> {
         self
     }
 
+    /// Declare the backdrop beneath this material static while `key` (non-zero)
+    /// stays the same: a wallpaper behind Home's cards, say. The renderer may then
+    /// blur the whole backdrop once and reuse it wherever the surface moves, so
+    /// only use it when nothing else is painted beneath. Has no effect without
+    /// [`Self::material`].
+    pub fn static_backdrop(mut self, key: u64) -> Self {
+        self.static_backdrop = key;
+        self
+    }
+
     /// A window's frame (the app shell's backdrop layer): with
     /// [`Backdrop::Window`](crate::desktop_glass::Backdrop::Window) glass,
     /// opaque wherever the compositor does not paint it, and its content
@@ -755,6 +766,7 @@ impl<'a, Message: 'a> EnzSurface<'a, Message> {
         let material_policy = self.material_policy;
         let glass_ink = self.glass_ink;
         let backdrop = self.backdrop;
+        let static_backdrop = self.static_backdrop;
         let window_frame = self.window_frame;
         let padding = self.resolved_padding();
         let pinned = self.tokens;
@@ -927,6 +939,7 @@ impl<'a, Message: 'a> EnzSurface<'a, Message> {
             )
             .policy(material_policy)
             .backdrop(backdrop)
+            .static_backdrop(static_backdrop)
             .window_frame(window_frame)
             .outset(padding)
             .style(style)
@@ -1026,6 +1039,7 @@ pub fn enz_surface<'a, Message: 'a>(
         material_tint_opacity: None,
         grain: enzui_theme::GrainSpec::None,
         backdrop: crate::desktop_glass::Backdrop::App,
+        static_backdrop: 0,
         window_frame: false,
         fill_override: None,
         border_color_override: None,

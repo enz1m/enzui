@@ -390,6 +390,7 @@ impl MaterialTokens {
             protected_inset: tokens.protected_inset,
             probe: 0,
             measure_only: false,
+            backdrop_key: 0,
         }
     }
 

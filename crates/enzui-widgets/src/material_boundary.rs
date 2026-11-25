@@ -64,6 +64,9 @@ pub(crate) struct MaterialBoundary<'a, Message> {
     /// A window's frame: glass only where the compositor paints it, opaque
     /// otherwise, and its content keeps its own look on the glass.
     frame: bool,
+    /// Non-zero: the backdrop beneath is static under this key (see
+    /// `Material::backdrop_key`), so the renderer may filter it once.
+    static_backdrop: u64,
 }
 
 impl<'a, Message> MaterialBoundary<'a, Message> {
@@ -85,6 +88,7 @@ impl<'a, Message> MaterialBoundary<'a, Message> {
             ink: None,
             backdrop: Backdrop::App,
             frame: false,
+            static_backdrop: 0,
         }
     }
 
@@ -96,6 +100,11 @@ impl<'a, Message> MaterialBoundary<'a, Message> {
 
     pub(crate) fn backdrop(mut self, backdrop: Backdrop) -> Self {
         self.backdrop = backdrop;
+        self
+    }
+
+    pub(crate) fn static_backdrop(mut self, key: u64) -> Self {
+        self.static_backdrop = key;
         self
     }
 
@@ -790,6 +799,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for MaterialBoundary<
                 // only what is already painted, and the child paints into the
                 // layer the boundary opened.
                 let mut material = tokens.to_material(self.radii(), fill);
+                material.backdrop_key = self.static_backdrop;
                 if self.adapts() {
                     material.probe = adaptive.probe;
                     if renderer.material_support().is_optical() {
