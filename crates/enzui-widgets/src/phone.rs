@@ -47,6 +47,15 @@ pub fn is_phone() -> bool {
 }
 
 /// The session is a phone (`ENZ_FORM_FACTOR=phone`)
+/// Running on the phone (enzUI Mobile OS), whatever the window: a phone session, or an app the phone
+/// started for its desktop (no `ENZ_FORM_FACTOR`, but the phone's chroot with its Android bridge).
+/// For facts about the device (Android's shared folders, the phone's storage), where [`is_phone`]
+/// says how the window is used.
+pub fn phone_os() -> bool {
+    static OS: OnceLock<bool> = OnceLock::new();
+    *OS.get_or_init(|| phone_session() || std::path::Path::new("/androidcache/android-bridge.sock").exists())
+}
+
 fn phone_session() -> bool {
     static PHONE: OnceLock<bool> = OnceLock::new();
     *PHONE.get_or_init(|| {
@@ -69,7 +78,12 @@ pub fn note_window_size(width: f32, height: f32) -> bool {
     let before = is_phone();
     let packed = ((width.max(0.0) as u64) << 32) | height.max(0.0) as u64;
     WINDOW_SIZE.store(packed, std::sync::atomic::Ordering::Relaxed);
-    is_phone() != before
+    let flipped = is_phone() != before;
+    if flipped {
+        // the theme follows: the desktop's (desktop sizing, window buttons) while not on the phone
+        enzui_core::theme_file::set_desktop_profile(!is_phone());
+    }
+    flipped
 }
 
 /// The app window's width (logical px) as last noted by [`note_window_size`], if any

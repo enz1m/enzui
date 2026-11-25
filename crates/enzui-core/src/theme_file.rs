@@ -28,6 +28,31 @@ pub const PORTAL_NAMESPACE: &str = "org.enzimos.theme";
 /// Settings portal key containing the validated theme document as TOML.
 pub const PORTAL_KEY: &str = "document";
 
+/// Mobile: the theme a phone's apps use while one of their windows is on a desktop (a monitor in
+/// desktop mode): desktop sizing and window buttons, where `theme.toml` is the phone's, touch
+/// sized. Read before `theme.toml` only by a process not in a phone window, and only if it exists
+/// (a PC has none).
+pub const DESKTOP_THEME_FILE: &str = "theme-desktop.toml";
+
+/// 0: not said (a process started as a phone app is on the phone), 1: phone, 2: desktop
+static FORM_FACTOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Whether this process's windows are on a desktop now (see [`DESKTOP_THEME_FILE`])
+#[must_use]
+pub fn desktop_profile() -> bool {
+    match FORM_FACTOR.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => !std::env::var("ENZ_FORM_FACTOR").is_ok_and(|v| v.eq_ignore_ascii_case("phone")),
+    }
+}
+
+/// Mobile: the app's window moved between the phone and a desktop. The theme follows on the next
+/// subscription pass (the watched files change, so the theme service restarts and reloads).
+pub fn set_desktop_profile(desktop: bool) {
+    FORM_FACTOR.store(if desktop { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Maximum theme-file size read by the loader: 64 KiB.
 pub const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;
 
@@ -178,7 +203,11 @@ impl ThemePaths {
             .clone()
             .filter(|p| p.is_absolute())
             .or_else(|| self.home.as_ref().map(|h| h.join(".config")));
+        let desktop = desktop_profile();
         if let Some(base) = user.filter(|p| p.is_absolute()) {
+            if desktop {
+                out.push(base.join(THEME_DIR).join(DESKTOP_THEME_FILE));
+            }
             out.push(base.join(THEME_DIR).join(THEME_FILE));
         }
         for dir in &self.config_dirs {
@@ -203,10 +232,15 @@ impl ThemePaths {
             return Vec::new();
         };
         let file = app_file(&app);
-        self.candidates()
-            .into_iter()
-            .filter_map(|path| path.parent().map(|dir| dir.join(&file)))
-            .collect()
+        let mut out: Vec<PathBuf> = Vec::new();
+        for path in self.candidates() {
+            if let Some(app_path) = path.parent().map(|dir| dir.join(&file))
+                && !out.contains(&app_path)
+            {
+                out.push(app_path);
+            }
+        }
+        out
     }
 
     /// The user's theme file for application `app`, for editor writes.
