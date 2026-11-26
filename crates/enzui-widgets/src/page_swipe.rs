@@ -27,6 +27,9 @@ const STRAY: f32 = 32.0;
 /// How far the page follows the finger, as a share of the travel, and at most.
 const FOLLOW: f32 = 0.3;
 const FOLLOW_MAX: f32 = 56.0;
+/// A finger held this long before it travels is a long press (a drag of an item, a selection):
+/// it is never a page swipe.
+const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
 
 #[derive(Clone, Copy)]
 struct Down {
@@ -37,6 +40,7 @@ struct Down {
     owner: Rectangle,
     sideways: bool,
     dx: f32,
+    at: std::time::Instant,
 }
 
 thread_local! {
@@ -233,7 +237,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                 }
                 let claimed = DOWN.get().is_some_and(|d| d.finger == *id);
                 if !claimed && !EXEMPT.get() {
-                    DOWN.set(Some(Down { finger: *id, from: *position, owner: bounds, sideways: false, dx: 0.0 }));
+                    DOWN.set(Some(Down { finger: *id, from: *position, owner: bounds, sideways: false, dx: 0.0, at: std::time::Instant::now() }));
                 }
                 if EXEMPT.get() {
                     // An exempt region inside a nested pager: nobody outside swipes either.
@@ -256,7 +260,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                         shell.capture_event();
                         return;
                     }
-                    if dy.abs() > STRAY {
+                    if dy.abs() > STRAY || d.at.elapsed() > LONG_PRESS {
                         DOWN.set(None);
                     } else if dx.abs() > SLOP && dx.abs() > dy.abs() * 1.5 {
                         d.sideways = true;
@@ -340,12 +344,12 @@ mod tests {
     fn the_page_follows_only_its_own_sideways_finger() {
         let owner = Rectangle::new(Point::ORIGIN, Size::new(100.0, 100.0));
         let other = Rectangle::new(Point::new(0.0, 100.0), Size::new(100.0, 100.0));
-        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: false, dx: 40.0 }));
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: false, dx: 40.0, at: std::time::Instant::now() }));
         assert_eq!(offset_for(owner), 0.0);
-        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, dx: 40.0 }));
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, dx: 40.0, at: std::time::Instant::now() }));
         assert_eq!(offset_for(owner), 12.0);
         assert_eq!(offset_for(other), 0.0);
-        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, dx: -1000.0 }));
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, dx: -1000.0, at: std::time::Instant::now() }));
         assert_eq!(offset_for(owner), -FOLLOW_MAX);
         DOWN.set(None);
     }

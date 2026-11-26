@@ -333,10 +333,26 @@ where
         }
         // Content first: an indicator or chrome click belongs to that control,
         // and only an unclaimed press on the page body can begin a swipe.
+        // Once the swipe has claimed a finger, the page body only hears that
+        // the finger is gone: its lift must not tap the banner it went down on.
+        let held = {
+            let st = tree.state.downcast_ref::<CarouselState>();
+            if st.swipe.is_claimed() { st.swipe.owner() } else { None }
+        };
+        let lost;
+        let event_for_content = match event {
+            Event::Touch(
+                touch::Event::FingerMoved { id, position } | touch::Event::FingerLifted { id, position },
+            ) if Some(*id) == held => {
+                lost = Event::Touch(touch::Event::FingerLost { id: *id, position: *position });
+                &lost
+            }
+            _ => event,
+        };
         if let Some(child) = layout.children(&tree.children).next() {
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
-                event,
+                event_for_content,
                 child,
                 cursor,
                 renderer,
