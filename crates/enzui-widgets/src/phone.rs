@@ -263,6 +263,118 @@ pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> 
         .into()
 }
 
+/// The floating bar's height, its side margin, and its gap above the gesture handle
+const FLOAT_NAV_HEIGHT: f32 = 62.0;
+const FLOAT_NAV_SIDE: f32 = 18.0;
+const FLOAT_NAV_BOTTOM: f32 = GESTURE_INSET + 4.0;
+
+static FLOATING_NAV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How much of a page's end a floating bottom bar covers (0 without one): scrolling pages add it
+/// to their bottom inset so their last row can scroll clear of the bar
+pub fn floating_nav_clearance() -> f32 {
+    if FLOATING_NAV.load(std::sync::atomic::Ordering::Relaxed) && is_phone() && !keyboard_up() {
+        FLOAT_NAV_HEIGHT + FLOAT_NAV_BOTTOM + 8.0
+    } else {
+        0.0
+    }
+}
+
+/// A floating bottom navigation bar (iOS 26's tab bar): a glass pill over the content, inset
+/// from the screen's edges, the selected section a lighter pill inside it
+pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> Element<'a, Message> {
+    FLOATING_NAV.store(true, std::sync::atomic::Ordering::Relaxed);
+    if keyboard_up() {
+        return Space::new().height(Length::Fixed(0.0)).into();
+    }
+    let mut bar = row![].width(Length::Fill).height(Length::Fill).spacing(2).align_y(Alignment::Center);
+    for item in items {
+        let selected = item.selected;
+        let glyph = enz_icon(item.icon)
+            .size(22.0)
+            .tint_resolved(move |theme| {
+                let p = palette(theme);
+                if selected { p.accent } else { p.text }
+            })
+            .into_element();
+        let glyph: Element<'a, Message> = match item.badge {
+            None => glyph,
+            Some(n) => iced::widget::stack![
+                container(glyph).center_x(Length::Fixed(44.0)),
+                container(
+                    container(text(if n > 99 { "99+".to_owned() } else { n.to_string() }).size(10.0).font(semibold()))
+                        .padding([1, 5])
+                        .style(|theme: &iced::Theme| container::Style {
+                            background: Some(Background::Color(palette(theme).danger)),
+                            border: Border { radius: 8.0.into(), ..Default::default() },
+                            text_color: Some(Color::WHITE),
+                            ..Default::default()
+                        })
+                )
+                .width(Length::Fixed(44.0))
+                .align_x(Alignment::End),
+            ]
+            .into(),
+        };
+        let label = text(item.label).size(10.5).font(semibold()).style(move |theme: &iced::Theme| {
+            let p = palette(theme);
+            text::Style { color: Some(if selected { p.accent } else { p.text }) }
+        });
+        bar = bar.push(
+            button(
+                container(column![glyph, label].spacing(1).align_x(Alignment::Center))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .on_press(item.on_press)
+            .padding(0)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |theme: &iced::Theme, status| {
+                let p = palette(theme);
+                let wash = if selected {
+                    Some(Color { a: 0.16, ..p.text })
+                } else if matches!(status, button::Status::Pressed) {
+                    Some(Color { a: 0.08, ..p.text })
+                } else {
+                    None
+                };
+                button::Style {
+                    background: wash.map(Background::Color),
+                    border: Border { radius: ((FLOAT_NAV_HEIGHT - 8.0) / 2.0).into(), ..Default::default() },
+                    ..Default::default()
+                }
+            }),
+        );
+    }
+    let pill = crate::glass::enz_glass(container(bar).padding(4).height(Length::Fixed(FLOAT_NAV_HEIGHT)).width(Length::Fill))
+        // frosted glass (blurred and darkened, a glass rim): the labels stay legible over any page
+        .style(enzui_theme::MaterialStyle::Frosted)
+        .radius(FLOAT_NAV_HEIGHT / 2.0)
+        .elevation(2)
+        .into_element();
+    container(pill)
+        .padding(Padding { top: 0.0, right: FLOAT_NAV_SIDE, bottom: FLOAT_NAV_BOTTOM, left: FLOAT_NAV_SIDE })
+        .width(Length::Fill)
+        .into()
+}
+
+/// [`enz_nav_pages`] with the [floating bar](enz_floating_nav): the page fills the screen and
+/// scrolls under the glass pill
+pub fn enz_floating_nav_pages<'a, Message: Clone + 'a>(
+    page: impl Into<Element<'a, Message>>,
+    items: Vec<NavItem<Message>>,
+) -> Element<'a, Message> {
+    let (prev, next) = nav_neighbours(&items);
+    iced::widget::stack![
+        container(enz_swipe_pages(page, prev, next)).width(Length::Fill).height(Length::Fill),
+        container(enz_floating_nav(items)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
 /// A round header button (back, close, an action): 44 px target, a wash when pressed
 pub fn enz_header_button<'a, Message: Clone + 'a>(icon: &'static str, on_press: Message) -> Element<'a, Message> {
     button(container(enz_icon(icon).size(22.0).tint_resolved(|theme| palette(theme).text).into_element()).center_x(Length::Fixed(44.0)).center_y(Length::Fixed(44.0)))
