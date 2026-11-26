@@ -50,13 +50,6 @@ impl ShellTokens {
     #[must_use]
     pub fn sidebar_width(mut self, sidebar_width: f32) -> Self {
         self.sidebar_width = FiniteNonNeg::new_or(sidebar_width, DEFAULT_SHELL_SIDEBAR_WIDTH).get();
-        // A phone's sidebar is Material's navigation drawer: the screen less 56 px, up to 360
-        // (a desktop-sized 220 px drawer cut its title to "Cale…")
-        if crate::phone::is_phone()
-            && let Some(window) = crate::phone::window_width()
-        {
-            self.sidebar_width = self.sidebar_width.max((window - 56.0).min(360.0));
-        }
         self.sidebar_width_adaptive = false;
         self
     }
@@ -96,8 +89,12 @@ impl ShellTokens {
             )
             .get(),
             subtitlebar_height: FiniteNonNeg::new_or(self.subtitlebar_height, 0.0).get(),
-            sidebar_width: FiniteNonNeg::new_or(self.sidebar_width, DEFAULT_SHELL_SIDEBAR_WIDTH)
-                .get(),
+            // A phone's sidebar is Material's navigation drawer: the screen less 56 px, up to 360,
+            // whatever width the app asked for (a desktop-sized 220 px drawer truncates the app's
+            // title)
+            sidebar_width: phone_drawer_width(
+                FiniteNonNeg::new_or(self.sidebar_width, DEFAULT_SHELL_SIDEBAR_WIDTH).get(),
+            ),
             // Raw non-default widths are pinned even when they bypass the setter.
             sidebar_width_adaptive: self.sidebar_width_adaptive
                 && self.sidebar_width == enzui_theme::text_defaults::sizing().sidebar_width,
@@ -533,5 +530,13 @@ impl ShellTokens {
     pub fn toggle_icon_tokens(mut self, tokens: crate::toolbar_icon::ToolbarIconTokens) -> Self {
         self.toggle_icon_tokens = Some(tokens);
         self
+    }
+}
+
+/// A sidebar's width on a phone: at least Material's navigation-drawer width
+fn phone_drawer_width(width: f32) -> f32 {
+    match crate::phone::window_width().filter(|_| crate::phone::is_phone()) {
+        Some(window) => width.max((window - 56.0).min(360.0)),
+        None => width,
     }
 }
