@@ -211,10 +211,14 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         // An inline field has no body, edge or inset; an error still draws its edge.
         let inline = variant == crate::tokens::FieldVariant::Inline;
         let inset = if inline { 0.0 } else { tokens.padding_x };
+        // A trigger lifted to the touch minimum draws at the visual height, centred in its
+        // target, like a button (`sizing.min_control_visual_height`; 0 keeps it as tall as
+        // the target).
+        let visual = enzui_theme::control_scale::visual_px(tokens.height);
         let trigger = container(trigger_row)
             .padding(Padding::ZERO.left(inset).right(inset))
-            .height(tokens.height)
-            .center_y(tokens.height)
+            .height(visual)
+            .center_y(visual)
             .width(if hug.is_some() {
                 Length::Shrink
             } else {
@@ -242,6 +246,15 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
                     ..container::Style::default()
                 }
             });
+        let trigger: Element<'a, Message> = if visual < tokens.height {
+            container(trigger)
+                .height(tokens.height)
+                .center_y(tokens.height)
+                .width(if hug.is_some() { Length::Shrink } else { Length::Fill })
+                .into()
+        } else {
+            trigger.into()
+        };
 
         let mut col = column![].spacing(4.0).width(builder.width);
         let mut trigger_child = 0;

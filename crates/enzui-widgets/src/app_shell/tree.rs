@@ -1260,6 +1260,9 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             )
         };
 
+        // A phone's sidebar is a drawer: the navigation-drawer ("menu") icon, as Material's top
+        // app bar has it, not the desktop's panel glyph.
+        let icon = if crate::phone::is_phone() { if showing { "x" } else { "menu" } } else { icon };
         let shell_tokens = self.tokens_normalized();
         let mut toggle = enz_toolbar_icon(icon, message)
             .variant(ToolbarIconVariant::InkOnly)
