@@ -851,11 +851,16 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             }
             island.into_element()
         };
-        let trailing = crate::window_controls::trailing_inset_for_square_corner(
-            self.tokens_normalized().titlebar_height,
-            height,
-        )
-        .max(ISLAND_MARGIN);
+        // a phone's plain island ends at the app bar's 4 px trailing inset, as other bars do
+        let trailing = if crate::phone::is_phone() {
+            crate::title_bar::PHONE_TRAILING_INSET
+        } else {
+            crate::window_controls::trailing_inset_for_square_corner(
+                self.tokens_normalized().titlebar_height,
+                height,
+            )
+            .max(ISLAND_MARGIN)
+        };
         // The island sits at the trailing edge: the left one right-to-left.
         let rtl = self.tokens_normalized().is_rtl();
         let inset = if rtl {

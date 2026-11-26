@@ -55,6 +55,8 @@ pub const DEFAULT_TITLEBAR_HEIGHT: f32 = 44.0;
 
 /// Default horizontal padding inside the bar (`spacing-md`).
 pub const DEFAULT_TITLEBAR_PADDING_X: f32 = 12.0;
+/// A phone's app bar: the inset after its last action (Material's 4 dp beside 48 dp icon buttons)
+pub const PHONE_TRAILING_INSET: f32 = 4.0;
 
 /// Horizontal padding of a bar used as a pane header (the shell's
 /// `sidebar_titlebar`): the sidebar's content rail, so the header title starts
@@ -900,6 +902,14 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
                 PaneHeaderToggle::Trailing => (PANE_HEADER_PADDING_X, PANE_HEADER_TOGGLE_GAP),
                 PaneHeaderToggle::None => (PANE_HEADER_PADDING_X, PANE_HEADER_PADDING_X),
             });
+        // A phone's app bar (Material): 16 px before the title, only 4 px after the last icon —
+        // the icon button's own target is the rest of the margin. The same inset both sides left
+        // the actions far from the edge, where a desktop's window buttons would sit.
+        let pane_padding = if crate::phone::is_phone() && !padding_x_explicit {
+            Some((pane_padding.map_or(padding_x, |(leading, _)| leading), PHONE_TRAILING_INSET))
+        } else {
+            pane_padding
+        };
         let mut slots: Vec<Element<'a, Message>> = Vec::new();
         // `enz_window_title` is the one framework child known to report zero
         // intrinsic width. Preserve that fact before moving `title` below so
