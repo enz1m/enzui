@@ -1251,6 +1251,13 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
             .into();
 
         let back_control: Option<Element<'a, Message>> = match (drilled_in, on_back.clone()) {
+            // a phone's sub-page header has the same back arrow as every other page header
+            (true, Some(msg)) if crate::phone::is_phone() => Some(
+                crate::toolbar_icon::enz_toolbar_icon("arrow-left", msg)
+                    .aria_label(enzui_core::localization::text("enzui-settings-back"))
+                    .id(back_button_id(&prefix))
+                    .into_element(),
+            ),
             (true, Some(msg)) => Some(
                 crate::button::enz_button_with(
                     enzui_core::localization::text("enzui-settings-back"),
