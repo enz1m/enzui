@@ -30,6 +30,8 @@ const FOLLOW_MAX: f32 = 56.0;
 /// A finger held this long before it travels is a long press (a drag of an item, a selection):
 /// it is never a page swipe.
 const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
+/// A press recorded this recently was recorded during the same event dispatch (by a nested pager).
+const FRESH: std::time::Duration = std::time::Duration::from_millis(30);
 
 #[derive(Clone, Copy)]
 struct Down {
@@ -226,8 +228,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                 // The innermost pager the finger is over claims it: the child goes first.
                 EXEMPT.set(false);
                 iced::widget::scrollable::reset_sideways_press();
-                let claimed_before = DOWN.get().is_some_and(|d| d.finger == *id);
-                if !claimed_before {
+                // Only a press recorded during this very dispatch (by a pager inside this one) is
+                // claimed; anything older is stale (finger ids repeat, and a lift after the
+                // page's bounds changed never cleared it) and must not block this press.
+                let fresh = |d: &Down| d.finger == *id && d.at.elapsed() < FRESH;
+                if !DOWN.get().is_some_and(|d| fresh(&d)) {
                     DOWN.set(None);
                 }
                 self.child.as_widget_mut().update(tree, event, layout, cursor, renderer, shell, viewport);
@@ -235,7 +240,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                 if iced::widget::scrollable::sideways_press() {
                     EXEMPT.set(true);
                 }
-                let claimed = DOWN.get().is_some_and(|d| d.finger == *id);
+                let claimed = DOWN.get().is_some_and(|d| fresh(&d));
                 if !claimed && !EXEMPT.get() {
                     DOWN.set(Some(Down { finger: *id, from: *position, owner: bounds, sideways: false, dx: 0.0, at: std::time::Instant::now() }));
                 }
