@@ -349,6 +349,11 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer> for FadeToolt
             }
             _ => {}
         }
+        // A phone has no hover: the finger's emulated pointer stays where it tapped, which would
+        // read as a hover and show a tooltip after every tap on an icon. No hover tooltips there.
+        if crate::phone::is_phone() {
+            state.hover_started = None;
+        }
         if let Some(deadline) = state
             .hover_started
             .and_then(|at| at.checked_add(self.delay))
