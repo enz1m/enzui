@@ -27,6 +27,8 @@ use crate::theme_lookup::palette;
 pub const COMPACT_WIDTH: f32 = 600.0;
 /// Room left under the bottom navigation bar for the system gesture handle
 pub const GESTURE_INSET: f32 = 14.0;
+/// A phone app bar's title size (Material 3's top app bar: 22)
+pub const APP_BAR_TITLE: f32 = 22.0;
 /// Minimum touch target (Material / Apple HIG: 44–48)
 pub const TOUCH: f32 = 48.0;
 /// The smallest a dense surface's icon button gets on a phone (a row's close / action buttons)
@@ -284,7 +286,7 @@ pub fn enz_page_header<'a, Message: Clone + 'a>(
     }
     r = r.push(
         text(title.into())
-            .size(20.0)
+            .size(APP_BAR_TITLE)
             .font(semibold())
             .wrapping(text::Wrapping::None)
             .width(Length::Fill)
@@ -315,7 +317,22 @@ pub fn enz_large_title<'a, Message: Clone + 'a>(title: impl Into<String>, traili
 
 /// Horizontal chips to pick a sub-section (what a desktop sidebar listed), scrolls sideways
 pub fn enz_chip_bar<'a, Message: Clone + 'a>(chips: Vec<(String, bool, Message)>) -> Element<'a, Message> {
-    let mut r = row![].spacing(8).padding(Padding { top: 4.0, right: 16.0, bottom: 8.0, left: 16.0 });
+    chip_scroller(chips, Padding { top: 4.0, right: 16.0, bottom: 8.0, left: 16.0 }, Some(CHIP_BAR_ID))
+}
+
+/// One row of filter chips inside a page's padded content (a genre, a country, a tag: what a
+/// desktop layout wraps over several lines of buttons), scrolling sideways. Material's filter
+/// chips: a page keeps one line for them, however many there are.
+pub fn enz_chip_row<'a, Message: Clone + 'a>(chips: Vec<(String, bool, Message)>) -> Element<'a, Message> {
+    chip_scroller(chips, Padding { top: 2.0, right: 0.0, bottom: 2.0, left: 0.0 }, None)
+}
+
+fn chip_scroller<'a, Message: Clone + 'a>(
+    chips: Vec<(String, bool, Message)>,
+    padding: Padding,
+    id: Option<&'static str>,
+) -> Element<'a, Message> {
+    let mut r = row![].spacing(8).padding(padding);
     for (label, on, msg) in chips {
         r = r.push(
             button(container(text(label).size(14.0).font(if on { semibold() } else { Font::DEFAULT })).padding([8, 16]))
@@ -339,14 +356,15 @@ pub fn enz_chip_bar<'a, Message: Clone + 'a>(chips: Vec<(String, bool, Message)>
                 }),
         );
     }
-    crate::page_swipe::swipe_exempt(
-        iced::widget::scrollable(r)
-            .id(CHIP_BAR_ID)
-            .direction(iced::widget::scrollable::Direction::Horizontal(
-                iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
-            ))
-            .width(Length::Fill),
-    )
+    let mut scroller = iced::widget::scrollable(r)
+        .direction(iced::widget::scrollable::Direction::Horizontal(
+            iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
+        ))
+        .width(Length::Fill);
+    if let Some(id) = id {
+        scroller = scroller.id(id);
+    }
+    crate::page_swipe::swipe_exempt(scroller)
 }
 
 /// The [`enz_chip_bar`]'s scrollable (one chip bar per page)
