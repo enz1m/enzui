@@ -1445,6 +1445,7 @@ pub mod surface_stack;
 pub mod svg_image;
 pub mod swallow_press;
 pub mod swipe;
+pub mod bottom_clearance;
 pub mod page_swipe;
 pub mod phone;
 pub mod pinch;

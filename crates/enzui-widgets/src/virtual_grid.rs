@@ -588,6 +588,10 @@ where
                 );
             }
 
+            // room at the end for a floating bar over the page (0 unless one offers it)
+            let clearance = crate::bottom_clearance::slot();
+            let mut children = children;
+            children.push(crate::bottom_clearance::spacer(clearance.clone()));
             let column = Column::with_children(children).width(Length::Fill);
             let bar = crate::scroll_view::overlay_scrollbar_with_tokens(scrollbar_tokens);
             let mut sb = crate::scroll_view::enz_scrollable(column)
@@ -619,6 +623,7 @@ where
             } else {
                 crate::scroll_view::contain_wheel(inner, crate::scroll_view::Axis::Vertical)
             };
+            let scrolled = crate::bottom_clearance::scope(scrolled, clearance);
             if semantics {
                 crate::semantics_container::SemanticsContainer::new(
                     scrolled,

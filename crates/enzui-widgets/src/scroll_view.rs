@@ -1638,6 +1638,15 @@ where
         } else {
             container(w.child).padding(padding).into()
         };
+        // A vertical scroll view ends with room for a floating bar over its page (0 unless one
+        // offers it, see `bottom_clearance`)
+        let clearance = matches!(w.axis, Axis::Vertical).then(crate::bottom_clearance::slot);
+        let padded: Element<'a, Message> = match &clearance {
+            Some(slot) => iced::widget::column![padded, crate::bottom_clearance::spacer(slot.clone())]
+                .width(w.width)
+                .into(),
+            None => padded,
+        };
         let bar = if w.hide_scrollbar {
             Scrollbar::hidden()
         } else {
@@ -1686,12 +1695,16 @@ where
             Some(cell) => Element::new(PublishTranslation::new(sv, cell)),
             None => sv.into(),
         };
-        Element::new(KeyboardScroll {
+        let view = Element::new(KeyboardScroll {
             child: inner,
             axis: w.axis,
             keyboard_scroll: w.keyboard_scroll,
             wheel_chaining: w.wheel_chaining,
-        })
+        });
+        match clearance {
+            Some(slot) => crate::bottom_clearance::scope(view, slot),
+            None => view,
+        }
     }
 }
 

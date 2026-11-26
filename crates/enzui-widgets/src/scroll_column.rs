@@ -246,8 +246,7 @@ where
         Padding {
             top: self.inset_top,
             right,
-            // a floating bottom bar (phone) covers the end of the page: room to scroll past it
-            bottom: self.inset_bottom + crate::phone::floating_nav_clearance(),
+            bottom: self.inset_bottom,
             left: self.inset_left,
         }
     }

@@ -476,6 +476,9 @@ where
             self.height
         };
         let bar = crate::scroll_view::overlay_scrollbar_with_tokens(self.scrollbar_tokens);
+        // room at the end for a floating bar over the page (0 unless one offers it)
+        let clearance = crate::bottom_clearance::slot();
+        let col = iced::widget::column![col, crate::bottom_clearance::spacer(clearance.clone())].width(Length::Fill);
         let mut sb = crate::scroll_view::enz_scrollable(col)
             .direction(scrollable::Direction::Vertical(bar))
             .scrollbar_insets(self.scrollbar_insets)
@@ -501,11 +504,12 @@ where
             Some(cell) => crate::scroll_view::publish_translation_of(sb, cell),
             None => sb.into(),
         };
-        if self.keyboard_scroll {
+        let view = if self.keyboard_scroll {
             crate::scroll_view::keyboard_scroll_of(inner, crate::scroll_view::Axis::Vertical)
         } else {
             crate::scroll_view::contain_wheel(inner, crate::scroll_view::Axis::Vertical)
-        }
+        };
+        crate::bottom_clearance::scope(view, clearance)
     }
 }
 
