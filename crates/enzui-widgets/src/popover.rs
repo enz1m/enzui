@@ -179,6 +179,13 @@ impl<'a, Message: Clone + 'a> EnzPopover<'a, Message> {
                 body = body.id(scope);
             }
             if let Some(width) = width {
+                // a phone's screen may be narrower than the panel: it takes the screen's width
+                // up to its own (e.g. a 420 px panel on a 360 px screen)
+                let width = match crate::phone::window_width().filter(|_| crate::phone::is_phone()) {
+                    // the side insets the placement keeps on a phone, on both sides
+                    Some(window) => width.min((window - 12.0).max(120.0)),
+                    None => width,
+                };
                 body = body.width(Length::Fixed(width));
             }
             let body = body.style(move |theme: &iced::Theme| {

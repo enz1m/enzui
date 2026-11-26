@@ -72,6 +72,13 @@ pub fn note_window_size(width: f32, height: f32) -> bool {
     is_phone() != before
 }
 
+/// The app window's width (logical px) as last noted by [`note_window_size`], if any
+pub fn window_width() -> Option<f32> {
+    let packed = WINDOW_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    let w = (packed >> 32) as f32;
+    (w > 0.0).then_some(w)
+}
+
 /// The on-screen keyboard is up (the compositor shrank the window for it): a phone's bottom
 /// navigation steps aside like Android's and iOS's.
 ///
