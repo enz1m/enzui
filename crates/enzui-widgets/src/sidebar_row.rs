@@ -716,6 +716,12 @@ impl<'a, Message: Clone + 'a> EnzSidebarRow<'a, Message> {
         // hand-rolling the row. The bundled-name branch keeps the row's
         // `.tint_resolved(icon_color)`, so a Lucide fallback beside an
         // app-owned favicon still re-tints on hover / theme change.
+        // a phone's drawer row carries a larger glyph beside its larger label
+        let t = if crate::phone::is_phone() {
+            SidebarRowTokens { icon_size: t.icon_size.max(20.0), ..t }
+        } else {
+            t
+        };
         let leading_icon: Option<Element<'a, Message>> = match self.icon_source {
             Some(source) if !source.is_empty() => {
                 Some(source.into_slot_element(t.icon_size, |icon| icon.tint_resolved(icon_color)))
