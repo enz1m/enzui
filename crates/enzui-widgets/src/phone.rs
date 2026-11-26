@@ -319,7 +319,7 @@ pub fn enz_large_title<'a, Message: Clone + 'a>(title: impl Into<String>, traili
     for t in trailing {
         r = r.push(t);
     }
-    container(r).padding(Padding { top: 8.0, right: 8.0, bottom: 6.0, left: 18.0 }).width(Length::Fill).into()
+    container(r).padding(Padding { top: 8.0, right: 8.0, bottom: 6.0, left: 16.0 }).width(Length::Fill).into()
 }
 
 /// Horizontal chips to pick a sub-section (what a desktop sidebar listed), scrolls sideways

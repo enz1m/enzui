@@ -214,7 +214,9 @@ pub fn enz_title_bar<'a, Message>() -> EnzTitleBar<'a, Message> {
         // stay distinguishable from a pinned height, or a bar in a shell slot
         // could not take the band height the shell's tokens chose.
         height: None,
-        padding_x: DEFAULT_TITLEBAR_PADDING_X,
+        // a phone's app bar keeps Material's 16 px side margin, the large titles' and the
+        // content's
+        padding_x: if crate::phone::is_phone() { 16.0 } else { DEFAULT_TITLEBAR_PADDING_X },
         padding_x_explicit: false,
         spacing: DEFAULT_TITLEBAR_SPACING,
         draggable: true,
