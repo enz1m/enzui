@@ -605,6 +605,13 @@ impl<'a, Message: Clone + 'a> EnzSidebarRow<'a, Message> {
             // a touch screen's theme lifts the control scale: finger-sized rows
             enzui_theme::control_scale::control_px(t.row_height)
         };
+        // A phone's sidebar is a drawer or a page of rows (Material's navigation drawer): a
+        // finger's row even when the app pinned desktop tokens
+        let row_height = if crate::phone::is_phone() {
+            row_height.max(crate::phone::TOUCH)
+        } else {
+            row_height
+        };
         // The row-chrome gutter is geometry too — the composed
         // `list_row_surface` consumes it in `layout()`, where iced supplies no
         // `&Theme` — so it resolves eagerly beside `row_height`. A pinned
@@ -738,7 +745,7 @@ impl<'a, Message: Clone + 'a> EnzSidebarRow<'a, Message> {
         children.push(
             container(
                 text(self.label)
-                    .size(t.label_size)
+                    .size(if crate::phone::is_phone() { t.label_size.max(15.0) } else { t.label_size })
                     .wrapping(Wrapping::None)
                     .ellipsis(Ellipsis::End)
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
