@@ -50,6 +50,13 @@ impl ShellTokens {
     #[must_use]
     pub fn sidebar_width(mut self, sidebar_width: f32) -> Self {
         self.sidebar_width = FiniteNonNeg::new_or(sidebar_width, DEFAULT_SHELL_SIDEBAR_WIDTH).get();
+        // A phone's sidebar is Material's navigation drawer: the screen less 56 px, up to 360
+        // (a desktop-sized 220 px drawer cut its title to "Cale…")
+        if crate::phone::is_phone()
+            && let Some(window) = crate::phone::window_width()
+        {
+            self.sidebar_width = self.sidebar_width.max((window - 56.0).min(360.0));
+        }
         self.sidebar_width_adaptive = false;
         self
     }
