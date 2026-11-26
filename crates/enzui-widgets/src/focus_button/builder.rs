@@ -26,6 +26,8 @@ where
     pub(crate) height: Length,
     pub(crate) padding: Padding,
     pub(crate) background_inset_y: f32,
+    /// Left / right inset of the drawn fill (a round icon button drawn smaller than its target)
+    pub(crate) background_inset_x: f32,
     pub(crate) content_align_x: Option<iced::Alignment>,
     pub(crate) content_align_y: Option<iced::Alignment>,
     pub(crate) loose_content: bool,
@@ -83,6 +85,7 @@ where
         height: Length::Shrink,
         padding: Padding::new(0.0),
         background_inset_y: 0.0,
+        background_inset_x: 0.0,
         content_align_x: None,
         content_align_y: None,
         loose_content: false,
@@ -128,6 +131,7 @@ where
         height: Length::Shrink,
         padding: Padding::new(0.0),
         background_inset_y: 0.0,
+        background_inset_x: 0.0,
         content_align_x: None,
         content_align_y: None,
         loose_content: false,
@@ -173,6 +177,7 @@ where
         height: Length::Shrink,
         padding: Padding::new(0.0),
         background_inset_y: 0.0,
+        background_inset_x: 0.0,
         content_align_x: None,
         content_align_y: None,
         loose_content: false,
@@ -224,6 +229,12 @@ where
 
     pub(crate) fn background_inset_y(mut self, inset: f32) -> Self {
         self.background_inset_y = enzui_core::metrics::FiniteNonNeg::new_or(inset, 0.0).get();
+        self
+    }
+
+    /// Draw the fill this much in from the left and right (the target keeps its width)
+    pub(crate) fn background_inset_x(mut self, inset: f32) -> Self {
+        self.background_inset_x = enzui_core::metrics::FiniteNonNeg::new_or(inset, 0.0).get();
         self
     }
 

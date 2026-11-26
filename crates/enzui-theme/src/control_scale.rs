@@ -9,6 +9,11 @@
 //! target, so the small tiers (a 26 px segmented control) reach a finger without the large ones
 //! growing past it.
 //!
+//! A touch target can be larger than what is drawn: `sizing.min_control_visual_height` (logical px,
+//! 0 = the same as the target) is the height a control floored by the minimum draws its fill at,
+//! centred in its larger target — Material's 40 dp button in a 48 dp touch target, its 40 dp icon
+//! button circle in a 48 dp square. Widgets read it through [`visual_px`].
+//!
 //! The theme integration [`publish`]es the theme's factor when it loads or changes, like the text
 //! scale; widgets read it through [`control_px`].
 
@@ -21,6 +26,7 @@ pub const MAX_FACTOR: f32 = 2.0;
 
 static PUBLISHED: AtomicU32 = AtomicU32::new(0);
 static MIN_HEIGHT: AtomicU32 = AtomicU32::new(0);
+static MIN_VISUAL: AtomicU32 = AtomicU32::new(0);
 
 /// Largest accepted minimum control height
 pub const MAX_MIN_HEIGHT: f32 = 96.0;
@@ -36,6 +42,33 @@ pub fn publish_min_height(px: f32) -> bool {
 #[must_use]
 pub fn min_height() -> f32 {
     f32::from_bits(MIN_HEIGHT.load(Ordering::Relaxed))
+}
+
+/// Make `px` the process-wide visual height of a control floored by the minimum control height
+/// (clamped to 0..=[`MAX_MIN_HEIGHT`]; 0 or non-finite: drawn as tall as its target). Returns
+/// whether it changed.
+pub fn publish_min_visual(px: f32) -> bool {
+    let px = if px.is_finite() { px.clamp(0.0, MAX_MIN_HEIGHT) } else { 0.0 };
+    MIN_VISUAL.swap(px.to_bits(), Ordering::Relaxed) != px.to_bits()
+}
+
+/// The published visual height of a floored control (0 = as tall as its target)
+#[must_use]
+pub fn min_visual() -> f32 {
+    f32::from_bits(MIN_VISUAL.load(Ordering::Relaxed))
+}
+
+/// The height a control whose target is `hit_px` tall (from [`control_px`]) draws its fill at:
+/// a control the minimum lifted (`hit_px` at the floor) draws at the visual height when one is
+/// published and smaller; a control that is naturally taller draws as tall as it is.
+#[must_use]
+pub fn visual_px(hit_px: f32) -> f32 {
+    let visual = min_visual();
+    let floor = min_height();
+    if visual <= 0.0 || floor <= 0.0 || hit_px > floor + 0.5 || visual >= hit_px {
+        return hit_px;
+    }
+    visual
 }
 
 /// Make `factor` the process-wide control scale (clamped; non-finite means 1.0). Returns whether
@@ -78,5 +111,22 @@ mod tests {
         publish(1.0);
         publish_min_height(0.0);
         assert_eq!(control_px(26.0), 26.0);
+    }
+
+    #[test]
+    fn floored_controls_draw_at_the_visual_height() {
+        publish(1.15);
+        publish_min_height(48.0);
+        publish_min_visual(40.0);
+        // a 24 px button: lifted to the 48 px target, drawn 40 tall
+        assert_eq!(control_px(24.0), 48.0);
+        assert_eq!(visual_px(control_px(24.0)), 40.0);
+        // a 50 px control isn't floored: drawn as tall as it is
+        assert_eq!(visual_px(control_px(50.0)), control_px(50.0));
+        // no visual height: as tall as the target
+        publish_min_visual(0.0);
+        assert_eq!(visual_px(48.0), 48.0);
+        publish(1.0);
+        publish_min_height(0.0);
     }
 }

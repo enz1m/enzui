@@ -650,6 +650,23 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
             // As wide as it is tall: with the theme's pill radius, a circle.
             fb = fb.width(Length::Fixed(size_tokens.height));
         }
+        // A touch theme lifts a small button to its minimum target height; it draws its fill at
+        // the theme's visual height, centred (Material: a 40 dp button in a 48 dp target, a 40 dp
+        // circle for an icon button), so the target grows without the button looking bulky.
+        if self.height.is_none() {
+            let hit = size_tokens.height;
+            let visual = enzui_theme::control_scale::visual_px(hit);
+            if visual < hit {
+                let inset = ((hit - visual) / 2.0).floor();
+                fb = fb.background_inset_y(inset);
+                if self.width.is_none()
+                    && min_width.is_none()
+                    && icon_only(&self.label, &self.icon, self.icon_position)
+                {
+                    fb = fb.background_inset_x(inset);
+                }
+            }
+        }
         let audit_id = self.id.clone();
         if let Some(id) = self.id {
             fb = fb.id(id);

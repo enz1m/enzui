@@ -4,13 +4,22 @@ use super::*;
 use iced::advanced::layout::Measure as _;
 
 pub(crate) fn inset_background_bounds(bounds: Rectangle, inset: f32) -> Rectangle {
-    let inset = enzui_core::metrics::FiniteNonNeg::new_or(inset, 0.0)
+    inset_background_bounds_xy(bounds, 0.0, inset)
+}
+
+/// `bounds` with the fill drawn `inset_x` in from the sides and `inset_y` from top and bottom
+pub(crate) fn inset_background_bounds_xy(bounds: Rectangle, inset_x: f32, inset_y: f32) -> Rectangle {
+    let inset_y = enzui_core::metrics::FiniteNonNeg::new_or(inset_y, 0.0)
         .get()
         .min(bounds.height / 2.0);
+    let inset_x = enzui_core::metrics::FiniteNonNeg::new_or(inset_x, 0.0)
+        .get()
+        .min(bounds.width / 2.0);
     Rectangle {
-        y: bounds.y + inset,
-        height: bounds.height - 2.0 * inset,
-        ..bounds
+        x: bounds.x + inset_x,
+        y: bounds.y + inset_y,
+        width: bounds.width - 2.0 * inset_x,
+        height: bounds.height - 2.0 * inset_y,
     }
 }
 
@@ -508,7 +517,7 @@ where
                 tree,
                 renderer,
                 renderer::Quad {
-                    bounds: inset_background_bounds(bounds, self.background_inset_y),
+                    bounds: inset_background_bounds_xy(bounds, self.background_inset_x, self.background_inset_y),
                     border: style.border,
                     shadow: style.shadow,
                     snap: style.snap,
