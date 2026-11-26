@@ -469,6 +469,9 @@ where
                 if !self.swipe_enabled {
                     return;
                 }
+                if bounds.contains(*position) {
+                    crate::page_swipe::claim_sideways_press();
+                }
                 // A descendant `Scrollable` captures the touch
                 // press (vendored iced's `scrollable::update`), so gating on
                 // `is_event_captured()` here would make a carousel with a

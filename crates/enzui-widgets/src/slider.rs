@@ -1756,6 +1756,8 @@ where
             Event::Touch(touch::Event::FingerPressed { id, position }) => {
                 let handles_event = bounds.contains(*position);
                 if handles_event {
+                    // a slider's drag is sideways: the page around it must not turn
+                    crate::page_swipe::claim_sideways_press();
                     let state = tree.state.downcast_mut::<ControlState>();
                     if !state.dragging {
                         state.dragging = true;

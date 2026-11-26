@@ -8,6 +8,8 @@
 //! - sub-pages are full-screen pages with a [header that has a back button](enz_page_header); the
 //!   system back gesture (delivered as Alt+Left, see [`is_back_key`]) does the same as that button
 //! - root pages start with a [large title](enz_large_title)
+//! - sibling pages (the bottom bar's sections, a chip bar's sub-sections) turn with a sideways
+//!   finger swipe too ([`enz_swipe_pages`], [`enz_nav_pages`]; see [`crate::page_swipe`])
 //!
 //! Whether to use the phone layout is [`is_phone`] (the session says so: `ENZ_FORM_FACTOR=phone`,
 //! set by the enzimOS phone shell) or [`is_compact`] (a narrow window anywhere). Apps choose their
@@ -119,6 +121,54 @@ impl<Message> NavItem<Message> {
         self.badge = (n > 0).then_some(n);
         self
     }
+}
+
+/// The destinations before and after the selected one (for a swipe between them)
+pub fn nav_neighbours<Message: Clone>(items: &[NavItem<Message>]) -> (Option<Message>, Option<Message>) {
+    let Some(i) = items.iter().position(|it| it.selected) else {
+        return (None, None);
+    };
+    let prev = i.checked_sub(1).map(|j| items[j].on_press.clone());
+    let next = items.get(i + 1).map(|it| it.on_press.clone());
+    (prev, next)
+}
+
+/// A page that turns to `prev` / `next` with a sideways finger swipe (right to left: next)
+pub fn enz_swipe_pages<'a, Message: Clone + 'a>(
+    page: impl Into<Element<'a, Message>>,
+    prev: Option<Message>,
+    next: Option<Message>,
+) -> Element<'a, Message> {
+    if prev.is_none() && next.is_none() {
+        return page.into();
+    }
+    crate::page_swipe::page_swipe(page, move |forward| if forward { next.clone() } else { prev.clone() })
+}
+
+/// A section's page above the bottom navigation bar, swiping sideways to the neighbouring
+/// sections (what most phone apps with a bottom bar do: Material's "swipe between tabs")
+pub fn enz_nav_pages<'a, Message: Clone + 'a>(
+    page: impl Into<Element<'a, Message>>,
+    items: Vec<NavItem<Message>>,
+) -> Element<'a, Message> {
+    let (prev, next) = nav_neighbours(&items);
+    column![
+        container(enz_swipe_pages(page, prev, next)).width(Length::Fill).height(Length::Fill),
+        enz_bottom_nav(items)
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+/// The chips before and after the selected one of an [`enz_chip_bar`]'s chips
+pub fn chip_neighbours<Message: Clone>(chips: &[(String, bool, Message)]) -> (Option<Message>, Option<Message>) {
+    let Some(i) = chips.iter().position(|c| c.1) else {
+        return (None, None);
+    };
+    let prev = i.checked_sub(1).map(|j| chips[j].2.clone());
+    let next = chips.get(i + 1).map(|c| c.2.clone());
+    (prev, next)
 }
 
 fn semibold() -> Font {
@@ -289,13 +339,14 @@ pub fn enz_chip_bar<'a, Message: Clone + 'a>(chips: Vec<(String, bool, Message)>
                 }),
         );
     }
-    iced::widget::scrollable(r)
-        .id(CHIP_BAR_ID)
-        .direction(iced::widget::scrollable::Direction::Horizontal(
-            iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
-        ))
-        .width(Length::Fill)
-        .into()
+    crate::page_swipe::swipe_exempt(
+        iced::widget::scrollable(r)
+            .id(CHIP_BAR_ID)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
+            ))
+            .width(Length::Fill),
+    )
 }
 
 /// The [`enz_chip_bar`]'s scrollable (one chip bar per page)
