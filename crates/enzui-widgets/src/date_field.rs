@@ -198,8 +198,11 @@ pub fn date_field<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let stock = FieldSizeTokens::MD;
     let metrics = FieldSizeTokens {
-        height: enzui_core::metrics::FiniteNonNeg::new_or(trigger.metrics.height, stock.height)
-            .get(),
+        // lifted by the touch scale like the text fields beside it, so it matches their height on
+        // a touch theme
+        height: enzui_theme::control_scale::control_px(
+            enzui_core::metrics::FiniteNonNeg::new_or(trigger.metrics.height, stock.height).get(),
+        ),
         padding_x: enzui_core::metrics::FiniteNonNeg::new_or(
             trigger.metrics.padding_x,
             stock.padding_x,
