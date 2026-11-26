@@ -49,6 +49,30 @@ thread_local! {
     static DOWN: std::cell::Cell<Option<Down>> = const { std::cell::Cell::new(None) };
     /// Set by a [`swipe_exempt`] region the current press went down on.
     static EXEMPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The fingers on the screen (and when they went down): a second finger means a pinch or a
+    /// two-finger gesture, never a page swipe.
+    static FINGERS: std::cell::RefCell<std::collections::BTreeMap<u64, std::time::Instant>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// A finger held longer than this without a lift is taken as lost (a lift that never came)
+const STALE_FINGER: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn note_finger(event: &Event) -> usize {
+    FINGERS.with_borrow_mut(|fingers| {
+        match event {
+            Event::Touch(touch::Event::FingerPressed { id, .. }) => {
+                fingers.retain(|_, at| at.elapsed() < STALE_FINGER);
+                fingers.entry(id.0).or_insert_with(std::time::Instant::now);
+            }
+            Event::Touch(touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. }) => {
+                fingers.remove(&id.0);
+            }
+            Event::Window(iced::window::Event::Unfocused) => fingers.clear(),
+            _ => {}
+        }
+        fingers.len()
+    })
 }
 
 /// Wrap a page so a sideways finger swipe publishes `on_swipe(true)` (right to left: the next
@@ -219,6 +243,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
     ) {
         let bounds = layout.bounds();
         let mine = |d: &Down| d.owner == bounds;
+        // Two fingers down: a pinch, not a swipe — stop following, start nothing
+        if note_finger(event) > 1 {
+            if DOWN.get().is_some_and(|d| mine(&d)) {
+                let was_sideways = DOWN.get().is_some_and(|d| d.sideways);
+                DOWN.set(None);
+                if was_sideways {
+                    shell.request_redraw();
+                }
+            }
+            self.child.as_widget_mut().update(tree, event, layout, cursor, renderer, shell, viewport);
+            return;
+        }
         match event {
             Event::Touch(touch::Event::FingerPressed { id, position }) => {
                 if !bounds.contains(cursor.position().unwrap_or(*position)) {
