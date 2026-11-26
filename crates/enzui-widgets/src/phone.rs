@@ -267,6 +267,10 @@ pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> 
 const FLOAT_NAV_HEIGHT: f32 = 62.0;
 const FLOAT_NAV_SIDE: f32 = 18.0;
 const FLOAT_NAV_BOTTOM: f32 = GESTURE_INSET + 4.0;
+/// The bar's blur and tint: a light blur (the material's 5.5 is costly on a mobile GPU while a
+/// page scrolls under it) with a stronger tint keeps the labels legible
+const FLOAT_NAV_BLUR: f32 = 2.5;
+const FLOAT_NAV_TINT: f32 = 0.55;
 
 static FLOATING_NAV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -349,7 +353,12 @@ pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -
     }
     let pill = crate::glass::enz_glass(container(bar).padding(4).height(Length::Fixed(FLOAT_NAV_HEIGHT)).width(Length::Fill))
         // frosted glass (blurred and darkened, a glass rim): the labels stay legible over any page
-        .style(enzui_theme::MaterialStyle::Frosted)
+        .style(enzui_theme::MaterialStyle::FlatFrosted)
+        .material_tokens(enzui_theme::MaterialTokens {
+            blur_sigma: FLOAT_NAV_BLUR,
+            tint_opacity: FLOAT_NAV_TINT,
+            ..enzui_theme::MaterialStyle::FlatFrosted.builtin_tokens()
+        })
         .radius(FLOAT_NAV_HEIGHT / 2.0)
         .elevation(2)
         .into_element();
