@@ -204,20 +204,20 @@ impl EnzWindowTitle {
         } else {
             Alignment::Start
         };
-        let (title_size, title_weight) = if self.pane_header {
+        let (title_size, title_weight) = if crate::phone::is_phone()
+            && self.tokens.is_none()
+            && !self.centered
+            && self.subtitle.is_empty()
+        {
+            // A phone's app bar (window or pane): the title as Material's top app bar sets it
+            (crate::phone::APP_BAR_TITLE, enzui_theme::WeightRung::Semibold)
+        } else if self.pane_header {
             let size = if self.tokens.is_some() {
                 t.title_size
             } else {
                 t.title_size - 1.0
             };
             (size, enzui_theme::WeightRung::Semibold)
-        } else if crate::phone::is_phone()
-            && self.tokens.is_none()
-            && !self.centered
-            && self.subtitle.is_empty()
-        {
-            // A phone's app bar: the title as Material's top app bar sets it (22, not bold)
-            (crate::phone::APP_BAR_TITLE, enzui_theme::WeightRung::Semibold)
         } else {
             (t.title_size, enzui_theme::WeightRung::Bold)
         };

@@ -835,17 +835,22 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         {
             cluster = cluster.push(controls);
         }
-        let mut island = crate::glass::enz_glass(
-            container(cluster)
-                .height(height)
-                .align_y(iced::alignment::Vertical::Center)
-                .padding([0.0, ISLAND_INSET]),
-        )
-        .style(style)
-        .radius(height / 2.0);
-        if let Some(ink) = self.island_ink {
-            island = island.ink(ink);
-        }
+        let body_of_island = container(cluster)
+            .height(height)
+            .align_y(iced::alignment::Vertical::Center)
+            .padding([0.0, ISLAND_INSET]);
+        // A phone's app bar is plain (Material): the floating glass capsule is the desktop's
+        let island: Element<'a, Message> = if crate::phone::is_phone() {
+            body_of_island.into()
+        } else {
+            let mut island = crate::glass::enz_glass(body_of_island)
+                .style(style)
+                .radius(height / 2.0);
+            if let Some(ink) = self.island_ink {
+                island = island.ink(ink);
+            }
+            island.into_element()
+        };
         let trailing = crate::window_controls::trailing_inset_for_square_corner(
             self.tokens_normalized().titlebar_height,
             height,
