@@ -154,20 +154,13 @@ pub fn enz_swipe_pages<'a, Message: Clone + 'a>(
     crate::page_swipe::page_swipe(page, move |forward| if forward { next.clone() } else { prev.clone() })
 }
 
-/// A section's page above the bottom navigation bar, swiping sideways to the neighbouring
-/// sections (what most phone apps with a bottom bar do: Material's "swipe between tabs")
+/// A section's page with the bottom navigation bar (solid or floating, see [`enz_nav_frame`]),
+/// swiping sideways to the neighbouring sections (Material's "swipe between tabs")
 pub fn enz_nav_pages<'a, Message: Clone + 'a>(
     page: impl Into<Element<'a, Message>>,
     items: Vec<NavItem<Message>>,
 ) -> Element<'a, Message> {
-    let (prev, next) = nav_neighbours(&items);
-    column![
-        container(enz_swipe_pages(page, prev, next)).width(Length::Fill).height(Length::Fill),
-        enz_bottom_nav(items)
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    enz_nav_frame(page, items, None)
 }
 
 /// The chips before and after the selected one of an [`enz_chip_bar`]'s chips
@@ -272,22 +265,15 @@ const FLOAT_NAV_BOTTOM: f32 = GESTURE_INSET + 4.0;
 const FLOAT_NAV_BLUR: f32 = 2.5;
 const FLOAT_NAV_TINT: f32 = 0.55;
 
-static FLOATING_NAV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// How much of a page's end a floating bottom bar covers (0 without one): scrolling pages add it
-/// to their bottom inset so their last row can scroll clear of the bar
-pub fn floating_nav_clearance() -> f32 {
-    if FLOATING_NAV.load(std::sync::atomic::Ordering::Relaxed) && is_phone() && !keyboard_up() {
-        FLOAT_NAV_HEIGHT + FLOAT_NAV_BOTTOM + 8.0
-    } else {
-        0.0
-    }
+/// The bottom bar floats (a glass pill over the page) rather than sitting under it: the theme's
+/// `sizing.bottom_nav_floating` (Settings), on a phone
+pub fn nav_floating() -> bool {
+    is_phone() && enzui_theme::control_scale::floating_nav()
 }
 
 /// A floating bottom navigation bar (iOS 26's tab bar): a glass pill over the content, inset
 /// from the screen's edges, the selected section a lighter pill inside it
 pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> Element<'a, Message> {
-    FLOATING_NAV.store(true, std::sync::atomic::Ordering::Relaxed);
     if keyboard_up() {
         return Space::new().height(Length::Fixed(0.0)).into();
     }
@@ -368,15 +354,68 @@ pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -
         .into()
 }
 
-/// [`enz_nav_pages`] with the [floating bar](enz_floating_nav): the page fills the screen and
-/// scrolls under the glass pill
-pub fn enz_floating_nav_pages<'a, Message: Clone + 'a>(
+/// A section's page with the bottom navigation and, optionally, what sits just above the bar (a
+/// mini player, a progress strip). The bar is the solid [`enz_bottom_nav`] under the page, or —
+/// when the theme says so ([`nav_floating`]) — the [floating glass pill](enz_floating_nav) over
+/// it: the page then scrolls under the bar, and its scroll containers end with room for the bar
+/// and `above` ([`crate::bottom_clearance`]), so nothing is left unreachable behind them. The
+/// sections swipe sideways either way.
+pub fn enz_nav_frame<'a, Message: Clone + 'a>(
+    page: impl Into<Element<'a, Message>>,
+    items: Vec<NavItem<Message>>,
+    above: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let (prev, next) = nav_neighbours(&items);
+    let page = enz_swipe_pages(page, prev, next);
+    if !nav_floating() {
+        let mut col = column![container(page).width(Length::Fill).height(Length::Fill)]
+            .width(Length::Fill)
+            .height(Length::Fill);
+        if let Some(above) = above {
+            col = col.push(above);
+        }
+        return col.push(enz_bottom_nav(items)).into();
+    }
+    // the bar's own height to start with: the page lays out before the bar is measured (the stack
+    // lays out in order), and a retained layout may not run again before the page is scrolled
+    let height = crate::bottom_clearance::slot();
+    height.set((FLOAT_NAV_HEIGHT + FLOAT_NAV_BOTTOM).max(crate::bottom_clearance::last_measured()));
+    let mut floating = column![].width(Length::Fill);
+    if let Some(above) = above {
+        floating = floating.push(above);
+    }
+    let floating = floating.push(enz_floating_nav(items));
+    iced::widget::stack![
+        container(crate::bottom_clearance::offer(page, height.clone()))
+            .width(Length::Fill)
+            .height(Length::Fill),
+        container(crate::bottom_clearance::measure(floating, height))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_bottom(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+/// [`enz_nav_frame`] for a page with its own bottom chrome (a player bar floating over its foot,
+/// with its own inset): when the bar floats, the page ends just above the pill instead of running
+/// under it, so its chrome sits on the pill and nothing of it is covered
+pub fn enz_nav_frame_above_bar<'a, Message: Clone + 'a>(
     page: impl Into<Element<'a, Message>>,
     items: Vec<NavItem<Message>>,
 ) -> Element<'a, Message> {
+    if !nav_floating() || keyboard_up() {
+        return enz_nav_frame(page, items, None);
+    }
     let (prev, next) = nav_neighbours(&items);
+    let page = enz_swipe_pages(page, prev, next);
     iced::widget::stack![
-        container(enz_swipe_pages(page, prev, next)).width(Length::Fill).height(Length::Fill),
+        container(page)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(Padding { bottom: FLOAT_NAV_HEIGHT + FLOAT_NAV_BOTTOM + 6.0, ..Padding::ZERO }),
         container(enz_floating_nav(items)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill),
     ]
     .width(Length::Fill)

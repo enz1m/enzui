@@ -516,6 +516,7 @@ impl ThemeIntegration {
         let _ = enzui_theme::control_scale::publish(runtime.theme().sizing.control_scale);
         let _ = enzui_theme::control_scale::publish_min_height(runtime.theme().sizing.min_control_height);
         let _ = enzui_theme::control_scale::publish_min_visual(runtime.theme().sizing.min_control_visual_height);
+        let _ = enzui_theme::control_scale::publish_floating_nav(runtime.theme().sizing.bottom_nav_floating);
         let follows_reduced_motion =
             config.follow_reduced_motion && config.probe == ProbeOverride::None;
         let mut shared = SharedState {
@@ -614,6 +615,7 @@ impl ThemeIntegration {
                 let _ = enzui_theme::control_scale::publish(shared.runtime.theme().sizing.control_scale);
                 let _ = enzui_theme::control_scale::publish_min_height(shared.runtime.theme().sizing.min_control_height);
                 let _ = enzui_theme::control_scale::publish_min_visual(shared.runtime.theme().sizing.min_control_visual_height);
+                let _ = enzui_theme::control_scale::publish_floating_nav(shared.runtime.theme().sizing.bottom_nav_floating);
             }
             ThemeEvent::OsBootstrap(theme) => {
                 if !shared.saw_live_os {
@@ -661,6 +663,7 @@ impl ThemeIntegration {
                 let _ = enzui_theme::control_scale::publish(shared.runtime.theme().sizing.control_scale);
                 let _ = enzui_theme::control_scale::publish_min_height(shared.runtime.theme().sizing.min_control_height);
                 let _ = enzui_theme::control_scale::publish_min_visual(shared.runtime.theme().sizing.min_control_visual_height);
+                let _ = enzui_theme::control_scale::publish_floating_nav(shared.runtime.theme().sizing.bottom_nav_floating);
                 }
             }
         }
@@ -871,6 +874,7 @@ impl ThemeIntegration {
                 let _ = enzui_theme::control_scale::publish(shared.runtime.theme().sizing.control_scale);
                 let _ = enzui_theme::control_scale::publish_min_height(shared.runtime.theme().sizing.min_control_height);
                 let _ = enzui_theme::control_scale::publish_min_visual(shared.runtime.theme().sizing.min_control_visual_height);
+                let _ = enzui_theme::control_scale::publish_floating_nav(shared.runtime.theme().sizing.bottom_nav_floating);
         changed
     }
 

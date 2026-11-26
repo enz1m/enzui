@@ -65,6 +65,9 @@ pub struct SizingTokens {
     /// target (0 = as tall as the target); a touch theme sets ~40 (Material: a 40 dp button in a
     /// 48 dp target). Published with the scale ([`crate::control_scale::visual_px`]).
     pub min_control_visual_height: f32,
+    /// A phone's bottom navigation bar: 1 = a floating glass pill over the page, 0 (default) =
+    /// the solid bar under it. Read through [`crate::control_scale::floating_nav`].
+    pub bottom_nav_floating: f32,
 
     /// Status-bar height, in logical pixels.
     pub statusbar_height: f32,
@@ -137,6 +140,7 @@ impl Default for SizingTokens {
             control_scale: 1.0,
             min_control_height: 0.0,
             min_control_visual_height: 0.0,
+            bottom_nav_floating: 0.0,
             statusbar_height: 28.0,
 
             icon_xxs: 10.0,

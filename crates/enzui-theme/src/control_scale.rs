@@ -27,6 +27,19 @@ pub const MAX_FACTOR: f32 = 2.0;
 static PUBLISHED: AtomicU32 = AtomicU32::new(0);
 static MIN_HEIGHT: AtomicU32 = AtomicU32::new(0);
 static MIN_VISUAL: AtomicU32 = AtomicU32::new(0);
+static FLOATING_NAV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Publish the theme's `sizing.bottom_nav_floating` (≥ 0.5: a floating bottom bar). Returns
+/// whether it changed.
+pub fn publish_floating_nav(value: f32) -> bool {
+    let on = value.is_finite() && value >= 0.5;
+    FLOATING_NAV.swap(on, Ordering::Relaxed) != on
+}
+
+/// The theme asks for a floating bottom navigation bar (a phone's glass pill)
+pub fn floating_nav() -> bool {
+    FLOATING_NAV.load(Ordering::Relaxed)
+}
 
 /// Largest accepted minimum control height
 pub const MAX_MIN_HEIGHT: f32 = 96.0;
