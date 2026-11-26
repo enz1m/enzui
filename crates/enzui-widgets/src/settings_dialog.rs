@@ -1670,6 +1670,11 @@ fn page_rail<'a, Message: Clone + 'a>(
     let mut col = crate::sidebar_content::enz_sidebar_content::<Message>()
         .width(width)
         .height(height);
+    // a phone's page list lines up with the sheet's title (the sidebar's own side padding
+    // would indent it 20 px further)
+    if crate::phone::is_phone() {
+        col = col.padding_left_px(0.0).padding_right_px(0.0);
+    }
     for (i, p) in pages.iter().enumerate() {
         let id = p.id.clone();
         let on_select = on_select.clone();
