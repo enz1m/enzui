@@ -132,3 +132,105 @@ fn backspace_edits_the_shown_text() {
     let _ = ui.tap_key(Named::Enter);
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Msg::Changed(495)]);
 }
+
+fn bounded(value: i32) -> Element<'static, Msg> {
+    enz_stepper(value, Msg::Changed)
+        .min(1)
+        .max(12)
+        .step(3)
+        .into()
+}
+
+fn redraw_at(start: iced::time::Instant, millis: u64) -> iced::Event {
+    iced::Event::Window(iced::window::Event::RedrawRequested(
+        start + std::time::Duration::from_millis(millis),
+    ))
+}
+
+#[test]
+fn held_plus_accelerates_through_rebuilds_and_stops_at_the_bound() {
+    use iced::{Event, mouse};
+
+    let mut ui = Simulator::new(bounded(1));
+    ui.point_at(Point::new(87.0, 16.0));
+    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    let start = iced::time::Instant::now();
+    for (millis, expected) in [
+        (350, None),
+        (430, Some(4)),
+        (570, None),
+        (610, Some(7)),
+        (752, Some(10)),
+        (867, Some(12)),
+        (1100, None),
+    ] {
+        let _ = ui.simulate([redraw_at(start, millis)]);
+        assert_eq!(
+            ui.drain().collect::<Vec<_>>(),
+            expected.map(Msg::Changed).into_iter().collect::<Vec<_>>(),
+            "redraw at {millis} ms"
+        );
+        if let Some(value) = expected {
+            ui = ui.rebuild(bounded(value));
+        }
+    }
+    ui = ui.rebuild(bounded(10));
+    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
+        mouse::Button::Left,
+    ))]);
+    assert!(ui.drain().next().is_none());
+}
+
+#[test]
+fn only_the_held_input_can_repeat_and_leaving_cancels_the_press() {
+    use iced::{Event, mouse, touch};
+
+    let minus = Point::new(12.0, 16.0);
+    let outside = Point::new(50.0, 16.0);
+    let owner = touch::Finger(1);
+    let mut ui = Simulator::new(bounded(12));
+    ui.point_at(minus);
+    let _ = ui.simulate([Event::Touch(touch::Event::FingerPressed {
+        id: owner,
+        position: minus,
+    })]);
+    let start = iced::time::Instant::now();
+    let _ = ui.simulate([Event::Touch(touch::Event::FingerLost {
+        id: touch::Finger(2),
+        position: minus,
+    })]);
+    let _ = ui.simulate([redraw_at(start, 430)]);
+    assert_eq!(ui.drain().collect::<Vec<_>>(), [Msg::Changed(9)]);
+    ui = ui.rebuild(bounded(9));
+    let _ = ui.simulate([
+        Event::Touch(touch::Event::FingerMoved {
+            id: owner,
+            position: outside,
+        }),
+        Event::Touch(touch::Event::FingerMoved {
+            id: owner,
+            position: minus,
+        }),
+        redraw_at(start, 650),
+        Event::Touch(touch::Event::FingerLifted {
+            id: owner,
+            position: minus,
+        }),
+    ]);
+    ui.point_at(minus);
+    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    ui.point_at(outside);
+    let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+        position: outside,
+    })]);
+    ui.point_at(minus);
+    let _ = ui.simulate([
+        redraw_at(start, 1000),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    assert!(ui.drain().next().is_none());
+}

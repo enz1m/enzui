@@ -7,7 +7,8 @@
 //! The caller owns the value and receives changes only when an action produces
 //! a different bounded value. Arrow keys step, PageUp/PageDown move by a tenth
 //! of the range or one configured step, and Home/End choose the bounds.
-//! Wrapping applies to ordinary steps; page moves clamp.
+//! Hold either segment to repeat with increasing speed. Wrapping applies to
+//! ordinary steps; page moves clamp.
 //!
 //! An optional label appears above the control and supplies its default ID.
 //! Use `.aria_label(..)` to name a control whose caption is already provided by its row.
@@ -32,11 +33,13 @@ use enzui_theme::Palette;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Shell, Widget, renderer, text};
+use iced::time::Instant;
 use iced::widget::{column, text as text_widget};
 use iced::{
     Alignment, Background, Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size,
     mouse, touch, window,
 };
+use std::time::Duration;
 
 /// Geometry presets sharing the text-field family's height and text-size tiers.
 /// Applying a size preserves token colours and sets semicircular caps.
@@ -801,9 +804,49 @@ struct ControlState {
     edit: Option<Edit>,
     pressed: Segment,
     pressed_finger: Option<touch::Finger>,
+    repeat: Option<Repeat>,
     pending_value: Option<ValueIntent>,
     hovered_painted: Option<Segment>,
     window_key: u64,
+}
+
+const HOLD_DELAY: Duration = Duration::from_millis(400);
+const FIRST_REPEAT_INTERVAL: Duration = Duration::from_millis(160);
+const MIN_REPEAT_INTERVAL: Duration = Duration::from_millis(45);
+
+#[derive(Debug, Clone)]
+struct Repeat {
+    next: Instant,
+    interval: Duration,
+    fired: bool,
+}
+
+impl ControlState {
+    fn start_press<Message>(
+        &mut self,
+        segment: Segment,
+        finger: Option<touch::Finger>,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        self.cancel_press();
+        self.pressed = segment;
+        self.pressed_finger = finger;
+        if segment != Segment::None {
+            let next = Instant::now() + HOLD_DELAY;
+            self.repeat = Some(Repeat {
+                next,
+                interval: FIRST_REPEAT_INTERVAL,
+                fired: false,
+            });
+            shell.request_redraw_at(next);
+        }
+    }
+
+    fn cancel_press(&mut self) {
+        self.pressed = Segment::None;
+        self.pressed_finger = None;
+        self.repeat = None;
+    }
 }
 
 /// A value being typed in place.
@@ -953,27 +996,46 @@ impl<'a, Message> SpinBoxControl<'a, Message> {
         let seg = position.map_or(Segment::None, |p| self.segment_at(p, bounds, t));
         let state = tree.state.downcast_mut::<ControlState>();
         let pressed = state.pressed;
-        state.pressed = Segment::None;
-        state.pressed_finger = None;
+        let repeated = state.repeat.as_ref().is_some_and(|repeat| repeat.fired);
+        state.cancel_press();
 
         if pressed == seg && pressed != Segment::None {
-            let new = match seg {
-                Segment::Minus if self.can_decrement() => Some(wide_adjust(
-                    self.value, -self.step, self.min, self.max, self.wrap,
-                )),
-                Segment::Plus if self.can_increment() => Some(wide_adjust(
-                    self.value, self.step, self.min, self.max, self.wrap,
-                )),
-                _ => None,
-            };
-            if let Some(v) = new
-                && v != self.value
-            {
-                shell.publish(on_change(v));
-                shell.capture_event();
+            if !repeated && let Some(value) = self.segment_value(seg) {
+                shell.publish(on_change(value));
             }
+            shell.capture_event();
         }
         shell.request_redraw();
+    }
+
+    fn segment_value(&self, segment: Segment) -> Option<i64> {
+        self.routed_value(&match segment {
+            Segment::Minus => ValueIntent::Decrement,
+            Segment::Plus => ValueIntent::Increment,
+            Segment::None => return None,
+        })
+    }
+
+    fn repeat_press(
+        &self,
+        state: &mut ControlState,
+        now: Instant,
+        on_change: &dyn Fn(i64) -> Message,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let Some(repeat) = &mut state.repeat else {
+            return;
+        };
+        let Some(value) = self.segment_value(state.pressed) else {
+            return;
+        };
+        if now >= repeat.next {
+            shell.publish(on_change(value));
+            repeat.fired = true;
+            repeat.next = now + repeat.interval;
+            repeat.interval = repeat.interval.mul_f32(0.8).max(MIN_REPEAT_INTERVAL);
+        }
+        shell.request_redraw_at(repeat.next);
     }
 
     /// `text` read as a value: by the caller's parser when there is one,
@@ -1209,6 +1271,9 @@ where
         let state = tree.state.downcast_mut::<ControlState>();
         // Reconcile before paint; an accessibility operation may never run.
         let _ = release_focus_if_inert(&mut state.focus, self.on_change.is_some());
+        if self.on_change.is_none() {
+            state.cancel_press();
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -1324,18 +1389,45 @@ where
             // press so re-enabling cannot complete it.
             let state = tree.state.downcast_mut::<ControlState>();
             state.edit = None;
-            if state.pressed != Segment::None {
-                state.pressed = Segment::None;
-                state.pressed_finger = None;
+            if state.pressed != Segment::None || state.pressed_finger.is_some() {
+                state.cancel_press();
                 shell.request_redraw();
             }
             return;
         };
         let t = self.geometry();
+        let state = tree.state.downcast_mut::<ControlState>();
+        if state.pressed != Segment::None {
+            let cancelled = match event {
+                Event::Window(window::Event::Unfocused) => true,
+                Event::Mouse(mouse::Event::CursorLeft) => state.pressed_finger.is_none(),
+                Event::Mouse(mouse::Event::CursorMoved { .. })
+                | Event::Window(window::Event::RedrawRequested(_))
+                    if state.pressed_finger.is_none() =>
+                {
+                    cursor
+                        .position()
+                        .is_none_or(|pos| self.segment_at(pos, bounds, &t) != state.pressed)
+                }
+                Event::Touch(touch::Event::FingerMoved { id, position })
+                    if state.pressed_finger == Some(*id) =>
+                {
+                    self.segment_at(*position, bounds, &t) != state.pressed
+                }
+                _ => false,
+            };
+            if cancelled {
+                state.cancel_press();
+                shell.request_redraw();
+            }
+        }
 
         match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                self.repeat_press(state, *now, on_change.as_ref(), shell);
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let handles_event = cursor.is_over(bounds);
+                let handles_event = state.pressed_finger.is_none() && cursor.is_over(bounds);
                 if handles_event {
                     let pos = cursor.position().unwrap_or_default();
                     let seg = self.segment_at(pos, bounds, &t);
@@ -1347,8 +1439,7 @@ where
                         self.commit(tree, on_change.as_ref(), shell);
                     }
                     let state = tree.state.downcast_mut::<ControlState>();
-                    state.pressed = seg;
-                    state.pressed_finger = None;
+                    state.start_press(seg, None, shell);
                     // A press on the value starts typing it, the old value
                     // selected so the first character replaces it.
                     if seg == Segment::None && self.editable && state.edit.is_none() {
@@ -1369,9 +1460,8 @@ where
                 if handles_event {
                     let seg = self.segment_at(*position, bounds, &t);
                     let state = tree.state.downcast_mut::<ControlState>();
-                    if state.pressed == Segment::None {
-                        state.pressed = seg;
-                        state.pressed_finger = Some(*id);
+                    if state.pressed == Segment::None && state.pressed_finger.is_none() {
+                        state.start_press(seg, Some(*id), shell);
                         shell.capture_event();
                         shell.request_redraw();
                     }
@@ -1396,8 +1486,7 @@ where
             Event::Touch(touch::Event::FingerLost { id, .. }) => {
                 let state = tree.state.downcast_mut::<ControlState>();
                 if state.pressed_finger == Some(*id) {
-                    state.pressed = Segment::None;
-                    state.pressed_finger = None;
+                    state.cancel_press();
                     shell.request_redraw();
                 }
             }
