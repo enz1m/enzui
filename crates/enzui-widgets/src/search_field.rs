@@ -735,9 +735,18 @@ impl<'a, Message> From<EnzSearchField<'a, Message>> for Element<'a, Message>
 where
     Message: Clone + 'a,
 {
-    fn from(w: EnzSearchField<'a, Message>) -> Self {
+    fn from(mut w: EnzSearchField<'a, Message>) -> Self {
         let mut tokens = size_tokens(w.size);
-        if w.titlebar {
+        // Mobile: a titlebar search on a phone is the slim, borderless pill the phone apps use
+        // for search (Chats), not a titlebar-control-high bordered field filling its own row
+        let phone_titlebar = w.titlebar && crate::phone::is_phone();
+        if phone_titlebar {
+            tokens.height = tokens.height.min(36.0);
+            if w.radius.is_none() {
+                w.radius = Some(999.0);
+            }
+        }
+        if w.titlebar && !phone_titlebar {
             tokens.height = tokens
                 .height
                 .max(responsive::ResponsiveSearch::<Message>::compact_control_size());
@@ -1096,6 +1105,8 @@ where
 
         // Text entry paints its focus ring in both pointer and keyboard modalities.
         let ghost = w.chrome == SearchFieldChrome::Ghost;
+        // (a phone titlebar search: the filled body, no border at rest)
+        let borderless = phone_titlebar;
         let disabled = !w.enabled;
         let interactive = w.enabled;
         let size = w.size;
@@ -1142,6 +1153,7 @@ where
                         palette.field_border,
                     )
                 };
+                let rest_border = if borderless { iced::Color::TRANSPARENT } else { rest_border };
 
                 match status {
                     ChromeStatus::Focused => ChromePaint {
