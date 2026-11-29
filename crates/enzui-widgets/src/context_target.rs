@@ -44,6 +44,8 @@ static NEXT_TARGET_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 
 /// How long a finger rests on a target before its context menu opens (Android: 400–500 ms)
 const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(450);
+/// How late a long press may still open its menu (a slow frame); later, the hold is stale
+const STALE_HOLD: std::time::Duration = std::time::Duration::from_millis(1500);
 /// How far the finger may drift and still be a long press (a scroll otherwise)
 const LONG_PRESS_SLOP: f32 = 10.0;
 /// The screen-edge strips the system's Back swipe starts in: the compositor takes such a touch
@@ -71,6 +73,13 @@ impl State {
         }
         let now = std::time::Instant::now();
         match self.hold.as_mut() {
+            // far past due: the app was asleep (frozen in the background) while a touch it saw
+            // was taken by a system gesture; the cancel is still queued behind this frame. Not a
+            // long press: otherwise the menu would open by itself when the app comes back
+            Some((_, _, since, false)) if now.duration_since(*since) >= LONG_PRESS + STALE_HOLD => {
+                self.hold = None;
+                None
+            }
             Some((_, _, since, fired)) if !*fired && now.duration_since(*since) >= LONG_PRESS => {
                 *fired = true;
                 Some(self.hold_at)
@@ -277,6 +286,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzContextTarget<
                         let late = owner
                             && !fired
                             && since.elapsed() >= LONG_PRESS
+                            // (a lift seconds later: the app slept through it, not a long press)
+                            && since.elapsed() < LONG_PRESS + STALE_HOLD
                             && matches!(event, Event::Touch(touch::Event::FingerLifted { .. }));
                         if late {
                             let translation = state.translation;
