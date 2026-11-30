@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let file browsers report pointer positions and modifier chords, fit grid thumbnails beside the scrollbar, and announce file metadata and symbolic links.
+
 - Hold either stepper button with a pointer or touch to repeat in progressively shorter intervals.
 
 - Place external images and their software fallbacks at the frame producer’s pixel density.

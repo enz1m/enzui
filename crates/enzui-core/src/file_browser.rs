@@ -44,6 +44,8 @@ pub struct FileEntry {
     pub mime: Option<String>,
     /// How the MIME type was determined. `None` while `mime` is `None`.
     pub certainty: Option<Certainty>,
+    link: bool,
+    broken_link: bool,
 }
 
 impl FileEntry {
@@ -57,6 +59,8 @@ impl FileEntry {
             modified: None,
             mime: None,
             certainty: None,
+            link: false,
+            broken_link: false,
         }
     }
 
@@ -70,6 +74,8 @@ impl FileEntry {
             modified: None,
             mime: None,
             certainty: None,
+            link: false,
+            broken_link: false,
         }
     }
 
@@ -83,6 +89,8 @@ impl FileEntry {
             modified: None,
             mime: None,
             certainty: None,
+            link: true,
+            broken_link: false,
         }
     }
 
@@ -91,6 +99,23 @@ impl FileEntry {
     pub fn with_modified(mut self, modified: SystemTime) -> Self {
         self.modified = Some(modified);
         self
+    }
+
+    /// Marks a symbolic link, including a link to a navigable directory.
+    pub fn with_link(mut self, link: bool, broken: bool) -> Self {
+        self.link = link;
+        self.broken_link = link && broken;
+        self
+    }
+
+    /// Whether this path is a symbolic link.
+    pub fn is_link(&self) -> bool {
+        self.link || self.kind == EntryKind::Symlink
+    }
+
+    /// Whether this link's target was unavailable during enumeration.
+    pub fn is_broken_link(&self) -> bool {
+        self.broken_link
     }
 
     /// Returns whether the display name follows the Unix dotfile convention.
@@ -130,6 +155,9 @@ impl FileEntry {
     ///
     /// Directory and symlink kind takes precedence over MIME; unclassified regular files are classified against the host table on demand.
     pub fn icon_name(&self) -> &'static str {
+        if self.is_link() {
+            return FileTypeTable::SYMLINK_ICON;
+        }
         match self.kind {
             EntryKind::Directory => FileTypeTable::DIRECTORY_ICON,
             EntryKind::Symlink => FileTypeTable::SYMLINK_ICON,
@@ -252,7 +280,7 @@ impl SortDirection {
 /// A headless model that derives filtered and sorted rows from a host-supplied listing without performing I/O.
 #[derive(Debug, Clone)]
 pub struct FileBrowserModel {
-    entries: Vec<FileEntry>,
+    entries: std::sync::Arc<[FileEntry]>,
     show_hidden: bool,
     filter: EntryFilter,
     query: String,
@@ -263,7 +291,7 @@ pub struct FileBrowserModel {
     collator: Option<std::sync::Arc<crate::localization::Collator>>,
     /// The visible rows' indices in display order, made on first use after
     /// any change to what decides them.
-    visible: std::sync::OnceLock<Vec<usize>>,
+    visible: std::sync::OnceLock<std::sync::Arc<[usize]>>,
 }
 
 impl Default for FileBrowserModel {
@@ -283,7 +311,7 @@ impl FileBrowserModel {
         )
         .unwrap_or_default();
         let mut model = Self {
-            entries: Vec::new(),
+            entries: Default::default(),
             show_hidden: false,
             filter: EntryFilter::All,
             query: String::new(),
@@ -322,11 +350,16 @@ impl FileBrowserModel {
 
     /// Replaces the listing and classifies entries with an explicit MIME table.
     pub fn set_entries_with(&mut self, mut entries: Vec<FileEntry>, table: &FileTypeTable) {
-        self.visible = std::sync::OnceLock::new();
         for e in &mut entries {
             e.classify(table);
         }
-        self.entries = entries;
+        self.set_classified_entries(entries);
+    }
+
+    /// Replaces the listing with entries whose types were resolved by the caller.
+    pub fn set_classified_entries(&mut self, entries: Vec<FileEntry>) {
+        self.visible = std::sync::OnceLock::new();
+        self.entries = entries.into();
     }
 
     /// Returns the full classified listing without visibility filtering or sorting.
@@ -420,7 +453,7 @@ impl FileBrowserModel {
     /// changes what decides them, so a view rebuilt every frame neither
     /// refolds names nor sorts again.
     fn visible_order(&self) -> &[usize] {
-        self.visible.get_or_init(|| self.sorted_order())
+        self.visible.get_or_init(|| self.sorted_order().into())
     }
 
     fn sorted_order(&self) -> Vec<usize> {

@@ -322,6 +322,14 @@ where
         self
     }
 
+    pub(crate) fn on_press_with_pointer_maybe(
+        mut self,
+        on_press: Option<Box<dyn Fn(Option<iced::Point>, keyboard::Modifiers) -> Message + 'a>>,
+    ) -> Self {
+        self.on_press = on_press.map(Activation::Pointer);
+        self
+    }
+
     /// Clip content to the button bounds.
     pub fn clip(mut self, clip: bool) -> Self {
         self.clip = clip;

@@ -54,6 +54,7 @@ pub(crate) enum Activation<'a, Message> {
     Lazy(Box<dyn Fn() -> Message + 'a>),
     Modified(Box<dyn Fn(keyboard::Modifiers) -> Message + 'a>),
     Positioned(Box<dyn Fn(Option<iced::Point>) -> Message + 'a>),
+    Pointer(Box<dyn Fn(Option<iced::Point>, keyboard::Modifiers) -> Message + 'a>),
 }
 
 impl<Message: Clone> Activation<'_, Message> {
@@ -81,6 +82,7 @@ impl<Message: Clone> Activation<'_, Message> {
             Activation::Lazy(f) => f(),
             Activation::Modified(f) => f(modifiers),
             Activation::Positioned(f) => f(at),
+            Activation::Pointer(f) => f(at, modifiers),
             Activation::Clipboard(_) => unreachable!("clipboard activation uses dispatch"),
         }
     }

@@ -28,6 +28,7 @@
 //! For hierarchical navigation use [`crate::tree_view`]; for a desktop portal
 //! chooser use [`crate::file_chooser`].
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use enzui_core::file_browser::{EntryKind, FileBrowserModel, FileEntry, SortKey};
@@ -49,6 +50,17 @@ use crate::status_page::enz_status_page;
 use crate::table_header_cell::{EnzTableHeaderCellAlign, enz_table_header_cell};
 use crate::table_text_cell::{EnzTableTextAlign, enz_table_text_cell};
 use enzui_core::virtual_sequence::{ItemProvider, KeyedProvider, SequenceKey};
+
+const GRID_GAP: f32 = 8.0;
+const GRID_SCROLLBAR_GUTTER: f32 = enzui_theme::ScrollbarTokens::DEFAULT.hit_width;
+
+/// Largest whole-tile column count in a scrolling grid at this width.
+pub fn grid_columns_for_width(width: f32, tile_size: f32) -> usize {
+    let tile_width = tile_size + 2.0 * crate::list_row_surface::DEFAULT_OUTER_GUTTER;
+    ((width - GRID_SCROLLBAR_GUTTER + GRID_GAP) / (tile_width + GRID_GAP))
+        .floor()
+        .max(1.0) as usize
+}
 
 /// How the listing is laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -176,6 +188,10 @@ enum ListColumn {
     Metadata(usize),
 }
 
+type PointerAction<'a, Message> =
+    std::rc::Rc<dyn Fn(PathBuf, Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a>;
+type TileImage<'a, Message> = std::rc::Rc<dyn Fn(&FileEntry) -> Option<Element<'a, Message>> + 'a>;
+
 type RowAction<'a, Message> = std::rc::Rc<dyn Fn(PathBuf) -> Message + 'a>;
 type SortAction<'a, Message> = std::rc::Rc<dyn Fn(SortKey) -> Message + 'a>;
 
@@ -188,7 +204,9 @@ pub struct EnzFileBrowser<'a, Message> {
     columns: Vec<FileColumn>,
     metadata_columns: Vec<FileMetadataColumn<'a, Message>>,
     header_radius: Radius,
-    selected: Vec<PathBuf>,
+    selected: HashSet<PathBuf>,
+    accent_selection: bool,
+    cursor: Option<PathBuf>,
     theme: Option<&'a EnzTheme>,
     row_height: f32,
     icon_size: f32,
@@ -201,9 +219,12 @@ pub struct EnzFileBrowser<'a, Message> {
     id_prefix: String,
     on_activate: Option<RowAction<'a, Message>>,
     on_select: Option<RowAction<'a, Message>>,
+    on_click: Option<PointerAction<'a, Message>>,
+    tile_image: Option<TileImage<'a, Message>>,
     on_sort: Option<SortAction<'a, Message>>,
     on_context: Option<std::rc::Rc<dyn Fn(PathBuf, iced::Point) -> Message + 'a>>,
     scroll: Option<ScrollTranslation>,
+    scroll_id: Option<iced::widget::Id>,
 }
 
 /// A file listing over `model`.
@@ -214,7 +235,9 @@ pub fn enz_file_browser<Message>(model: &FileBrowserModel) -> EnzFileBrowser<'_,
         columns: DEFAULT_COLUMNS.to_vec(),
         metadata_columns: Vec::new(),
         header_radius: Radius::default(),
-        selected: Vec::new(),
+        selected: HashSet::new(),
+        accent_selection: false,
+        cursor: None,
         theme: None,
         row_height: DEFAULT_ROW_HEIGHT,
         icon_size: DEFAULT_ICON_SIZE,
@@ -227,9 +250,12 @@ pub fn enz_file_browser<Message>(model: &FileBrowserModel) -> EnzFileBrowser<'_,
         id_prefix: "enz-file-browser".to_owned(),
         on_activate: None,
         on_select: None,
+        on_click: None,
+        tile_image: None,
         on_sort: None,
         on_context: None,
         scroll: None,
+        scroll_id: None,
     }
 }
 
@@ -281,7 +307,19 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
     /// The selected paths, for the row highlight and `aria-selected`.
     #[must_use]
     pub fn selected(mut self, selected: impl Into<Vec<PathBuf>>) -> Self {
-        self.selected = selected.into();
+        self.selected = selected.into().into_iter().collect();
+        self
+    }
+
+    /// Tint selected rows with the theme accent.
+    pub fn accent_selection(mut self, enabled: bool) -> Self {
+        self.accent_selection = enabled;
+        self
+    }
+
+    /// Outlines the keyboard cursor when that entry is outside the selection.
+    pub fn cursor(mut self, path: Option<PathBuf>) -> Self {
+        self.cursor = path;
         self
     }
 
@@ -377,6 +415,13 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self
     }
 
+    /// Identify the virtual scrollable and let the host handle its keyboard navigation.
+    #[must_use]
+    pub fn scroll_id(mut self, id: iced::widget::Id) -> Self {
+        self.scroll_id = Some(id);
+        self
+    }
+
     /// The widget-id prefix, for tests and focus targeting.
     #[must_use]
     pub fn id_prefix(mut self, prefix: impl Into<String>) -> Self {
@@ -401,6 +446,35 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
     #[must_use]
     pub fn on_select(mut self, f: impl Fn(PathBuf) -> Message + 'a) -> Self {
         self.on_select = Some(std::rc::Rc::new(f));
+        self
+    }
+
+    /// Handle pointer clicks separately from Enter and Space.
+    ///
+    /// A pointer position is in window coordinates. Activation without a pointer
+    /// uses the row's activation callback when supplied.
+    #[must_use]
+    pub fn on_click(mut self, f: impl Fn(PathBuf, Option<iced::Point>) -> Message + 'a) -> Self {
+        self.on_click = Some(std::rc::Rc::new(move |path, point, _| f(path, point)));
+        self
+    }
+
+    /// Reports the clicked entry and the pointer position and modifiers latched at press time.
+    pub fn on_click_with_modifiers(
+        mut self,
+        f: impl Fn(PathBuf, Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a,
+    ) -> Self {
+        self.on_click = Some(std::rc::Rc::new(f));
+        self
+    }
+
+    /// Supply a thumbnail for a grid entry, falling back to its icon on `None`.
+    #[must_use]
+    pub fn tile_image(
+        mut self,
+        f: impl Fn(&FileEntry) -> Option<Element<'a, Message>> + 'a,
+    ) -> Self {
+        self.tile_image = Some(std::rc::Rc::new(f));
         self
     }
 
@@ -475,12 +549,19 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self.on_select.clone().or_else(|| self.on_activate.clone())
     }
 
-    fn row_label(entry: &FileEntry) -> String {
-        if matches!(entry.kind, EntryKind::Directory) {
-            enzui_core::localized!("enzui-file-browser-directory-row", "name" => entry.name)
-        } else {
-            entry.name.clone()
+    fn row_semantics(&self, entry: &FileEntry) -> Semantics {
+        let mut facts = vec![kind_label(entry)];
+        if !entry.is_navigable() && !entry.is_broken_link() {
+            facts.push(format_size(entry));
         }
+        if entry.modified.is_some() {
+            facts.push(format_modified(entry));
+        }
+        Semantics::new(Role::ListItem)
+            .label(entry.name.clone())
+            .description(facts.join(" · "))
+            .selected(self.is_selected(entry))
+            .default_action()
     }
 
     fn list_view(self, rows: Vec<&'a FileEntry>) -> Element<'a, Message> {
@@ -509,7 +590,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
             let header = this.header(&palette, &columns);
             let scrolled: Element<'a, Message> = if let Some(scroll) = this.scroll.clone() {
                 let browser = std::rc::Rc::clone(this);
-                crate::virtual_list::enz_virtual_list(
+                let list = crate::virtual_list::enz_virtual_list(
                     std::rc::Rc::new(EntryRows(std::rc::Rc::clone(&rows))),
                     this.row_height,
                     move |_, entry: &&'a FileEntry| browser.list_row(entry, &palette, &columns),
@@ -517,8 +598,11 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
                 .viewport_height((size.height - this.row_height).max(0.0))
                 .self_scrolling(scroll)
                 .width(Length::Fill)
-                .height(Length::Fill)
-                .into_element()
+                .height(Length::Fill);
+                match this.scroll_id.clone() {
+                    Some(id) => list.id(id).keyboard_scroll(false).into_element(),
+                    None => list.into_element(),
+                }
             } else {
                 let mut body = column![].width(Length::Fill);
                 for entry in rows.iter() {
@@ -749,19 +833,44 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
             .content_padding(0.0)
             .selectable(true)
             .selected(self.is_selected(entry))
-            .label(Self::row_label(entry))
+            .semantics(self.row_semantics(entry))
             .row_height(height)
             .id_prefix(format!("{}-row", self.id_prefix))
             .width(Length::Fill);
-        // Unpinned hover and selection fills must follow runtime theme changes.
+        let tokens: fn(&Palette) -> ListRowSurfaceTokens =
+            if !self.is_selected(entry) && self.cursor.as_ref() == Some(&entry.path) {
+                |palette| ListRowSurfaceTokens {
+                    border_color: palette.focus_ring,
+                    border_width: 1.0,
+                    ..ListRowSurfaceTokens::from_palette(palette)
+                }
+            } else if self.accent_selection {
+                |palette| ListRowSurfaceTokens {
+                    selected_background: iced::Color {
+                        a: 0.26,
+                        ..palette.accent
+                    },
+                    ..ListRowSurfaceTokens::from_palette(palette)
+                }
+            } else {
+                ListRowSurfaceTokens::from_palette
+            };
         surface = if self.has_pinned_theme() {
-            surface.tokens(ListRowSurfaceTokens::from_palette(palette))
+            surface.tokens(tokens(palette))
         } else {
-            surface.tokens_resolved(|t| {
-                crate::theme_lookup::resolve_live(t, ListRowSurfaceTokens::from_palette)
-            })
+            surface.tokens_resolved(move |t| crate::theme_lookup::resolve_live(t, tokens))
         };
-        if let Some(action) = self.click_action() {
+        if let Some(click) = self.on_click.clone() {
+            let activate = self.activation_action();
+            let path = entry.path.clone();
+            surface = surface.on_activate_with_pointer(move |point, modifiers| match point {
+                Some(point) => click(path.clone(), Some(point), modifiers),
+                None => activate.as_ref().map_or_else(
+                    || click(path.clone(), None, modifiers),
+                    |action| action(path.clone()),
+                ),
+            });
+        } else if let Some(action) = self.click_action() {
             let path = entry.path.clone();
             surface = surface.on_activate_with(move || action(path.clone()));
         }
@@ -805,7 +914,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         rows: Vec<&'a FileEntry>,
         scroll: ScrollTranslation,
     ) -> Element<'a, Message> {
-        const GAP: f32 = 8.0;
+        const GAP: f32 = GRID_GAP;
         let this = std::rc::Rc::new(self);
         let tile_rows = std::rc::Rc::new(TileRows {
             len: rows.len(),
@@ -816,7 +925,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
             let browser = std::rc::Rc::clone(&this);
             let entries = std::rc::Rc::clone(&entries);
             let palette = this.palette();
-            crate::virtual_list::enz_virtual_list(
+            let list = crate::virtual_list::enz_virtual_list(
                 std::rc::Rc::clone(&tile_rows),
                 this.tile_size + GAP,
                 move |_, row: &std::ops::Range<usize>| {
@@ -830,15 +939,18 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
                             .width(Length::Fill)
                             .into_element(),
                     )
-                    .padding(iced::Padding::ZERO.bottom(GAP))
+                    .padding(iced::Padding::ZERO.bottom(GAP).right(GRID_SCROLLBAR_GUTTER))
                     .into()
                 },
             )
             .viewport_height(size.height)
             .self_scrolling(scroll.clone())
             .width(Length::Fill)
-            .height(Length::Fill)
-            .into_element()
+            .height(Length::Fill);
+            match this.scroll_id.clone() {
+                Some(id) => list.id(id).keyboard_scroll(false).into_element(),
+                None => list.into_element(),
+            }
         })
         .into()
     }
@@ -860,7 +972,12 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
                 palette.text_muted
             });
         }
-        let glyph: Element<'a, Message> = g.into_element();
+        let glyph: Element<'a, Message> = self
+            .tile_image
+            .as_ref()
+            .filter(|_| !entry.is_link())
+            .and_then(|image| image(entry))
+            .unwrap_or_else(|| g.into_element());
         let mut cap = enz_table_text_cell(entry.name.clone())
             .align(EnzTableTextAlign::Center)
             .body_size(TextSize::Caption.px())
@@ -1123,6 +1240,12 @@ fn format_local_time(time: LocalCivilTime, now: LocalCivilTime) -> String {
 /// label a user recognises, so common types get a name and everything else
 /// falls back to a title-cased subtype.
 pub fn kind_label(entry: &FileEntry) -> String {
+    if entry.is_broken_link() {
+        return enzui_core::localization::text("enzui-file-kind-broken-link");
+    }
+    if entry.is_link() {
+        return enzui_core::localization::text("enzui-file-kind-link");
+    }
     match entry.kind {
         EntryKind::Directory => return enzui_core::localization::text("enzui-file-kind-folder"),
         EntryKind::Symlink => return enzui_core::localization::text("enzui-file-kind-link"),

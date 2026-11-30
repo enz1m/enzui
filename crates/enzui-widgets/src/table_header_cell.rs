@@ -261,6 +261,7 @@ impl<'a, Message: Clone + 'a> EnzTableHeaderCell<'a, Message> {
             .align_y(Vertical::Center);
 
         if sortable {
+            let can_sort = self.on_sort.is_some();
             let sort_id = self
                 .id
                 .unwrap_or_else(|| enzui_core::identity::derive_id(&self.id_prefix, &aria_title));
@@ -270,6 +271,9 @@ impl<'a, Message: Clone + 'a> EnzTableHeaderCell<'a, Message> {
                 .padding(0)
                 .semantics({
                     let mut sem = Semantics::new(Role::ColumnHeader).label(aria_title);
+                    if can_sort {
+                        sem = sem.focusable();
+                    }
                     if let Some(dir) = sort_state {
                         sem = sem.sort(dir).selected(dir != SortDirection::Unsorted);
                     }

@@ -114,3 +114,131 @@ fn file_browser_bounds_realization_and_preserves_scroll() {
         );
     }
 }
+
+#[test]
+fn file_browser_routes_a_pointer_click_with_its_entry_and_position() {
+    use iced::{Event, Point, mouse};
+
+    let mut model = FileBrowserModel::new();
+    model.set_entries(vec![FileEntry::directory("/drafts", "Drafts")]);
+    let view = enz_file_browser(&model)
+        .on_activate(|path| (path, None))
+        .on_click(|path, point| (path, point))
+        .into_element();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), Size::new(700.0, 400.0), view);
+    let point = Point::new(75.0, 45.0);
+    ui.point_at(point);
+    let _ = ui.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [("/drafts".into(), Some(point))],
+    );
+}
+
+#[test]
+fn file_browser_keeps_the_press_chord_after_modifiers_are_released() {
+    use iced::{Event, Point, keyboard, mouse};
+
+    let mut model = FileBrowserModel::new();
+    model.set_entries(vec![FileEntry::file("/entry", "entry", 3)]);
+    let view = enz_file_browser(&model)
+        .on_click_with_modifiers(|path, point, modifiers| (path, point, modifiers))
+        .into_element();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), Size::new(700.0, 400.0), view);
+    let point = Point::new(75.0, 45.0);
+    ui.point_at(point);
+    let shift = keyboard::Modifiers::SHIFT;
+    let _ = ui.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(shift)),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(
+            keyboard::Modifiers::empty(),
+        )),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [("/entry".into(), Some(point), shift)]
+    );
+}
+
+#[test]
+fn file_browser_grid_last_whole_tile_accepts_a_click_clear_of_the_scrollbar() {
+    use enzui_widgets::file_browser::grid_columns_for_width;
+    use iced::{Event, Point, mouse};
+
+    let size = Size::new(335.0, 240.0);
+    let tile = 84.0;
+    let columns = grid_columns_for_width(size.width, tile);
+    let mut model = FileBrowserModel::new();
+    model.set_entries(
+        (0..20)
+            .map(|index| {
+                FileEntry::file(format!("/file-{index:02}"), format!("file-{index:02}"), 1)
+            })
+            .collect(),
+    );
+    let view = enz_file_browser(&model)
+        .view_mode(FileBrowserView::Grid)
+        .grid_columns(columns)
+        .tile_size(tile)
+        .scroll(ScrollTranslation::new())
+        .on_select(|path| path)
+        .into_element();
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, view);
+    ui.point_at(Point::new(size.width - 22.0, tile / 2.0));
+    let _ = ui.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [std::path::PathBuf::from("/file-02")]
+    );
+}
+
+#[test]
+fn file_browser_sort_headers_offer_keyboard_and_accessibility_focus() {
+    use enzui_core::semantics::Role;
+    use iced::advanced::widget::operation::focusable;
+
+    let mut model = FileBrowserModel::new();
+    model.set_entries(vec![FileEntry::file("/entry", "entry", 3)]);
+    let view = enz_file_browser(&model).on_sort(|_| ()).into_element();
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <Renderer as iced::advanced::renderer::Headless>::new(
+            iced::advanced::renderer::Settings::default(),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ),
+    )
+    .expect("headless renderer");
+    let mut ui = UserInterface::build(
+        view,
+        Size::new(700.0, 400.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut focus = focusable::focus::<()>(enzui_core::identity::derive_id(
+        "enz-file-browser-header",
+        "Size",
+    ));
+    ui.operate(&renderer, &mut focus);
+    let mut collector = SemanticsCollector::new();
+    ui.operate(&renderer, &mut collector);
+    let nodes = collector.into_collected();
+    let header = nodes
+        .iter()
+        .find(|node| {
+            node.semantics.role == Role::ColumnHeader
+                && node.semantics.label.as_deref() == Some("Size")
+        })
+        .expect("Size header");
+    assert!(header.semantics.focused);
+    assert!(header.semantics.is_interactive());
+    assert!(header.semantics.supports_default_action);
+}

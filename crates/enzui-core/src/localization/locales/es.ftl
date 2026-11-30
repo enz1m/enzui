@@ -337,6 +337,7 @@ enzui-file-kind-tiff-image = Imagen TIFF
 enzui-file-kind-webp-image = Imagen WebP
 enzui-file-kind-folder = Carpeta
 enzui-file-kind-link = Enlace
+enzui-file-kind-broken-link = Enlace simbólico roto
 enzui-file-kind-stylesheet = Hoja de estilos
 enzui-file-kind-csv-spreadsheet = Hoja de cálculo CSV
 enzui-file-kind-html-document = Documento HTML

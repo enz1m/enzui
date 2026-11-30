@@ -414,7 +414,8 @@ pub struct EnzListRowSurface<'a, Message> {
 
     on_activate_with_modifiers: Option<Box<dyn Fn(iced::keyboard::Modifiers) -> Message + 'a>>,
 
-    on_activate_with_point: Option<Box<dyn Fn(Option<iced::Point>) -> Message + 'a>>,
+    on_activate_with_point:
+        Option<Box<dyn Fn(Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a>>,
 
     on_context: Option<Box<dyn Fn(iced::Point) -> Message + 'a>>,
 
@@ -736,6 +737,14 @@ where
         f: impl Fn(Option<iced::Point>) -> Message + 'a,
     ) -> Self {
         self.inert = false;
+        self.on_activate_with_point = Some(Box::new(move |point, _| f(point)));
+        self
+    }
+
+    pub(crate) fn on_activate_with_pointer(
+        mut self,
+        f: impl Fn(Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a,
+    ) -> Self {
         self.on_activate_with_point = Some(Box::new(f));
         self
     }
@@ -1035,7 +1044,7 @@ where
             w.on_activate_with_modifiers,
         ) {
             (true, Some(f), _) => {
-                focus_button_maybe(content, None).on_press_with_point_maybe(Some(f))
+                focus_button_maybe(content, None).on_press_with_pointer_maybe(Some(f))
             }
             (true, None, Some(f)) => {
                 focus_button_maybe(content, None).on_press_with_modifiers_maybe(Some(f))

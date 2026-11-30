@@ -337,6 +337,7 @@ enzui-file-kind-tiff-image = TIFF Image
 enzui-file-kind-webp-image = WebP Image
 enzui-file-kind-folder = Folder
 enzui-file-kind-link = Link
+enzui-file-kind-broken-link = Broken symbolic link
 enzui-file-kind-stylesheet = Stylesheet
 enzui-file-kind-csv-spreadsheet = CSV Spreadsheet
 enzui-file-kind-html-document = HTML Document
