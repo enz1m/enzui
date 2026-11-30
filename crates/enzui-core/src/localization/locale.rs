@@ -126,7 +126,7 @@ pub fn category_locale_from_env(
 /// Reads preferred UI locales without changing process environment variables.
 #[must_use]
 pub fn preferred_locales() -> Vec<Locale> {
-    let read = |key| std::env::var(key).ok();
+    let read = |key: &str| std::env::var(key).ok();
     if let Some(locale) = read("ENZUI_LOCALE").and_then(|tag| tag.parse().ok()) {
         return vec![locale];
     }
