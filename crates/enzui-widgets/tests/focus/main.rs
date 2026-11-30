@@ -19,4 +19,5 @@
 
 mod exclusivity;
 mod overlay_press_focus;
+mod pointer_activation_focus;
 mod ring_modality_additional_widgets;

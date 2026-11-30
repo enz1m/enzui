@@ -449,7 +449,7 @@ where
     }
 
     /// Allow standalone focus registration without an activation message.
-    /// Defaults to false. This does not install activation or change the disabled
+    /// Defaults to false. A pointer press focuses such a button. This does not install activation or change the disabled
     /// style/semantics; use [`Self::disabled_semantics`] for a read-only enabled node.
     pub fn focusable_without_activation(mut self, focusable: bool) -> Self {
         self.focusable_without_activation = focusable;
