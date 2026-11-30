@@ -692,3 +692,5 @@ enzui-file-chooser-denied = A permissão para abrir o seletor de arquivos foi re
 enzui-file-chooser-parent-unavailable = O seletor de arquivos não conseguiu se anexar a esta janela.
 enzui-file-chooser-failed = O seletor de arquivos não abriu.
 enzui-preview-row-unread = Não lidas
+
+enzui-file-kind-broken-link = Link simbólico quebrado

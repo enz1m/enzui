@@ -692,3 +692,5 @@ enzui-file-chooser-denied = Al selettore di file è stato negato il permesso di 
 enzui-file-chooser-parent-unavailable = Il selettore di file non ha potuto collegarsi a questa finestra.
 enzui-file-chooser-failed = Impossibile aprire il selettore di file.
 enzui-preview-row-unread = Non letti
+
+enzui-file-kind-broken-link = Collegamento simbolico interrotto

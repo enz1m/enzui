@@ -692,3 +692,5 @@ enzui-file-chooser-denied = Filväljaren nekades behörighet att öppnas.
 enzui-file-chooser-parent-unavailable = Filväljaren kunde inte kopplas till det här fönstret.
 enzui-file-chooser-failed = Filväljaren kunde inte öppnas.
 enzui-preview-row-unread = Oläst
+
+enzui-file-kind-broken-link = Bruten symbolisk länk

@@ -702,3 +702,5 @@ enzui-file-chooser-denied = Okno wyboru plików nie otrzymało zgody na otwarcie
 enzui-file-chooser-parent-unavailable = Okno wyboru plików nie mogło dołączyć do tego okna.
 enzui-file-chooser-failed = Nie można otworzyć okna wyboru plików.
 enzui-preview-row-unread = Nieprzeczytane
+
+enzui-file-kind-broken-link = Uszkodzone dowiązanie symboliczne

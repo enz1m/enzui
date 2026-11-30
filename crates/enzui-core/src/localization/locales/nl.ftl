@@ -692,3 +692,5 @@ enzui-file-chooser-denied = De bestandskiezer kreeg geen toestemming om te opene
 enzui-file-chooser-parent-unavailable = De bestandskiezer kon niet aan dit venster worden gekoppeld.
 enzui-file-chooser-failed = De bestandskiezer kon niet worden geopend.
 enzui-preview-row-unread = Ongelezen
+
+enzui-file-kind-broken-link = Gebroken symbolische koppeling

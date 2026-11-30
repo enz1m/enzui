@@ -695,3 +695,5 @@ enzui-file-chooser-parent-unavailable = Die Dateiauswahl konnte nicht mit diesem
 enzui-file-chooser-failed = Die Dateiauswahl konnte nicht geöffnet werden.
 
 enzui-preview-row-unread = Ungelesen
+
+enzui-file-kind-broken-link = Defekter symbolischer Link

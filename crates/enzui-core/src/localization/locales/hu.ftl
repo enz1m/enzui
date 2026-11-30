@@ -695,3 +695,5 @@ enzui-file-chooser-parent-unavailable = A fájlválasztót nem sikerült ehhez a
 enzui-file-chooser-failed = Nem sikerült megnyitni a fájlválasztót.
 
 enzui-preview-row-unread = Olvasatlan
+
+enzui-file-kind-broken-link = Sérült szimbolikus hivatkozás
