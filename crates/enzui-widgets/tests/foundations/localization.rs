@@ -248,7 +248,7 @@ fn language_changes_update_retained_widgets_without_losing_identity_or_layout_2(
         use enzui_core::file_browser::FileBrowserModel;
         use enzui_widgets::file_browser::enz_file_browser;
         let mut builder = CatalogBuilder::new();
-        builder.add_resource("fr", "enzui-file-browser-name = Nom\nenzui-file-browser-size = Taille\nenzui-file-browser-modified = Modification\nenzui-file-browser-type = Type\nenzui-file-browser-directory-row = { $name } (dossier)").unwrap();
+        builder.add_resource("fr", "enzui-file-browser-name = Nom\nenzui-file-browser-size = Taille\nenzui-file-browser-modified = Modification\nenzui-file-browser-type = Type\nenzui-file-kind-folder = Dossier").unwrap();
         let localizer = Localizer::new(builder.build(), vec![Locale::default()], Locale::default());
         let mut model = FileBrowserModel::new();
         model.set_entries(vec![
@@ -269,7 +269,8 @@ fn language_changes_update_retained_widgets_without_losing_identity_or_layout_2(
         localizer.select(vec!["fr".parse().unwrap()]);
         let french = collect();
         assert_eq!(named(french.collected(), "Nom").id.as_ref(), Some(&name_id));
-        named(french.collected(), "\u{2068}docs\u{2069} (dossier)");
+        let directory = named(french.collected(), "docs");
+        assert_eq!(directory.semantics.description.as_deref(), Some("Dossier"));
     }
 }
 
