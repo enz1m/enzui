@@ -93,7 +93,10 @@ pub(crate) fn place_popup<T>(
     mut place: impl FnMut(Size, Rectangle) -> (T, bool),
 ) -> T {
     let window = Rectangle::with_size(bounds);
-    let reach = reach.filter(|_| overflow != PopupOverflow::Never);
+    // enzUI mobile: a phone's window is the screen, and its compositor keeps no popup on screen,
+    // so popups stay inside the window (a long menu then scrolls instead of running off the
+    // bottom)
+    let reach = reach.filter(|_| overflow != PopupOverflow::Never && !crate::phone::is_phone());
     let Some(reach) = reach else {
         return place(bounds, window).0;
     };
