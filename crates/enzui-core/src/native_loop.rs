@@ -714,16 +714,26 @@ mod tests {
         }
     }
 
-    type Ui<'a> = iced_runtime::UserInterface<'a, u8, iced_core::Theme, ()>;
+    type Renderer = iced_renderer::Renderer;
+    type Ui<'a> = iced_runtime::UserInterface<'a, u8, iced_core::Theme, Renderer>;
+
+    fn renderer() -> Renderer {
+        use iced_core::renderer::Headless;
+        iced_futures::futures::executor::block_on(<Renderer as Headless>::new(
+            iced_core::renderer::Settings::default(),
+            Some("tiny-skia"),
+        ))
+        .expect("test renderer")
+    }
 
     /// A window holding only `dispatcher`, as the runtime builds it.
     fn window<'a>(dispatcher: Dispatcher<'a, u8>) -> Ui<'a> {
-        let column = iced_core::Element::<'a, u8, iced_core::Theme, ()>::from(dispatcher);
+        let column = iced_core::Element::<'a, u8, iced_core::Theme, Renderer>::from(dispatcher);
         Ui::build(
             column,
             iced_core::Size::new(100.0, 100.0),
             iced_runtime::user_interface::Cache::default(),
-            &mut (),
+            &mut renderer(),
         )
     }
 
@@ -740,7 +750,7 @@ mod tests {
             waker,
             &[event],
             iced_core::mouse::Cursor::Unavailable,
-            &mut (),
+            &mut renderer(),
             &mut messages,
         );
         messages.drain_messages().collect()
