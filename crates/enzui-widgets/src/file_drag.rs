@@ -299,24 +299,33 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
             state.press = None;
             let outcome = Arc::new(Mutex::new(None));
             let cancel = enzui_core::cancellation::CancelToken::new();
-            if crate::text_drag::begin_files(
-                &self.paths,
-                self.prepare.clone(),
-                self.data.clone(),
-                self.temporary,
-                cancel.share(),
-                self.icon.clone(),
-                if state.modifiers.control()
-                    && self.actions.allows(crate::file_drop::DragAction::Copy)
-                {
-                    DragActions::COPY
+            let selection_only = self.data.as_ref().is_some_and(|data| !data.is_ordinary());
+            if selection_only
+                || crate::text_drag::begin_files(
+                    &self.paths,
+                    self.prepare.clone(),
+                    self.data.clone(),
+                    self.temporary,
+                    cancel.share(),
+                    self.icon.clone(),
+                    if state.modifiers.control()
+                        && self.actions.allows(crate::file_drop::DragAction::Copy)
+                    {
+                        DragActions::COPY
+                    } else {
+                        self.actions
+                    },
+                    Arc::clone(&outcome),
+                )
+            {
+                if selection_only {
+                    if let Some(callback) = &self.on_finished {
+                        shell.publish(callback(DragOutcome::Cancelled));
+                    }
                 } else {
-                    self.actions
-                },
-                Arc::clone(&outcome),
-            ) {
-                state.outcome = Some(outcome);
-                state.preparing = Some(cancel);
+                    state.outcome = Some(outcome);
+                    state.preparing = Some(cancel);
+                }
                 let cancel = owner.map_or(
                     Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
                     |id| Event::Touch(touch::Event::FingerLost { id, position }),
