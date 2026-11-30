@@ -124,10 +124,9 @@ mod tests {
         publish(1.0);
         publish_min_height(0.0);
         assert_eq!(control_px(26.0), 26.0);
-    }
 
-    #[test]
-    fn floored_controls_draw_at_the_visual_height() {
+        // floored controls draw at the visual height (one test: these are process-wide values,
+        // and tests run in parallel)
         publish(1.15);
         publish_min_height(48.0);
         publish_min_visual(40.0);
