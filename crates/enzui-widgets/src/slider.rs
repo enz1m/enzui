@@ -335,6 +335,20 @@ impl SliderGeometry {
         self.painted_thumb_along(bounds).min(self.thumb_across) / 2.0
     }
 
+    /// Corner radii of the fill: the track's at the minimum end, and at the
+    /// thumb end no larger than the thumb's less `tuck`, so a thumb as thick
+    /// as the track covers the fill's end exactly.
+    fn fill_radius(&self, bounds: Rectangle, tuck: f32) -> iced::border::Radius {
+        let rail = self.track_thickness / 2.0;
+        let end = rail.min(self.thumb_radius(bounds) - tuck).max(0.0);
+        let radius = iced::border::Radius::new(rail);
+        match self.orientation {
+            SliderOrientation::Horizontal if self.mirrored => radius.top_left(end).bottom_left(end),
+            SliderOrientation::Horizontal => radius.top_right(end).bottom_right(end),
+            SliderOrientation::Vertical => radius.top_left(end).top_right(end),
+        }
+    }
+
     /// Every rectangle the slider paints, for a given `bounds` and fill
     /// `frac`tion.
     ///
@@ -343,7 +357,9 @@ impl SliderGeometry {
     /// instead of each computing thumb travel. Vertical places
     /// the thumb at `(1 - frac)` of travel (minimum at the BOTTOM): fill grows
     /// upward from the bottom edge — what a fader looks like.
-    fn paint_rects(&self, bounds: Rectangle, frac: f32) -> SliderPaint {
+    ///
+    /// The fill ends `tuck` inside the thumb's trailing edge.
+    fn paint_rects(&self, bounds: Rectangle, frac: f32, tuck: f32) -> SliderPaint {
         let usable = self.usable_along(bounds);
         let thumb_along = self.painted_thumb_along(bounds);
         let track_t = self.track_thickness;
@@ -353,11 +369,12 @@ impl SliderGeometry {
                 let travel = if self.mirrored { 1.0 - frac } else { frac };
                 let thumb_x = bounds.x + travel * usable;
                 let track_y = bounds.y + (bounds.height - track_t) / 2.0;
+                // The fill runs to the thumb's trailing edge, so its rounded
+                // end sits inside the thumb's outline instead of beside it.
                 let fill_w = if self.mirrored {
-                    (bounds.x + bounds.width - (thumb_x + thumb_along / 2.0))
-                        .clamp(0.0, bounds.width)
+                    (bounds.x + bounds.width - thumb_x - tuck).clamp(0.0, bounds.width)
                 } else {
-                    (thumb_x + thumb_along / 2.0 - bounds.x).clamp(0.0, bounds.width)
+                    (thumb_x + thumb_along - tuck - bounds.x).clamp(0.0, bounds.width)
                 };
                 SliderPaint {
                     track: Rectangle {
@@ -389,7 +406,7 @@ impl SliderGeometry {
                 // its thumb at y = bounds.y.
                 let thumb_y = bounds.y + (1.0 - frac) * usable;
                 let track_x = bounds.x + (bounds.width - track_t) / 2.0;
-                let fill_top = thumb_y + thumb_along / 2.0;
+                let fill_top = thumb_y + tuck;
                 let bottom = bounds.y + bounds.height;
                 let fill_h = (bottom - fill_top).clamp(0.0, bounds.height);
                 SliderPaint {
@@ -1279,6 +1296,9 @@ const GROW_MS: f32 = 140.0;
 /// How much larger a fully grown knob is, as the capsule knobs of Apple's
 /// current sliders swell under the pointer and while dragged.
 const GROW_SCALE: f32 = 0.18;
+/// How far, in logical pixels, the fill stops short of an opaque thumb's
+/// trailing edge: past the width of the outline's anti-aliased ring at 100%.
+pub(crate) const OPAQUE_THUMB_FILL_TUCK: f32 = 1.0;
 
 impl iced::advanced::widget::operation::Focusable for ControlState {
     fn is_focused(&self) -> bool {
@@ -1880,7 +1900,20 @@ where
         // One shared geometry function for both axes, also used by the
         // pointer map's `usable_along`, so "where the thumb is painted" and
         // "what value the cursor resolves to" cannot drift apart.
-        let paint = g.paint_rects(bounds, state.glide.paint(theme, self.fraction()));
+        let thumb_color = if dragging {
+            tokens.thumb_dragging
+        } else {
+            tokens.thumb
+        };
+        // An opaque thumb hides the fill's end, which then stops short of the
+        // thumb's anti-aliased outline instead of tinting it. A translucent
+        // thumb shows the end at the outline itself.
+        let tuck = if dim(thumb_color).a >= 1.0 {
+            OPAQUE_THUMB_FILL_TUCK
+        } else {
+            0.0
+        };
+        let paint = g.paint_rects(bounds, state.glide.paint(theme, self.fraction()), tuck);
 
         if let Some(rail) = &self.track_paint {
             // A gradient owns the whole rail; an accent fill would overwrite its stops.
@@ -1933,15 +1966,15 @@ where
             } else {
                 tokens.fill
             };
-            // The fill runs to the thumb's centre, so a disabled (translucent)
-            // thumb shows it reaching halfway under, as the range slider does.
+            // The fill's end is concentric with the thumb, so a translucent
+            // thumb shows it ending at the thumb's own outline.
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: paint.fill,
                     border: Border {
                         color: Color::TRANSPARENT,
                         width: 0.0,
-                        radius: (track_t / 2.0).into(),
+                        radius: g.fill_radius(bounds, tuck),
                     },
                     shadow: Shadow::default(),
                     snap: true,
@@ -1963,13 +1996,12 @@ where
             if (1.0..=64.0).contains(&intervals)
                 && g.usable_along(bounds) / intervals as f32 >= mark_spacing
             {
-                let painted = state.glide.paint(theme, self.fraction());
                 // Centred on the snapped track, across its thickness, so the
                 // dots sit on the rail's middle line.
                 let track = paint.track;
                 for index in 0..=intervals.ceil() as usize {
                     let fraction = (index as f64 / intervals).min(1.0) as f32;
-                    let stop = g.paint_rects(bounds, fraction).thumb;
+                    let stop = g.paint_rects(bounds, fraction, 0.0).thumb;
                     let centre = match g.orientation {
                         SliderOrientation::Horizontal => {
                             iced::Point::new(stop.center_x(), track.center_y())
@@ -1978,7 +2010,8 @@ where
                             iced::Point::new(track.center_x(), stop.center_y())
                         }
                     };
-                    let on_fill = fraction <= painted;
+                    // The fill reaches past the value to the thumb's edge.
+                    let on_fill = paint.fill.contains(centre);
                     renderer.fill_quad(
                         renderer::Quad {
                             bounds: Rectangle::new(
@@ -2023,11 +2056,6 @@ where
         }
 
         // The capsule knob, swollen by `Grow` around its centre.
-        let thumb_color = if dragging {
-            tokens.thumb_dragging
-        } else {
-            tokens.thumb
-        };
         let swell = state.grow.paint(state.frame_at, GROW_MS, theme);
         let scale = 1.0 + GROW_SCALE * swell;
         let knob = Rectangle {

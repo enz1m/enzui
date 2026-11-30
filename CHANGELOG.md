@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- End slider and range slider fills at the thumb's outer edge, so a round thumb covers the fill's rounded end and a translucent thumb shows the fill ending at its outline.
+
 - Add local Writing Tools requests to enzui-ai with cancellation and partial text previews.
 
 - Let file browsers report pointer positions and modifier chords, fit grid thumbnails beside the scrollbar, and announce file metadata and symbolic links.

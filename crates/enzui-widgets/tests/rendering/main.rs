@@ -48,6 +48,7 @@ mod reveal_replay;
 mod rounded_clip_widget_sweep;
 mod shader_layout;
 mod skeleton_replay;
+mod slider_fill_end;
 mod software_damage_replay;
 mod spinner_replay;
 mod svg_translucency;
