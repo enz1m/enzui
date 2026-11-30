@@ -43,9 +43,15 @@ pub const ENGLISH: &str = include_str!("locales/en-US.ftl");
 /// language without the app shipping these strings.
 pub const FRAMEWORK_TRANSLATIONS: &[(&str, &str)] = &[
     ("de", include_str!("locales/de.ftl")),
+    ("en-GB", include_str!("locales/en-GB.ftl")),
     ("es", include_str!("locales/es.ftl")),
     ("fr", include_str!("locales/fr.ftl")),
     ("hu", include_str!("locales/hu.ftl")),
+    ("it", include_str!("locales/it.ftl")),
+    ("nl", include_str!("locales/nl.ftl")),
+    ("pl", include_str!("locales/pl.ftl")),
+    ("pt-BR", include_str!("locales/pt-BR.ftl")),
+    ("sv", include_str!("locales/sv.ftl")),
 ];
 
 pub(crate) fn safe_text(key: &str) -> String {

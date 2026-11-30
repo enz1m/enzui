@@ -4,8 +4,9 @@
 `enzui_widgets::localization`, supplies Fluent message catalogs, language
 negotiation, scoped widget defaults, and ICU4X formatting backed by CLDR data.
 Applications can translate their own messages and framework controls through
-the same catalog. The framework's own messages ship in English, German,
-Spanish, French and Hungarian (`ENGLISH` and `FRAMEWORK_TRANSLATIONS`). A
+the same catalog. The framework's own messages ship in English, British
+English, German, Spanish, French, Hungarian, Italian, Dutch, Polish, Brazilian
+Portuguese and Swedish (`ENGLISH` and `FRAMEWORK_TRANSLATIONS`). A
 `Localizer` uses them after the app's catalog for the same language and
 before the app's fallback language, so framework controls follow the user's
 language without the app shipping their strings. Other languages are supplied
@@ -227,9 +228,11 @@ in the line's direction.
 The complete English catalog is
 [`en-US.ftl`](../crates/enzui-core/src/localization/locales/en-US.ftl), also
 available as `localization::ENGLISH`. The framework ships its own translations
-in German (`de`), Spanish (`es`), French (`fr`) and Hungarian (`hu`), listed in
-`localization::FRAMEWORK_TRANSLATIONS`. A localizer looks a message up in this
-order:
+in German (`de`), Spanish (`es`), French (`fr`), Hungarian (`hu`), Italian
+(`it`), Dutch (`nl`), Polish (`pl`), Brazilian Portuguese (`pt-BR`) and Swedish
+(`sv`), listed in `localization::FRAMEWORK_TRANSLATIONS`. `en-GB` is a spelling
+overlay for an explicit British English preference. It holds the messages whose
+spelling differs from `en-US`. A localizer looks a message up in this order:
 
 1. the app's catalog for the languages matching the user's preferences;
 2. the framework's translation for those languages;

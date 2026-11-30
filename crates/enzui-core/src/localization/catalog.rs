@@ -233,10 +233,16 @@ impl Localizer {
             preferred.to_vec()
         };
         let requested: Vec<_> = preferred.iter().map(Locale::language_id).collect();
+        // British English is a spelling overlay for an explicit preference.
+        let requests_british_english = requested.contains(&BRITISH_ENGLISH_ID);
+        let permits_overlay = |locale: &&LanguageIdentifier| {
+            *locale != &*BRITISH_ENGLISH_ID || requests_british_english
+        };
         let available: Vec<_> = catalog.0.keys().cloned().collect();
         let mut chain: Vec<_> =
             negotiate_languages(&requested, &available, None, NegotiationStrategy::Filtering)
                 .into_iter()
+                .filter(permits_overlay)
                 .cloned()
                 .collect();
         let preferred_len = chain.len();
@@ -248,19 +254,21 @@ impl Localizer {
             NegotiationStrategy::Filtering,
         )
         .into_iter()
+        .filter(permits_overlay)
         .cloned()
         .collect();
         let pseudo = preferred
             .first()
             .is_some_and(|locale| locale.language_id() == super::PSEUDO_LOCALE);
         let fallback_id = fallback.language_id();
+        let permits_fallback_overlay = fallback_id == *BRITISH_ENGLISH_ID;
         for id in negotiate_languages(
             &[fallback_id],
             &available,
             None,
             NegotiationStrategy::Filtering,
         ) {
-            if !chain.contains(id) {
+            if (id != &*BRITISH_ENGLISH_ID || permits_fallback_overlay) && !chain.contains(id) {
                 chain.push(id.clone());
             }
         }
@@ -527,6 +535,12 @@ static FRAMEWORK_BUNDLES: LazyLock<BTreeMap<LanguageIdentifier, Bundle>> = LazyL
             (locale, bundle)
         })
         .collect()
+});
+
+static BRITISH_ENGLISH_ID: LazyLock<LanguageIdentifier> = LazyLock::new(|| {
+    "en-GB"
+        .parse()
+        .expect("British English is a valid language tag")
 });
 
 /// The language of the bundled English catalog, the last fallback.

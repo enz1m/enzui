@@ -123,7 +123,25 @@ fn localization_catalog_admission_fallbacks_and_layers() {
         let fallback = localizer(&[("en-US", "enzui-close = Shut")], &["de"]);
         assert_eq!(fallback.text("enzui-close"), "Schließen");
         // A language the framework does not ship falls back to English.
-        assert_eq!(localizer(&[], &["nl"]).text("enzui-close"), "Close");
+        assert_eq!(localizer(&[], &["fi"]).text("enzui-close"), "Close");
+        // A regional spelling overlay only applies to readers who request it.
+        let layers = [
+            ("en-US", "app-spelling = Color"),
+            ("en-GB", "app-spelling = Colour"),
+        ];
+        for (tag, widget, app) in [
+            ("en-US", "Minimize", "Color"),
+            ("en-GB", "Minimise", "Colour"),
+            ("en-CA", "Minimize", "Color"),
+        ] {
+            let selected = localizer(&layers, &[tag]);
+            assert_eq!(
+                selected.text("enzui-window-controls-minimize"),
+                widget,
+                "{tag}"
+            );
+            assert_eq!(selected.text("app-spelling"), app, "{tag}");
+        }
     }
 }
 
@@ -498,6 +516,18 @@ fn localization_catalog_coverage_and_pseudo_locale() {
     // localization_shipped_translations_are_complete
     {
         for (locale, report) in framework_coverage() {
+            // A spelling overlay holds only the messages that differ from en-US.
+            if locale == "en-GB" {
+                assert!(
+                    report.obsolete.is_empty(),
+                    "{locale}: obsolete {:?}",
+                    report.obsolete
+                );
+                let translated =
+                    localizer(&[], &[locale]).resolve("enzui-window-controls-minimize", None);
+                assert_eq!(translated.locale.as_deref(), Some(locale), "{translated:?}");
+                continue;
+            }
             assert!(
                 report.is_complete(),
                 "{locale}: missing {:?}, obsolete {:?}; translate new keys in every \
@@ -508,6 +538,63 @@ fn localization_catalog_coverage_and_pseudo_locale() {
             // Each translation parses into the bundle the localizer uses.
             let translated = localizer(&[], &[locale]).resolve("enzui-close", None);
             assert_eq!(translated.locale.as_deref(), Some(locale), "{translated:?}");
+        }
+    }
+
+    // localization_shipped_translations_keep_variables_and_markup
+    {
+        fn placeables(message: &str) -> (Vec<String>, Vec<String>) {
+            let mut variables: Vec<String> = message
+                .split('$')
+                .skip(1)
+                .map(|tail| {
+                    tail.chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                        .collect()
+                })
+                .collect();
+            variables.sort();
+            variables.dedup();
+            let mut tags: Vec<String> = message
+                .split('<')
+                .skip(1)
+                .filter(|tail| {
+                    tail.trim_start_matches('/')
+                        .starts_with(|c: char| c.is_ascii_alphabetic())
+                })
+                .filter_map(|tail| tail.split_once('>').map(|(tag, _)| tag.to_owned()))
+                .collect();
+            tags.sort();
+            (variables, tags)
+        }
+        fn messages(resource: &str) -> std::collections::BTreeMap<String, String> {
+            let mut messages = std::collections::BTreeMap::new();
+            let mut current: Option<String> = None;
+            for line in resource.lines() {
+                if let Some(key) = current.as_ref()
+                    && (line.starts_with(' ') || line.trim() == "}")
+                {
+                    let text: &mut String = messages.get_mut(key).expect("an open message");
+                    text.push('\n');
+                    text.push_str(line);
+                    continue;
+                }
+                current = line
+                    .split_once('=')
+                    .filter(|(key, _)| !key.starts_with([' ', '#', '-']) && !key.trim().is_empty())
+                    .map(|(key, value)| {
+                        messages.insert(key.trim().to_owned(), value.to_owned());
+                        key.trim().to_owned()
+                    });
+            }
+            messages
+        }
+        let english = messages(super::ENGLISH);
+        for (locale, resource) in super::FRAMEWORK_TRANSLATIONS {
+            for (key, text) in messages(resource) {
+                let source = english.get(&key).expect("checked by coverage");
+                assert_eq!(placeables(&text), placeables(source), "{locale}/{key}");
+            }
         }
     }
 }
