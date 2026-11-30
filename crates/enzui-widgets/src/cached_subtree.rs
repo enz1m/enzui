@@ -906,7 +906,7 @@ mod tests {
     #[test]
     fn a_rebuild_keeps_the_state_of_widgets_inside() {
         let handle = SubtreeHandle::new(SubtreeId::new("test-counter"));
-        let make = || -> Element<'static, (), iced::Theme, ()> {
+        let make = || -> Element<'static, (), iced::Theme, iced_test::renderer::Renderer> {
             enz_cached_subtree(&handle, || Element::new(Counter)).into()
         };
         let mut element = make();
@@ -923,7 +923,7 @@ mod tests {
             "the rebuilt subtree kept its widget's state"
         );
         handle.invalidate();
-        let mut replacement: Element<'static, (), iced::Theme, ()> =
+        let mut replacement: Element<'static, (), iced::Theme, iced_test::renderer::Renderer> =
             enz_cached_subtree(&handle, || iced::widget::Space::new().into()).into();
         tree.diff(replacement.as_widget_mut());
         assert_eq!(tree.children[0].tag, tree::Tag::stateless());
