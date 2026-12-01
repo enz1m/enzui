@@ -20,6 +20,7 @@ members = [
     "crates/enzui-terminal",
     "crates/enzui-wayland",
     "crates/enzui-parent-lease",
+    "crates/enzui-ai",
 ]
 # Cargo reads patches only from the consumer workspace root.
 # Applications using accessibility must repeat these overrides; see docs/dependencies.md.
