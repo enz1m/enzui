@@ -567,9 +567,10 @@ fn parse_bool(value: &str) -> Option<bool> {
 
 #[cfg(feature = "desktop-settings-portal")]
 mod portal {
-    //! The Settings portal source: one read per key, then the change signal.
+    //! The Settings portal source follows the service owner and its change signal.
 
     use futures_util::StreamExt;
+    use futures_util::future::{Either, select};
     use zbus::zvariant::{OwnedValue, Value};
 
     use std::time::Duration;
@@ -754,8 +755,20 @@ mod portal {
     /// GNOME's default accent (`blue`, `#3584E4`) as the portal reports it.
     const GNOME_DEFAULT_ACCENT: [u8; 3] = [0x35, 0x84, 0xE4];
 
-    /// Reads the portal, applies it over `files`, then follows changes until
-    /// the bus goes away. Returns quietly without a portal.
+    async fn refresh(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
+        for (namespace, key) in KEYS {
+            let read =
+                tokio::time::timeout(Duration::from_secs(2), proxy.read_one(namespace, key)).await;
+            let update = match read {
+                Ok(Ok(value)) => from_value(namespace, key, &value),
+                _ => DesktopSettings::default(),
+            };
+            *current = update.or(std::mem::take(current));
+        }
+        apply(current);
+    }
+
+    /// Follows the Settings portal until the session bus disconnects.
     pub(super) fn follow(files: DesktopSettings) {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -770,29 +783,31 @@ mod portal {
             let Ok(proxy) = SettingsProxy::new(&connection).await else {
                 return;
             };
-            let mut current = files;
-            for (namespace, key) in KEYS {
-                let read = tokio::time::timeout(
-                    std::time::Duration::from_secs(2),
-                    proxy.read_one(namespace, key),
-                )
-                .await;
-                if let Ok(Ok(value)) = read {
-                    current = from_value(namespace, key, &value).or(current);
-                }
-            }
-            apply(&current);
-            let Ok(mut changes) = proxy.receive_setting_changed().await else {
+            let Ok(mut owners) = proxy.inner().receive_owner_changed().await else {
                 return;
             };
-            while let Some(signal) = changes.next().await {
-                let Ok(args) = signal.args() else { continue };
-                let update = from_value(args.namespace(), args.key(), args.value());
-                if update == DesktopSettings::default() {
-                    continue;
+            let mut current = files;
+            loop {
+                let Ok(mut changes) = proxy.receive_setting_changed().await else {
+                    return;
+                };
+                refresh(&proxy, &mut current).await;
+                loop {
+                    let signal = match select(owners.next(), changes.next()).await {
+                        // A new owner supplies its initial values through reads.
+                        Either::Left((Some(Some(_)), _)) => break,
+                        Either::Left((Some(None), _)) => continue,
+                        Either::Right((Some(signal), _)) => signal,
+                        _ => return,
+                    };
+                    let Ok(args) = signal.args() else { continue };
+                    let update = from_value(args.namespace(), args.key(), args.value());
+                    if update == DesktopSettings::default() {
+                        continue;
+                    }
+                    current = update.or(current);
+                    apply(&current);
                 }
-                current = update.or(current);
-                apply(&current);
             }
         });
     }
