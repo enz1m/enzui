@@ -1967,20 +1967,31 @@ where
                 tokens.fill
             };
             // The fill's end is concentric with the thumb, so a translucent
-            // thumb shows it ending at the thumb's own outline.
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: paint.fill,
-                    border: Border {
-                        color: Color::TRANSPARENT,
-                        width: 0.0,
-                        radius: g.fill_radius(bounds, tuck),
+            // thumb shows it ending at the thumb's own outline. At the minimum
+            // an opaque thumb as thick as the track hides the whole fill, which
+            // would otherwise tint the thumb's anti-aliased edge.
+            let along = match g.orientation {
+                SliderOrientation::Horizontal => paint.fill.width,
+                SliderOrientation::Vertical => paint.fill.height,
+            };
+            let hidden = tuck > 0.0
+                && g.thumb_across >= g.track_thickness
+                && along <= g.painted_thumb_along(bounds) - tuck + 0.01;
+            if !hidden {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: paint.fill,
+                        border: Border {
+                            color: Color::TRANSPARENT,
+                            width: 0.0,
+                            radius: g.fill_radius(bounds, tuck),
+                        },
+                        shadow: Shadow::default(),
+                        snap: true,
                     },
-                    shadow: Shadow::default(),
-                    snap: true,
-                },
-                Background::Color(dim(fill_color)),
-            );
+                    Background::Color(dim(fill_color)),
+                );
+            }
         }
 
         let mark_size = enzui_core::metrics::FiniteNonNeg::new_or(tokens.step_mark_size, 2.0).get();

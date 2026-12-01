@@ -3,6 +3,7 @@
 ## Unreleased
 
 - End slider and range slider fills at the thumb's outer edge, so a round thumb covers the fill's rounded end and a translucent thumb shows the fill ending at its outline.
+- Leave the slider fill unpainted while an opaque thumb as thick as the track covers all of it, so the thumb's edge shows no accent fringe at the minimum.
 
 - Add local Writing Tools requests to enzui-ai with cancellation and partial text previews.
 
