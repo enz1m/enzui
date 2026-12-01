@@ -137,6 +137,7 @@ pub struct SignalCancel(Arc<Mutex<CancelState>>);
 struct CancelState {
     cancelled: bool,
     wakers: Vec<Waker>,
+    children: Vec<SignalCancel>,
 }
 
 impl SignalCancel {
@@ -162,14 +163,40 @@ impl SignalCancel {
 
     /// Ends every current and future wait on this handle.
     pub fn cancel(&self) {
-        let wakers = {
+        let (wakers, children) = {
             let mut state = self.lock();
             state.cancelled = true;
-            std::mem::take(&mut state.wakers)
+            (
+                std::mem::take(&mut state.wakers),
+                std::mem::take(&mut state.children),
+            )
         };
         for waker in wakers {
             waker.wake();
         }
+        for child in children {
+            child.cancel();
+        }
+    }
+
+    /// A handle that is cancelled with this one and can also be cancelled alone.
+    /// Pass it to [`Self::release_child`] once its wait is over.
+    fn child(&self) -> SignalCancel {
+        let child = SignalCancel::default();
+        let mut state = self.lock();
+        if state.cancelled {
+            drop(state);
+            child.cancel();
+        } else {
+            state.children.push(child.clone());
+        }
+        child
+    }
+
+    fn release_child(&self, child: &SignalCancel) {
+        self.lock()
+            .children
+            .retain(|held| !Arc::ptr_eq(&held.0, &child.0));
     }
 
     fn lock(&self) -> MutexGuard<'_, CancelState> {
@@ -999,6 +1026,43 @@ impl FontPreferenceSignals for FallbackFontSignals {
                 .wait_for_change(timeout.saturating_sub(first)),
             // A lost transport switches the feed to polling, allowing it to reconnect.
             signal => signal,
+        }
+    }
+
+    // Either source can change while the other waits, so both wait at once
+    // and the first answer ends the other's wait.
+    fn wait_for_change_until_cancelled(
+        &mut self,
+        timeout: Duration,
+        slice: Duration,
+        cancel: &SignalCancel,
+    ) -> FontSignal {
+        if cancel.is_cancelled() {
+            return FontSignal::Idle;
+        }
+        let race = cancel.child();
+        let Self { primary, secondary } = self;
+        let signals = std::thread::scope(|scope| {
+            let secondary = std::thread::Builder::new()
+                .name("enzui-font-prefs-fallback".into())
+                .spawn_scoped(scope, || {
+                    let signal = secondary.wait_for_change_until_cancelled(timeout, slice, &race);
+                    race.cancel();
+                    signal
+                })
+                .ok()?;
+            let first = primary.wait_for_change_until_cancelled(timeout, slice, &race);
+            race.cancel();
+            Some((first, secondary.join().unwrap_or(FontSignal::Closed)))
+        });
+        cancel.release_child(&race);
+        match signals {
+            Some((FontSignal::Changed, _) | (_, FontSignal::Changed)) => FontSignal::Changed,
+            // A lost transport switches the feed to polling, allowing it to reconnect.
+            Some((FontSignal::Closed, _) | (_, FontSignal::Closed)) => FontSignal::Closed,
+            Some(_) => FontSignal::Idle,
+            // Without a second thread, wait in turn for at most one slice.
+            None => self.wait_for_change(timeout.min(slice)),
         }
     }
 }
