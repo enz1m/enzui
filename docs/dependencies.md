@@ -11,12 +11,12 @@ the foundation revisions recorded in their own dependency guides.
 
 | Source | Revision |
 | --- | --- |
-| [iced](https://github.com/enz1m/enzim-iced) | `288409128d7cd60018ffde80b653311e166613c7` |
-| [wgpu family](https://github.com/enz1m/enzim-wgpu) | `369c5fb5bf66d670efba7f9237d424b1ec4197b4` |
-| [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `eeaa0eb774c4757a9e001cc748fcb79044fa8722` |
-| [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `73041979b79165552efe25a50462f5e488623bfc` |
+| [iced](https://github.com/enz1m/enzim-iced) | `0f2ac16f75f0647ccb15eca8ef3afb77d26d350f` |
+| [wgpu family](https://github.com/enz1m/enzim-wgpu) | `38c09dc3e4d3e6516cd9fadfbb39527fb79c03fc` |
+| [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `b15d060e5276997640030ba1dab7bca515229c57` |
+| [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `ab7cb68460aaf07c97a1a5737aee152d54d4f678` |
 | [winit](https://github.com/enz1m/enzim-winit) | `405e1caca89357f6da20eafe7ed8abc686567092` |
-| [AccessKit family](https://github.com/enz1m/enzim-accesskit) | `7da7ac7b800fabf0bd2ba62eef23fa9117a684f4` |
+| [AccessKit family](https://github.com/enz1m/enzim-accesskit) | `853f04b9dd27a6768d1f20069a98a13d4d718dc0` |
 | [zbus family](https://github.com/enz1m/enzim-zbus) | `e182645b56d15e637bb6c8144f99ebfa7f900716` |
 
 The patched softbuffer source is bundled by the iced fork. The bounded native
