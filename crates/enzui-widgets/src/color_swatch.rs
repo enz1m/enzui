@@ -1,7 +1,9 @@
-//! Clickable colour chip with selection borders, keyboard focus and accessible identity.
+//! Clickable colour chip with a selection ring, keyboard focus and accessible identity.
 //!
 //! Defaults to a 28 px square with a 6 px radius. Fixed colours keep their
-//! fill and use progressively darker fill shades for rest, hover and selection.
+//! fill and use progressively darker edge shades for rest and hover. Selection
+//! insets the fill and draws a ring in the theme's text colour around it, so
+//! the mark stays visible whatever the fill, including the accent colour.
 //! The no-colour option follows the theme's surface and border colours.
 //!
 //! [`EnzColorSwatch::size`] and [`EnzColorSwatch::radius`] override geometry
@@ -34,7 +36,7 @@ use enzui_core::semantics::{Role, Semantics};
 pub struct ColorSwatchTokens {
     /// Pinned rest border, or the theme border for the no-color option.
     pub normal_border: Color,
-    /// Pinned selected border, or the theme accent for the no-color option.
+    /// Selection ring colour; the theme text colour unless pinned.
     pub selected_border: Color,
     /// Pinned hover border, or the strong theme border for the no-color option.
     pub hover_border: Color,
@@ -57,7 +59,7 @@ impl ColorSwatchTokens {
     pub fn from_palette(p: &Palette) -> Self {
         Self {
             normal_border: p.control_border,
-            selected_border: p.accent,
+            selected_border: p.text,
             hover_border: p.control_border_strong,
             focus_ring: p.focus_ring,
             swatch_size: 28.0,
@@ -169,8 +171,7 @@ where
     }
 
     /// Mark the chip selected; defaults to false.
-    /// Selection thickens the border; unpinned fixed colours use a deeper fill shade,
-    /// and unpinned no-colour chips use the theme accent.
+    /// Selection insets the fill behind a gap and rings it in the selected border colour.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -295,9 +296,49 @@ where
         });
         let outer = finite_size(size_override.unwrap_or(geom.swatch_size));
         let inner = (outer - 2.0).max(0.0);
-        let content = Space::new()
-            .width(Length::Fixed(inner))
-            .height(Length::Fixed(inner));
+        // The ring and the gap inside it each take the selected border width.
+        let inset = if selected {
+            2.0 * geom.selected_border_width.max(0.0)
+        } else {
+            0.0
+        };
+        let fill_size = (outer - 2.0 * inset).max(0.0);
+        let fill_radius = (radius_override.unwrap_or(geom.swatch_radius) - inset).max(0.0);
+        let chip = iced::widget::container(
+            Space::new()
+                .width(Length::Fixed(fill_size))
+                .height(Length::Fixed(fill_size)),
+        )
+        .style(move |theme: &iced::Theme| {
+            if !selected {
+                return iced::widget::container::Style::default();
+            }
+            let palette = crate::theme_lookup::palette(theme);
+            let alpha = if enabled {
+                1.0
+            } else {
+                pinned.map_or_else(
+                    || crate::theme_lookup::opacity(theme).disabled_surface(),
+                    |t| t.disabled_alpha,
+                )
+            };
+            let base = match fill {
+                Fill::Fixed(c) => c,
+                Fill::None => palette.surface_alt,
+            };
+            iced::widget::container::Style {
+                background: Some(Background::Color(with_alpha(base, alpha))),
+                border: Border {
+                    color: with_alpha(crate::surface_edge::edge_color(base, 0.12), alpha),
+                    width: 1.0,
+                    radius: Radius::from(fill_radius),
+                },
+                ..Default::default()
+            }
+        });
+        let content = iced::widget::container(chip)
+            .center_x(Length::Fixed(inner))
+            .center_y(Length::Fixed(inner));
 
         let on_press = if enabled { Some(w.on_click) } else { None };
         let id_key = match fill {
@@ -341,9 +382,9 @@ where
                 if pinned.is_none() && matches!(fill, Fill::Fixed(_)) {
                     t.normal_border = crate::surface_edge::edge_color(base, 0.12);
                     t.hover_border = crate::surface_edge::edge_color(base, 0.25);
-                    t.selected_border = crate::surface_edge::edge_color(base, 0.40);
                 }
-                let bg = with_alpha(base, alpha);
+                // A selected chip paints its fill inside the ring instead.
+                let bg = with_alpha(base, if selected { 0.0 } else { alpha });
                 let (border_color, border_width) = match status {
                     FocusStatus::Focused => (t.focus_ring, t.selected_border_width),
                     _ if selected => (t.selected_border, t.selected_border_width),
