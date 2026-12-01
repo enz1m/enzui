@@ -312,12 +312,14 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
     }
 
     /// Tint selected rows with the theme accent.
+    #[must_use]
     pub fn accent_selection(mut self, enabled: bool) -> Self {
         self.accent_selection = enabled;
         self
     }
 
     /// Outlines the keyboard cursor when that entry is outside the selection.
+    #[must_use]
     pub fn cursor(mut self, path: Option<PathBuf>) -> Self {
         self.cursor = path;
         self
@@ -460,6 +462,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
     }
 
     /// Reports the clicked entry and the pointer position and modifiers latched at press time.
+    #[must_use]
     pub fn on_click_with_modifiers(
         mut self,
         f: impl Fn(PathBuf, Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a,

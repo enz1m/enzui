@@ -35,6 +35,10 @@ use crate::surface_interaction::{DimContent, composite};
 use crate::theme_lookup::resolve;
 use std::cell::Cell;
 use std::rc::Rc;
+
+type PointActivation<'a, Message> =
+    Box<dyn Fn(Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a>;
+
 mod widget_impls;
 
 /// Row chrome and layout tokens.
@@ -414,8 +418,7 @@ pub struct EnzListRowSurface<'a, Message> {
 
     on_activate_with_modifiers: Option<Box<dyn Fn(iced::keyboard::Modifiers) -> Message + 'a>>,
 
-    on_activate_with_point:
-        Option<Box<dyn Fn(Option<iced::Point>, iced::keyboard::Modifiers) -> Message + 'a>>,
+    on_activate_with_point: Option<PointActivation<'a, Message>>,
 
     on_context: Option<Box<dyn Fn(iced::Point) -> Message + 'a>>,
 

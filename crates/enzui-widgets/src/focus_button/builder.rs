@@ -9,6 +9,9 @@ type FocusStyleFn<'a, Theme> = Box<dyn Fn(&Theme, FocusStatus) -> Style + 'a>;
 
 type UnderlineFn<'a> = Box<dyn Fn(FocusStatus, bool) -> bool + 'a>;
 
+type PointerActivation<'a, Message> =
+    Box<dyn Fn(Option<iced::Point>, keyboard::Modifiers) -> Message + 'a>;
+
 /// A focusable, keyboard-activatable button that wraps arbitrary content.
 #[must_use]
 pub struct FocusButton<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer>
@@ -324,7 +327,7 @@ where
 
     pub(crate) fn on_press_with_pointer_maybe(
         mut self,
-        on_press: Option<Box<dyn Fn(Option<iced::Point>, keyboard::Modifiers) -> Message + 'a>>,
+        on_press: Option<PointerActivation<'a, Message>>,
     ) -> Self {
         self.on_press = on_press.map(Activation::Pointer);
         self

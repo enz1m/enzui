@@ -102,6 +102,7 @@ impl FileEntry {
     }
 
     /// Marks a symbolic link, including a link to a navigable directory.
+    #[must_use]
     pub fn with_link(mut self, link: bool, broken: bool) -> Self {
         self.link = link;
         self.broken_link = link && broken;
