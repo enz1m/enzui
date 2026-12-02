@@ -105,6 +105,8 @@ struct Incoming {
     mimes: Vec<MimeType>,
     mime: Option<MimeType>,
     allowed: DragActions,
+    /// The compositor announces the selected action only when it changes, so a
+    /// refusal keeps it for a later accept that selects the same action.
     action: Option<DragAction>,
     phase: Phase,
     accepted: Arc<AtomicBool>,
@@ -340,7 +342,7 @@ impl State {
         if allowed == DragActions::NONE || !allowed.allows(preferred) {
             incoming.offer.accept(incoming.serial, None);
             incoming.mime = None;
-            incoming.action = None;
+            incoming.allowed = DragActions::NONE;
             return Err(refused("native drag offers no requested operation"));
         }
         let mime = negotiate(preferences, &incoming.mimes).ok_or_else(|| {
@@ -353,7 +355,7 @@ impl State {
             Err(error) => {
                 incoming.offer.accept(incoming.serial, None);
                 incoming.mime = None;
-                incoming.action = None;
+                incoming.allowed = DragActions::NONE;
                 return Err(error);
             }
         };
@@ -580,10 +582,12 @@ impl State {
             .iter_mut()
             .find(|incoming| incoming.offer.id() == proxy.id())
         {
-            incoming.action = action(value).filter(|action| incoming.allowed.allows(*action));
+            incoming.action = action(value);
             let event = DragEvent::Action {
                 id: incoming.id,
-                action: incoming.action,
+                action: incoming
+                    .action
+                    .filter(|action| incoming.allowed.allows(*action)),
             };
             self.emit_drag(event);
         }

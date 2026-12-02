@@ -87,6 +87,10 @@ fn main() {
             run: native_drag::abandoned_drop_cancels_without_source_success,
         },
         Case {
+            name: "native_drag_reaccepted_offer_drops_with_the_unchanged_action",
+            run: native_drag::reaccepted_offer_drops_with_the_unchanged_action,
+        },
+        Case {
             name: "native_drag_rejects_mime_actions_and_source_cancellation",
             run: native_drag::rejections_and_cancellation,
         },

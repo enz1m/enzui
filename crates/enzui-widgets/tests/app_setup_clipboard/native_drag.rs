@@ -140,6 +140,29 @@ pub(super) fn rejections_and_cancellation() {
     input.button(false);
 }
 
+pub(super) fn reaccepted_offer_drops_with_the_unchanged_action() {
+    let display = compositor();
+    let mut input = Input::new(&display);
+    let app = display.app("native-drag-receive-reaccept-copy", None);
+    app.expect_line("native-ready");
+    let peer = gtk(&display, "source", "copy");
+    peer.expect_line("peer-ready");
+    let (source, destination) = positions(&display, false);
+    input.move_to(source);
+    peer.expect_line("peer-entered");
+    input.button(true);
+    peer.expect_line("peer-pressed");
+    input.move_to((source.0 + 24, source.1));
+    peer.expect_line("peer-started");
+    input.move_to(destination);
+    app.expect_line("native-accepted");
+    input.button(false);
+    app.expect_line("native-received");
+    std::fs::write(display.runtime.path().join("commit-native-drop"), b"commit").unwrap();
+    app.expect_line("native-committed");
+    peer.expect_line("peer-ended");
+}
+
 pub(super) fn abandoned_drop_cancels_without_source_success() {
     cancelled_destination("native-drag-receive-abandon-move");
 }
@@ -659,8 +682,27 @@ impl App {
                 } else {
                     (self.actions(), self.action())
                 };
+                let reaccept = self.mode.contains("reaccept");
                 Task::perform(
                     async move {
+                        if reaccept {
+                            let first = native
+                                .accept(id, preferences.clone(), actions, preferred, BUDGET)
+                                .await;
+                            assert!(matches!(first, Some(Ok(_))), "first accept: {first:?}");
+                            // Let the compositor announce the selected action first.
+                            futures_timer::Delay::new(Duration::from_millis(300)).await;
+                            let refused = native
+                                .accept(
+                                    id,
+                                    Kind::Uris.preferences(),
+                                    DragActions::NONE,
+                                    preferred,
+                                    BUDGET,
+                                )
+                                .await;
+                            assert!(matches!(refused, Some(Err(_))), "refusal: {refused:?}");
+                        }
                         native
                             .accept(id, preferences, actions, preferred, BUDGET)
                             .await
