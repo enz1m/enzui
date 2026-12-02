@@ -1,9 +1,8 @@
 //! Clickable colour chip with a selection ring, keyboard focus and accessible identity.
 //!
 //! Defaults to a 28 px square with a 6 px radius. Fixed colours keep their
-//! fill and use progressively darker edge shades for rest and hover. Selection
-//! insets the fill and draws a ring in the theme's text colour around it, so
-//! the mark stays visible whatever the fill, including the accent colour.
+//! fill and use a darker edge on hover. Selection uses an inset fill and
+//! a ring in the theme's text colour by default.
 //! The no-colour option follows the theme's surface and border colours.
 //!
 //! [`EnzColorSwatch::size`] and [`EnzColorSwatch::radius`] override geometry
@@ -171,7 +170,6 @@ where
     }
 
     /// Mark the chip selected; defaults to false.
-    /// Selection insets the fill behind a gap and rings it in the selected border colour.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -383,7 +381,7 @@ where
                     t.normal_border = crate::surface_edge::edge_color(base, 0.12);
                     t.hover_border = crate::surface_edge::edge_color(base, 0.25);
                 }
-                // A selected chip paints its fill inside the ring instead.
+                // Leave the selected ring's gap transparent.
                 let bg = with_alpha(base, if selected { 0.0 } else { alpha });
                 let (border_color, border_width) = match status {
                     FocusStatus::Focused => (t.focus_ring, t.selected_border_width),

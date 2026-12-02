@@ -54,7 +54,7 @@ use enzui_core::virtual_sequence::{ItemProvider, KeyedProvider, SequenceKey};
 const GRID_GAP: f32 = 8.0;
 const GRID_SCROLLBAR_GUTTER: f32 = enzui_theme::ScrollbarTokens::DEFAULT.hit_width;
 
-/// Largest whole-tile column count in a scrolling grid at this width.
+/// Count whole tiles that fit after reserving the scrollbar gutter, with a minimum of one.
 pub fn grid_columns_for_width(width: f32, tile_size: f32) -> usize {
     let tile_width = tile_size + 2.0 * crate::list_row_surface::DEFAULT_OUTER_GUTTER;
     ((width - GRID_SCROLLBAR_GUTTER + GRID_GAP) / (tile_width + GRID_GAP))
@@ -311,14 +311,14 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self
     }
 
-    /// Tint selected rows with the theme accent.
+    /// Tint selected entries with the theme accent. Defaults to false.
     #[must_use]
     pub fn accent_selection(mut self, enabled: bool) -> Self {
         self.accent_selection = enabled;
         self
     }
 
-    /// Outlines the keyboard cursor when that entry is outside the selection.
+    /// Outline the keyboard cursor when its entry is outside the selection.
     #[must_use]
     pub fn cursor(mut self, path: Option<PathBuf>) -> Self {
         self.cursor = path;
@@ -417,7 +417,8 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self
     }
 
-    /// Identify the virtual scrollable and let the host handle its keyboard navigation.
+    /// Assign an ID to the virtual scrollable and disable its built-in keyboard scrolling.
+    /// Applies when [`Self::scroll`] enables virtualization.
     #[must_use]
     pub fn scroll_id(mut self, id: iced::widget::Id) -> Self {
         self.scroll_id = Some(id);
@@ -451,17 +452,18 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self
     }
 
-    /// Handle pointer clicks separately from Enter and Space.
+    /// Handle pointer activation with the press position in window coordinates.
     ///
-    /// A pointer position is in window coordinates. Activation without a pointer
-    /// uses the row's activation callback when supplied.
+    /// Enter and Space use the row's keyboard callbacks when configured.
+    /// Without those callbacks they supply `None` for the position.
     #[must_use]
     pub fn on_click(mut self, f: impl Fn(PathBuf, Option<iced::Point>) -> Message + 'a) -> Self {
         self.on_click = Some(std::rc::Rc::new(move |path, point, _| f(path, point)));
         self
     }
 
-    /// Reports the clicked entry and the pointer position and modifiers latched at press time.
+    /// Like [`Self::on_click`], with modifiers captured at mouse press time.
+    /// Touch and keyboard activation supply empty modifiers.
     #[must_use]
     pub fn on_click_with_modifiers(
         mut self,
@@ -471,7 +473,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self
     }
 
-    /// Supply a thumbnail for a grid entry, falling back to its icon on `None`.
+    /// Supply grid thumbnails. Symlinks and entries without a thumbnail use their icons.
     #[must_use]
     pub fn tile_image(
         mut self,

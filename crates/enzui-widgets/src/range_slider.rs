@@ -572,9 +572,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for RangeSliderContro
             self.center_x_at(bounds, painted.0),
             self.center_x_at(bounds, painted.1),
         );
-        // The fill spans both thumbs to their outer edges, as the single
-        // slider's runs to its thumb's trailing edge, and stops short of the
-        // anti-aliased outline of opaque thumbs.
+        // Inset the fill under opaque thumbs to avoid tinting their anti-aliased edges.
         let tuck = if dim(tokens.thumb).a >= 1.0 && dim(tokens.thumb_dragging).a >= 1.0 {
             crate::slider::OPAQUE_THUMB_FILL_TUCK
         } else {

@@ -1,10 +1,10 @@
 //! Button primitive with pointer, touch, keyboard and routed activation.
 //!
 //! Standalone enabled buttons join the focus ring. Enter activates on press;
-//! Space activates on release. A pointer or touch press never focuses an
-//! activatable button and clears focus it held, so a click leaves Space and
-//! Enter to window-level shortcuts; keyboard traversal and programmatic focus
-//! still focus it, and keyboard activation keeps focus. Embedded buttons delegate keyboard and focus
+//! Space activates on release. A pointer or touch press clears an activatable
+//! button's focus, leaving Space and Enter available to window shortcuts.
+//! Tab traversal and programmatic focus can focus the button, and keyboard
+//! activation preserves focus. Embedded buttons delegate keyboard and focus
 //! registration to their owner while retaining pointer and routed activation.
 //!
 //! Attach semantics and a stable ID for routed accessibility actions. Styles

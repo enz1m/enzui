@@ -118,7 +118,6 @@ pub struct EnzButton<'a, Message> {
     size_tokens_override: Option<ButtonSizeTokens>,
     min_width: Option<f32>,
     width: Option<Length>,
-    /// Overrides the size token's fixed height (phone keypads fill their rows)
     height: Option<Length>,
     id: Option<iced::advanced::widget::Id>,
     audit_contrast: bool,
@@ -464,8 +463,8 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
         self.width = Some(width.into());
         self
     }
-    /// Set the button height; defaults to the size token's fixed height. A taller button keeps
-    /// its label centred (e.g. a phone keypad whose keys fill their rows).
+    /// Set the button height, which defaults to the size token's fixed height.
+    /// A taller button keeps its label centred.
     pub fn height(mut self, height: impl Into<Length>) -> Self {
         self.height = Some(height.into());
         self

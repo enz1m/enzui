@@ -246,8 +246,7 @@ where
         if !self.embedded
             && let Some(verdict) = press_focus_from_cursor(event, cursor, bounds)
         {
-            // A pointer activation leaves keyboard focus unowned, so Space and Enter
-            // reach window-level handlers instead of repeating the activation.
+            // Releasing focus leaves Space and Enter available to window shortcuts.
             let takes_pointer_focus = self.on_press.is_none() && self.focusable_without_activation;
             let state = tree.state.downcast_mut::<State>();
             let was_focused = state.focus.is_focused();

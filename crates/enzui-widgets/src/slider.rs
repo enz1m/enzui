@@ -335,9 +335,7 @@ impl SliderGeometry {
         self.painted_thumb_along(bounds).min(self.thumb_across) / 2.0
     }
 
-    /// Corner radii of the fill: the track's at the minimum end, and at the
-    /// thumb end no larger than the thumb's less `tuck`, so a thumb as thick
-    /// as the track covers the fill's end exactly.
+    // Match the thumb's inset curvature so it can fully cover the fill end.
     fn fill_radius(&self, bounds: Rectangle, tuck: f32) -> iced::border::Radius {
         let rail = self.track_thickness / 2.0;
         let end = rail.min(self.thumb_radius(bounds) - tuck).max(0.0);
@@ -369,8 +367,6 @@ impl SliderGeometry {
                 let travel = if self.mirrored { 1.0 - frac } else { frac };
                 let thumb_x = bounds.x + travel * usable;
                 let track_y = bounds.y + (bounds.height - track_t) / 2.0;
-                // The fill runs to the thumb's trailing edge, so its rounded
-                // end sits inside the thumb's outline instead of beside it.
                 let fill_w = if self.mirrored {
                     (bounds.x + bounds.width - thumb_x - tuck).clamp(0.0, bounds.width)
                 } else {
@@ -1296,8 +1292,7 @@ const GROW_MS: f32 = 140.0;
 /// How much larger a fully grown knob is, as the capsule knobs of Apple's
 /// current sliders swell under the pointer and while dragged.
 const GROW_SCALE: f32 = 0.18;
-/// How far, in logical pixels, the fill stops short of an opaque thumb's
-/// trailing edge: past the width of the outline's anti-aliased ring at 100%.
+// Inset in logical pixels to keep fill out of an opaque thumb's anti-aliased edge.
 pub(crate) const OPAQUE_THUMB_FILL_TUCK: f32 = 1.0;
 
 impl iced::advanced::widget::operation::Focusable for ControlState {
@@ -1905,9 +1900,6 @@ where
         } else {
             tokens.thumb
         };
-        // An opaque thumb hides the fill's end, which then stops short of the
-        // thumb's anti-aliased outline instead of tinting it. A translucent
-        // thumb shows the end at the outline itself.
         let tuck = if dim(thumb_color).a >= 1.0 {
             OPAQUE_THUMB_FILL_TUCK
         } else {
@@ -1966,10 +1958,7 @@ where
             } else {
                 tokens.fill
             };
-            // The fill's end is concentric with the thumb, so a translucent
-            // thumb shows it ending at the thumb's own outline. At the minimum
-            // an opaque thumb as thick as the track hides the whole fill, which
-            // would otherwise tint the thumb's anti-aliased edge.
+            // Skip a fully covered fill to keep its colour out of the thumb's anti-aliased edge.
             let along = match g.orientation {
                 SliderOrientation::Horizontal => paint.fill.width,
                 SliderOrientation::Vertical => paint.fill.height,
@@ -2021,7 +2010,6 @@ where
                             iced::Point::new(track.center_x(), stop.center_y())
                         }
                     };
-                    // The fill reaches past the value to the thumb's edge.
                     let on_fill = paint.fill.contains(centre);
                     renderer.fill_quad(
                         renderer::Quad {
