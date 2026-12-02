@@ -564,14 +564,15 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         state.natural_width = Some((key, width.ceil()));
     }
 
-    /// The trigger's width, widened to the explicit popup width and the widest option.
-    fn resolved_popup_width(&self, trigger_width: f32, state: &ComboState) -> f32 {
+    /// The trigger's width, widened to the explicit popup width and to the
+    /// widest option as far as the window's width allows.
+    fn resolved_popup_width(&self, trigger_width: f32, room: f32, state: &ComboState) -> f32 {
         let key = self.options_key();
         let natural = state
             .natural_width
             .filter(|(measured, _)| *measured == key)
             .map_or(0.0, |(_, width)| width);
-        trigger_width.max(self.popup_width).max(natural)
+        popup_width_within(trigger_width.max(self.popup_width), natural, room)
     }
 
     // Bounds remain in document space; consumers apply the scroll translation.
@@ -607,7 +608,7 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
             viewport.size(),
             trigger - Vector::new(viewport.x, viewport.y),
             &popup_placement(self.direction),
-            Some(self.resolved_popup_width(trigger.width, &state)),
+            Some(self.resolved_popup_width(trigger.width, viewport.width, &state)),
         );
         let layout = iced::advanced::Layout::of(&node);
 
@@ -1114,7 +1115,7 @@ where
         if state_snapshot.open {
             self.measure_natural_width(combo_state);
         }
-        let popup_width = self.resolved_popup_width(anchor.width, combo_state);
+        let popup_width = self.resolved_popup_width(anchor.width, window.width, combo_state);
         let (field_tree, rest) = children.split_at_mut(1);
 
         let field_overlay = self.field.as_widget_mut().overlay(
@@ -1157,6 +1158,20 @@ where
         overlays.extend(popup_overlay);
         overlays
     }
+}
+
+/// The space a popup widened to its options keeps from each window edge.
+const POPUP_EDGE_GAP: f32 = 8.0;
+
+/// `natural` capped to the window's width, so a long option elides rather
+/// than pushing the list past the window edge; never narrower than `floor`.
+fn popup_width_within(floor: f32, natural: f32, room: f32) -> f32 {
+    let room = if room.is_finite() {
+        (room - POPUP_EDGE_GAP * 2.0).max(0.0)
+    } else {
+        f32::INFINITY
+    };
+    floor.max(natural.min(room))
 }
 
 fn label_width(content: &str, size: f32) -> f32 {
@@ -1213,5 +1228,19 @@ fn search_edit(query: &str, event: &iced::keyboard::Event) -> Option<String> {
             let space_first = typed.trim().is_empty() && query.is_empty();
             (printable && !space_first).then(|| format!("{query}{typed}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod width_tests {
+    use super::popup_width_within;
+
+    #[test]
+    fn a_long_option_widens_the_list_only_to_the_window() {
+        assert_eq!(popup_width_within(200.0, 320.0, 800.0), 320.0);
+        assert_eq!(popup_width_within(200.0, 2400.0, 800.0), 784.0);
+        // The trigger's own width is kept even in a narrower window.
+        assert_eq!(popup_width_within(500.0, 2400.0, 400.0), 500.0);
+        assert_eq!(popup_width_within(200.0, 320.0, f32::INFINITY), 320.0);
     }
 }
