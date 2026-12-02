@@ -7,7 +7,7 @@
     clippy::missing_assert_message,
     reason = "a test crate reports by panicking"
 )]
-use enzui_core::file_browser::{FileBrowserModel, FileEntry};
+use enzui_core::file_browser::{FileBrowserModel, FileEntry, natural_cmp};
 use enzui_core::localization::{
     Catalog, Collation, CollationStrength, Locale, LocaleCategory, Localizer,
     category_locale_from_env,
@@ -167,4 +167,64 @@ fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
     move |key| map.get(key).cloned()
+}
+
+#[test]
+fn natural_order_across_ascii_unicode_case_and_digit_runs() {
+    let mut names = vec![
+        "file10",
+        "file2",
+        "File1",
+        "file1",
+        "a01",
+        "a1",
+        "a01b",
+        "a1c",
+        "é10",
+        "É2",
+        "Z",
+        "é",
+        "ab",
+        "a",
+        "x99999999999999999999",
+        "x9999999999999999999",
+        "1",
+        "٢",
+        "Ω",
+    ];
+    names.sort_by(|a, b| natural_cmp(a, b));
+    assert_eq!(
+        names,
+        [
+            "1",
+            "a",
+            "a1",
+            "a01",
+            "a01b",
+            "a1c",
+            "ab",
+            "File1",
+            "file1",
+            "file2",
+            "file10",
+            "x9999999999999999999",
+            "x99999999999999999999",
+            "Z",
+            "é",
+            "É2",
+            "é10",
+            "Ω",
+            "٢",
+        ]
+    );
+    for a in &names {
+        for b in &names {
+            assert_eq!(
+                natural_cmp(a, b),
+                natural_cmp(b, a).reverse(),
+                "{a:?} {b:?}"
+            );
+            assert_eq!(natural_cmp(a, b).is_eq(), a == b, "{a:?} {b:?}");
+        }
+    }
 }

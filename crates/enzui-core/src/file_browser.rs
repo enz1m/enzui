@@ -532,55 +532,64 @@ fn dir_rank(e: &FileEntry) -> u8 {
 ///
 /// Leading-zero run length and then raw bytes break ties, so distinct names never compare equal.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
+    let (mut left, mut right) = (a, b);
     // Retain the first equal-value digit-run length difference as a leading-zero tiebreak.
     let mut zero_tiebreak = Ordering::Equal;
 
-    loop {
-        match (ai.peek(), bi.peek()) {
-            (None, None) => break,
-            (None, _) => return Ordering::Less,
-            (_, None) => return Ordering::Greater,
-            (Some(&ac), Some(&bc)) => {
-                if ac.is_ascii_digit() && bc.is_ascii_digit() {
-                    let (an, alen) = take_number(&mut ai);
-                    let (bn, blen) = take_number(&mut bi);
-                    match an.cmp(&bn) {
-                        Ordering::Equal => {
-                            if zero_tiebreak == Ordering::Equal {
-                                zero_tiebreak = alen.cmp(&blen);
-                            }
-                        }
-                        other => return other,
-                    }
-                } else {
-                    let al = ac.to_lowercase().next().unwrap_or(ac);
-                    let bl = bc.to_lowercase().next().unwrap_or(bc);
-                    match al.cmp(&bl) {
-                        Ordering::Equal => {
-                            ai.next();
-                            bi.next();
-                        }
-                        other => return other,
-                    }
-                }
+    while let (Some(&ac), Some(&bc)) = (left.as_bytes().first(), right.as_bytes().first()) {
+        let ordering = if ac.is_ascii_digit() && bc.is_ascii_digit() {
+            let (an, alen) = take_number(left.as_bytes());
+            let (bn, blen) = take_number(right.as_bytes());
+            left = left.get(alen..).unwrap_or_default();
+            right = right.get(blen..).unwrap_or_default();
+            let ordering = an.cmp(&bn);
+            if ordering == Ordering::Equal && zero_tiebreak == Ordering::Equal {
+                zero_tiebreak = alen.cmp(&blen);
             }
+            ordering
+        } else if ac.is_ascii() && bc.is_ascii() {
+            left = left.get(1..).unwrap_or_default();
+            right = right.get(1..).unwrap_or_default();
+            ac.to_ascii_lowercase().cmp(&bc.to_ascii_lowercase())
+        } else {
+            let mut achars = left.chars();
+            let mut bchars = right.chars();
+            let (Some(ac), Some(bc)) = (achars.next(), bchars.next()) else {
+                break;
+            };
+            left = achars.as_str();
+            right = bchars.as_str();
+            ac.to_lowercase().next().cmp(&bc.to_lowercase().next())
+        };
+        if ordering != Ordering::Equal {
+            return ordering;
         }
     }
 
-    // Use the leading-zero tiebreak, then raw bytes, to keep distinct names totally ordered.
-    zero_tiebreak.then_with(|| a.cmp(b))
+    left.len()
+        .cmp(&right.len())
+        .then(zero_tiebreak)
+        .then_with(|| a.cmp(b))
 }
 
-fn take_number(it: &mut std::iter::Peekable<std::str::Chars<'_>>) -> (u128, usize) {
-    let mut value: u128 = 0;
-    let mut len = 0usize;
-    while let Some(&c) = it.peek() {
-        let Some(d) = c.to_digit(10) else { break };
-        value = value.saturating_mul(10).saturating_add(u128::from(d));
-        len += 1;
-        it.next();
+fn take_number(bytes: &[u8]) -> (u128, usize) {
+    let len = bytes
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    let digits = &bytes[..len];
+
+    if len <= 19 {
+        let value = digits
+            .iter()
+            .fold(0_u64, |value, &byte| value * 10 + u64::from(byte - b'0'));
+        (u128::from(value), len)
+    } else {
+        let value = digits.iter().fold(0_u128, |value, &byte| {
+            value
+                .saturating_mul(10)
+                .saturating_add(u128::from(byte - b'0'))
+        });
+        (value, len)
     }
-    (value, len)
 }
