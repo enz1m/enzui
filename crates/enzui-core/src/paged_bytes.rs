@@ -46,18 +46,31 @@ pub struct PreviewClassification {
 /// Classify bytes at any size, allowing an unfinished trailing scalar only before EOF.
 #[must_use]
 pub fn classify_bytes(bytes: &[u8], complete: bool) -> PreviewKind {
-    let binary_control = bytes
-        .iter()
-        .any(|byte| (*byte < 0x20 && !matches!(*byte, b'\t' | b'\n' | b'\r')) || *byte == 0x7f);
     let invalid = match std::str::from_utf8(bytes) {
         Ok(_) => false,
         Err(error) => complete || error.error_len().is_some(),
     };
-    if binary_control || invalid {
+    if invalid || contains_binary_controls(bytes) {
         PreviewKind::Bytes
     } else {
         PreviewKind::Utf8Text
     }
+}
+
+/// Classify already validated UTF-8 for use in a native text viewer.
+#[must_use]
+pub fn classify_text(text: &str) -> PreviewKind {
+    if contains_binary_controls(text.as_bytes()) {
+        PreviewKind::Bytes
+    } else {
+        PreviewKind::Utf8Text
+    }
+}
+
+fn contains_binary_controls(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .any(|byte| (*byte < 0x20 && !matches!(*byte, b'\t' | b'\n' | b'\r')) || *byte == 0x7f)
 }
 
 /// Inspect every small source completely and a bounded prefix of larger sources.
