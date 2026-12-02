@@ -4,9 +4,25 @@
 //! captures when its callback returns a message. Callers compute that decision
 //! from their current offset and extent, allowing a nested scrollable ancestor
 //! to receive wheel input at an endpoint.
+//!
+//! A finger dragged over the content scrolls it the same way: once it travels
+//! past a small slop and the callback accepts the movement, each move is
+//! published as a pixel delta, and the content receives `FingerLost` and
+//! nothing more of that finger.
 
+use iced::advanced::widget::tree;
 use iced::advanced::{Widget, layout, mouse, overlay, renderer, widget as widget_advanced};
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{Element, Event, Length, Point, Rectangle, Size, Vector, touch};
+
+/// A touch travels this far (logical pixels) before it scrolls.
+const TOUCH_SLOP: f32 = 8.0;
+
+/// A finger on the content: where it landed, where it last scrolled from,
+/// and whether it is scrolling.
+#[derive(Debug, Default)]
+struct Pan {
+    finger: Option<(touch::Finger, Point, Point, bool)>,
+}
 
 pub(crate) fn offset_can_move(offset: f32, max_offset: f32, wheel_delta: f32) -> bool {
     let max_offset = max_offset.max(0.0);
@@ -32,15 +48,15 @@ struct WheelCapture<'a, Message> {
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, Message> {
     fn tag(&self) -> widget_advanced::tree::Tag {
-        self.child.as_widget().tag()
+        tree::Tag::of::<Pan>()
     }
 
     fn state(&self) -> widget_advanced::tree::State {
-        self.child.as_widget().state()
+        tree::State::new(Pan::default())
     }
 
     fn diff(&mut self, tree: &mut widget_advanced::Tree) {
-        self.child.as_widget_mut().diff(tree);
+        tree.diff_children(std::slice::from_mut(&mut self.child));
     }
 
     fn size(&self) -> Size<Length> {
@@ -53,7 +69,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) {
-        self.child.as_widget_mut().layout(tree, renderer, limits);
+        self.child
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits);
+        iced::advanced::layout::pass_through(tree, 0);
     }
 
     fn draw(
@@ -66,9 +85,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.child
-            .as_widget()
-            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        self.child.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
     }
 
     fn mouse_interaction(
@@ -79,9 +104,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.child
-            .as_widget()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        self.child.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn operate(
@@ -92,9 +121,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         renderer: &iced::Renderer,
         operation: &mut dyn widget_advanced::Operation,
     ) {
-        self.child
-            .as_widget_mut()
-            .operate(tree, layout, viewport, renderer, operation);
+        self.child.as_widget_mut().operate(
+            &mut tree.children[0],
+            layout,
+            viewport,
+            renderer,
+            operation,
+        );
     }
 
     fn overlay<'a>(
@@ -106,13 +139,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         translation: Vector,
         window: Size,
     ) -> Vec<overlay::Element<'a, Message, iced::Theme, iced::Renderer>> {
-        self.child
-            .as_widget_mut()
-            .overlay(tree, layout, renderer, viewport, translation, window)
+        self.child.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+            window,
+        )
     }
 
     fn frame_interest(&self, tree: &widget_advanced::Tree) -> bool {
-        self.child.as_widget().frame_interest(tree)
+        // Frame interest is queried before diff may have built the child tree.
+        tree.children
+            .first()
+            .is_none_or(|child| self.child.as_widget().frame_interest(child))
     }
 
     fn update_frame(
@@ -125,9 +166,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.child
-            .as_widget_mut()
-            .update_frame(tree, event, layout, cursor, renderer, shell, viewport);
+        self.child.as_widget_mut().update_frame(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            shell,
+            viewport,
+        );
     }
 
     fn update(
@@ -140,10 +187,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if self.touch(tree, event, layout, cursor, renderer, shell, viewport) {
+            return;
+        }
         // Children get first refusal so nested editors retain their own wheel routing.
-        self.child
-            .as_widget_mut()
-            .update(tree, event, layout, cursor, renderer, shell, viewport);
+        self.child.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            shell,
+            viewport,
+        );
         if shell.is_event_captured() {
             return;
         }
@@ -158,6 +214,96 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WheelCapture<'_, 
         if let Some(message) = (self.on_scroll)(*delta) {
             shell.publish(message);
             shell.capture_event();
+        }
+    }
+}
+
+impl<Message> WheelCapture<'_, Message> {
+    /// Scrolls by touch; returns whether the event was consumed.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "mirrors the widget update signature it serves"
+    )]
+    fn touch(
+        &mut self,
+        tree: &mut widget_advanced::Tree,
+        event: &Event,
+        layout: layout::Layout,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) -> bool {
+        let Event::Touch(touch_event) = event else {
+            return false;
+        };
+        let pan = tree.state.downcast_mut::<Pan>();
+        match *touch_event {
+            touch::Event::FingerPressed { id, position } => {
+                if pan.finger.is_none() && layout.bounds().contains(position) {
+                    pan.finger = Some((id, position, position, false));
+                }
+                false
+            }
+            touch::Event::FingerMoved { id, position } => {
+                let Some((finger, origin, last, scrolling)) = pan.finger else {
+                    return false;
+                };
+                if finger != id {
+                    return false;
+                }
+                if !scrolling {
+                    let travel = position - origin;
+                    if travel.x.abs().max(travel.y.abs()) <= TOUCH_SLOP {
+                        return false;
+                    }
+                    // Only a movement the content can follow takes the touch from it.
+                    let delta = mouse::ScrollDelta::Pixels {
+                        x: travel.x,
+                        y: travel.y,
+                    };
+                    if (self.on_scroll)(delta).is_none() {
+                        pan.finger = None;
+                        return false;
+                    }
+                    pan.finger = Some((id, origin, position, true));
+                    self.child.as_widget_mut().update(
+                        &mut tree.children[0],
+                        &Event::Touch(touch::Event::FingerLost { id, position }),
+                        layout,
+                        cursor,
+                        renderer,
+                        shell,
+                        viewport,
+                    );
+                    shell.capture_event();
+                    shell.keep_touch();
+                    return true;
+                }
+                let step = position - last;
+                if let Some(message) = (self.on_scroll)(mouse::ScrollDelta::Pixels {
+                    x: step.x,
+                    y: step.y,
+                }) {
+                    shell.publish(message);
+                }
+                pan.finger = Some((id, origin, position, true));
+                shell.capture_event();
+                shell.keep_touch();
+                true
+            }
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                match pan.finger {
+                    Some((finger, _, _, scrolling)) if finger == id => {
+                        pan.finger = None;
+                        if scrolling {
+                            shell.capture_event();
+                        }
+                        scrolling
+                    }
+                    _ => false,
+                }
+            }
         }
     }
 }

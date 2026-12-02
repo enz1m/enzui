@@ -121,9 +121,57 @@ fn lane_press_offset(geo: &ThumbGeometry, pointer_y: f32) -> f32 {
 #[derive(Debug, Default)]
 struct ChromeState {
     drag: Option<DragOrigin>,
+    /// A finger on the content, which scrolls it once it heads vertically.
+    touch: Option<TouchPan>,
+    /// The content still moving after a scrolling finger lifted.
+    fling: Option<Fling>,
     painted: Option<bool>,
     /// How far the track's ends keep from the rounded corners around it.
     clearance: [f32; 2],
+}
+
+/// A touch travels this far (logical pixels) before it scrolls.
+const TOUCH_SLOP: f32 = 8.0;
+/// A fling travels its lift velocity times this many seconds.
+const FLING_TIME_CONSTANT: f32 = 0.33;
+const FLING_DURATION: f32 = 0.78;
+/// Slower lifts (pixels per second) do not fling; faster ones are capped.
+const FLING_MIN_SPEED: f32 = 250.0;
+const FLING_MAX_SPEED: f32 = 8000.0;
+/// Velocity samples span at least this long (seconds).
+const FLING_SAMPLE_INTERVAL: f32 = 0.008;
+/// A finger that rested this long (seconds) before lifting does not fling.
+const FLING_IDLE: f32 = 0.06;
+
+#[derive(Debug, Clone, Copy)]
+struct TouchPan {
+    finger: iced::touch::Finger,
+    pressed_at: iced::Point,
+    /// Set once the touch heads vertically past the slop: the finger position
+    /// and offset the scroll is measured from.
+    scrolling: Option<(f32, f32)>,
+    /// The last offset published, when it was sampled, and the velocity.
+    offset: f32,
+    sampled: std::time::Instant,
+    pending: f32,
+    velocity: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Fling {
+    from: f32,
+    distance: f32,
+    started: std::time::Instant,
+}
+
+impl Fling {
+    /// The offset at `now`, and whether the fling is over.
+    fn at(&self, now: std::time::Instant) -> (f32, bool) {
+        let t = (now.saturating_duration_since(self.started).as_secs_f32() / FLING_DURATION)
+            .clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - t).powi(3);
+        (self.from + self.distance * eased, t >= 1.0)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -190,7 +238,10 @@ impl<'a, Message> EnzOffsetScrollbar<'a, Message> {
         self
     }
 
-    /// Publish an absolute offset on a lane press or thumb drag, before the child handles it.
+    /// Publish an absolute offset on a lane press, thumb drag or touch scroll,
+    /// before the child handles it. A finger that heads vertically past a
+    /// small slop scrolls the content and flings on lift; the child then
+    /// receives `FingerLost` and nothing more of that finger.
     /// Off-thumb presses centre the thumb at the pointer, then establish a drag
     /// origin. Subsequent drag values include the offset at that press; the host
     /// applies them. With positive thumb travel, drag targets clamp to the scroll
@@ -270,6 +321,136 @@ fn thumb_ink(theme: &iced::Theme, dragging: bool, pointed: bool, backdrop: Optio
     match style.vertical_rail.scroller.background {
         Background::Color(c) => c,
         _ => Color::TRANSPARENT,
+    }
+}
+
+/// What [`touch_scroll`] leaves for the child.
+enum TouchOutcome {
+    /// The child handles the event.
+    Pass,
+    /// The scroll consumed the event.
+    Consumed,
+    /// The touch became a scroll: the child loses this finger.
+    Cancel(iced::touch::Finger, iced::Point),
+}
+
+/// Scrolls the content under a finger and flings it on lift.
+fn touch_scroll<Message>(
+    state: &mut ChromeState,
+    event: &Event,
+    bounds: Rectangle,
+    offset: f32,
+    geo: &ThumbGeometry,
+    on_scroll_to: &dyn Fn(f32) -> Message,
+    shell: &mut Shell<'_, Message>,
+) -> TouchOutcome {
+    use iced::touch;
+    use std::time::Instant;
+
+    match event {
+        Event::Window(iced::window::Event::RedrawRequested(now)) => {
+            if let Some(fling) = state.fling {
+                let (at, done) = fling.at(*now);
+                shell.publish(on_scroll_to(at.clamp(0.0, geo.max_scroll)));
+                if done {
+                    state.fling = None;
+                } else {
+                    shell.request_redraw();
+                }
+            }
+            TouchOutcome::Pass
+        }
+        Event::Mouse(mouse::Event::WheelScrolled { .. } | mouse::Event::ButtonPressed(_)) => {
+            state.fling = None;
+            TouchOutcome::Pass
+        }
+        Event::Touch(touch::Event::FingerPressed { id, position }) => {
+            state.fling = None;
+            if state.touch.is_none() && bounds.contains(*position) {
+                state.touch = Some(TouchPan {
+                    finger: *id,
+                    pressed_at: *position,
+                    scrolling: None,
+                    offset,
+                    sampled: Instant::now(),
+                    pending: 0.0,
+                    velocity: 0.0,
+                });
+            }
+            TouchOutcome::Pass
+        }
+        Event::Touch(touch::Event::FingerMoved { id, position }) => {
+            let Some(mut pan) = state.touch.filter(|pan| pan.finger == *id) else {
+                return TouchOutcome::Pass;
+            };
+            let Some((from_y, from_offset)) = pan.scrolling else {
+                let (dx, dy) = (
+                    (position.x - pan.pressed_at.x).abs(),
+                    (position.y - pan.pressed_at.y).abs(),
+                );
+                if dx.max(dy) <= TOUCH_SLOP {
+                    return TouchOutcome::Pass;
+                }
+                if dx > dy {
+                    // A sideways touch belongs to the content.
+                    state.touch = None;
+                    return TouchOutcome::Pass;
+                }
+                pan.scrolling = Some((position.y, offset));
+                state.touch = Some(pan);
+                shell.capture_event();
+                return TouchOutcome::Cancel(*id, *position);
+            };
+            let target = (from_offset + from_y - position.y).clamp(0.0, geo.max_scroll);
+            let now = Instant::now();
+            pan.pending += target - pan.offset;
+            let elapsed = (now - pan.sampled).as_secs_f32();
+            if elapsed >= FLING_SAMPLE_INTERVAL {
+                let instant = pan.pending / elapsed;
+                pan.velocity = if elapsed > FLING_IDLE {
+                    instant
+                } else {
+                    pan.velocity * 0.25 + instant * 0.75
+                };
+                pan.pending = 0.0;
+                pan.sampled = now;
+            }
+            if target != pan.offset {
+                pan.offset = target;
+                shell.publish(on_scroll_to(target));
+                shell.request_redraw();
+            }
+            state.touch = Some(pan);
+            shell.capture_event();
+            TouchOutcome::Consumed
+        }
+        Event::Touch(
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+        ) => {
+            let Some(pan) = state.touch.filter(|pan| pan.finger == *id) else {
+                return TouchOutcome::Pass;
+            };
+            state.touch = None;
+            if pan.scrolling.is_none() {
+                return TouchOutcome::Pass;
+            }
+            let speed = pan.velocity.clamp(-FLING_MAX_SPEED, FLING_MAX_SPEED);
+            if matches!(event, Event::Touch(touch::Event::FingerLifted { .. }))
+                && pan.sampled.elapsed().as_secs_f32() <= FLING_IDLE
+                && speed.abs() >= FLING_MIN_SPEED
+            {
+                let to = (pan.offset + speed * FLING_TIME_CONSTANT).clamp(0.0, geo.max_scroll);
+                state.fling = Some(Fling {
+                    from: pan.offset,
+                    distance: to - pan.offset,
+                    started: Instant::now(),
+                });
+                shell.request_redraw();
+            }
+            shell.capture_event();
+            TouchOutcome::Consumed
+        }
+        _ => TouchOutcome::Pass,
     }
 }
 
@@ -367,6 +548,30 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzOffsetScrollba
             state.painted = Some(visible);
         } else if state.painted.is_some_and(|was| was != visible) {
             shell.request_redraw();
+        }
+        if let Some(on_scroll_to) = &self.on_scroll_to
+            && let Some(geo) = geometry
+        {
+            match touch_scroll(state, event, bounds, self.offset, &geo, on_scroll_to, shell) {
+                TouchOutcome::Pass => {}
+                TouchOutcome::Consumed => return,
+                TouchOutcome::Cancel(id, position) => {
+                    self.inner.as_widget_mut().update(
+                        &mut tree.children[0],
+                        &Event::Touch(iced::touch::Event::FingerLost { id, position }),
+                        child_layout,
+                        cursor,
+                        renderer,
+                        shell,
+                        viewport,
+                    );
+                    return;
+                }
+            }
+        }
+        if geometry.is_none() {
+            state.touch = None;
+            state.fling = None;
         }
         // Lane presses must not activate content beneath the overlay.
         if self.on_scroll_to.is_some() {
