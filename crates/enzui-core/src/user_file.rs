@@ -181,6 +181,26 @@ pub fn save(path: &Path, policy: SavePolicy, bytes: &[u8]) -> Result<(), SaveErr
     save_with(path, policy, |output| output.write_all(bytes))
 }
 
+/// Create a new file from a file chooser selection without overwriting an entry.
+///
+/// Linux Documents portal grants support named staging with a no-replace
+/// rename. Other paths use the usual unnamed staging contract.
+///
+/// # Errors
+/// Returns the failed operation and whether the file was published.
+pub fn save_new_selection(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
+    let result = save(path, SavePolicy::CreateNew, bytes);
+    #[cfg(target_os = "linux")]
+    if let Err(error) = &result
+        && error.operation() == SaveOperation::CreateStage
+        && error.io_error().raw_os_error() == Some(libc::EOPNOTSUPP)
+        && platform::is_document_portal_selection(path)
+    {
+        return platform::save_new_document_portal_file(path, bytes);
+    }
+    result
+}
+
 /// Atomically publishes bytes streamed by `write` according to `policy`.
 ///
 /// On Linux, publication uses an unnamed staged inode and retained directory
