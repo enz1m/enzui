@@ -8,7 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::{ffi::OsStringExt, fs::PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const MAX_SYMLINKS: usize = 40;
@@ -549,6 +549,112 @@ struct ExpectedIdentity {
     parent: Identity,
 }
 
+pub(super) fn is_document_portal_selection(path: &Path) -> bool {
+    use std::path::Component;
+
+    let host_mount =
+        std::env::var_os("XDG_RUNTIME_DIR").map(|runtime| PathBuf::from(runtime).join("doc"));
+    let Some(relative) = path.strip_prefix("/run/flatpak/doc").ok().or_else(|| {
+        host_mount
+            .as_deref()
+            .and_then(|mount| path.strip_prefix(mount).ok())
+    }) else {
+        return false;
+    };
+    let components: Vec<_> = relative.components().collect();
+    let id = match components.as_slice() {
+        [Component::Normal(id), Component::Normal(_)] => id,
+        [
+            Component::Normal(by_app),
+            Component::Normal(_),
+            Component::Normal(id),
+            Component::Normal(_),
+        ] if *by_app == "by-app" => id,
+        _ => return false,
+    };
+    let id = id.as_encoded_bytes();
+    !id.is_empty() && id.iter().all(u8::is_ascii_hexdigit)
+}
+
+pub(super) fn save_new_document_portal_file(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
+    let destination = Destination::resolve(path, SavePolicy::CreateNew)
+        .map_err(|error| SaveError::before(classify_resolution(&error), error))?;
+    let filesystem = rustix::fs::fstatfs(&destination.parent.fd)
+        .map_err(|error| SaveError::before(SaveOperation::OpenParent, io::Error::from(error)))?;
+    if filesystem.f_type != libc::FUSE_SUPER_MAGIC {
+        return Err(SaveError::before(
+            SaveOperation::CreateStage,
+            io::Error::from_raw_os_error(libc::EOPNOTSUPP),
+        ));
+    }
+    save_named_create(path, &destination, bytes)
+}
+
+fn save_named_create(
+    path: &Path,
+    destination: &Destination,
+    bytes: &[u8],
+) -> Result<(), SaveError> {
+    let parent = &destination.parent;
+    let parent_id = Identity::of(&parent.fd)
+        .map_err(|error| SaveError::before(SaveOperation::OpenParent, error))?;
+    let (mut stage, mut candidate) = named_stage(parent)
+        .map_err(|error| SaveError::before(SaveOperation::CreateStage, error))?;
+    stage
+        .write_all(bytes)
+        .map_err(|error| SaveError::before(SaveOperation::Write, error))?;
+    stage
+        .set_permissions(std::fs::Permissions::from_mode(super::NEW_DOCUMENT_MODE))
+        .map_err(|error| SaveError::before(SaveOperation::PreserveMetadata, error))?;
+    stage
+        .sync_all()
+        .map_err(|error| SaveError::before(SaveOperation::SyncFile, error))?;
+    verify_path_parent(path, parent_id)
+        .and_then(|()| candidate.verify())
+        .map_err(|error| SaveError::before(SaveOperation::Revalidate, error))?;
+    rustix::fs::renameat_with(
+        &parent.fd,
+        &candidate.name,
+        &parent.fd,
+        &destination.name,
+        RenameFlags::NOREPLACE,
+    )
+    .map_err(|error| SaveError::before(SaveOperation::Publish, io::Error::from(error)))?;
+    candidate.active = false;
+    parent
+        .sync()
+        .map_err(|error| SaveError::after(SaveOperation::SyncParent, error))?;
+    verify_published(&stage, destination)
+        .and_then(|()| verify_path_parent(path, parent_id))
+        .map_err(|error| SaveError::after(SaveOperation::Revalidate, error))
+}
+
+fn named_stage(parent: &Parent) -> io::Result<(File, Candidate<'_>)> {
+    for _ in 0..MAX_NAME_ATTEMPTS {
+        let name = random_candidate_name()?;
+        match rustix::fs::openat(
+            &parent.fd,
+            &name,
+            OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o600),
+        ) {
+            Ok(fd) => {
+                let file = File::from(fd);
+                let candidate = Candidate {
+                    parent,
+                    name,
+                    expected: Identity::of(&file)?,
+                    active: true,
+                };
+                return Ok((file, candidate));
+            }
+            Err(rustix::io::Errno::EXIST) => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(io::Error::other("staging-name retry budget exhausted"))
+}
+
 pub(super) fn save_with(
     path: &Path,
     policy: SavePolicy,
@@ -1060,6 +1166,29 @@ pub(crate) mod fault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_stage_keeps_a_concurrent_destination_and_removes_its_stage() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("attachment.txt");
+        let destination = Destination::resolve(&path, SavePolicy::CreateNew).unwrap();
+        std::fs::write(&path, b"existing").unwrap();
+
+        let error = save_named_create(&path, &destination, b"attachment").unwrap_err();
+        assert_eq!(error.io_error().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn named_stage_publishes_the_complete_new_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("attachment.txt");
+        let destination = Destination::resolve(&path, SavePolicy::CreateNew).unwrap();
+        save_named_create(&path, &destination, b"attachment").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"attachment");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn user_file_links_unnamed_stage_when_empty_path_returns_enoent() {
