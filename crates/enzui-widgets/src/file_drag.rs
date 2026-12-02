@@ -95,7 +95,11 @@ pub fn enz_file_drag_source_with<'a, Message>(
     source
 }
 
-/// A pointer/touch source using the desktop's drag threshold.
+/// How long a finger rests on a source before moving it drags.
+pub const TOUCH_DRAG_HOLD: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// A pointer/touch source using the desktop's drag threshold. A touch drags
+/// only after resting for [`TOUCH_DRAG_HOLD`], so a quick swipe scrolls.
 pub struct EnzFileDragSource<'a, Message> {
     key: u64,
     content: Element<'a, Message>,
@@ -187,6 +191,8 @@ struct State {
     key: u64,
     modifiers: iced::keyboard::Modifiers,
     press: Option<(Point, Option<touch::Finger>)>,
+    /// When the finger in `press` landed.
+    touched_at: Option<std::time::Instant>,
     outcome: Option<Arc<Mutex<Option<DragOutcome>>>>,
     preparing: Option<enzui_core::cancellation::CancelToken>,
 }
@@ -208,6 +214,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
             key: self.key,
             modifiers: iced::keyboard::Modifiers::default(),
             press: None,
+            touched_at: None,
             outcome: None,
             preparing: None,
         })
@@ -219,6 +226,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
                 key: self.key,
                 modifiers: state.modifiers,
                 press: None,
+                touched_at: None,
                 outcome: None,
                 preparing: None,
             };
@@ -292,6 +300,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
             }
             _ => None,
         };
+        // A finger that moves before it has rested is scrolling or swiping; a touch
+        // drag starts only after a hold, the way touch screens pick items up.
+        if let (Some((at, Some(finger))), Some((origin, Some(owner)))) = (position, state.press)
+            && finger == owner
+            && origin.distance(at) >= enzui_core::desktop_settings::input().drag_threshold
+            && state
+                .touched_at
+                .is_none_or(|touched| touched.elapsed() < TOUCH_DRAG_HOLD)
+        {
+            state.press = None;
+        }
         if let (Some((position, finger)), Some((origin, owner))) = (position, state.press)
             && finger == owner
             && origin.distance(position) >= enzui_core::desktop_settings::input().drag_threshold
@@ -341,6 +360,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
                 );
                 crate::frame_routing::refresh_opaque_child(&self.content, tree, 0);
                 shell.capture_event();
+                shell.keep_touch();
                 shell.request_redraw();
                 return;
             }
@@ -393,6 +413,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzFileDragSource
                 if layout.bounds().contains(*position) && viewport.contains(*position) =>
             {
                 state.press = Some((*position, Some(*id)));
+                state.touched_at = Some(std::time::Instant::now());
             }
             _ => {}
         }
