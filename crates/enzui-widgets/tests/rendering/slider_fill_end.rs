@@ -1,9 +1,6 @@
-//! The slider fill ends at the thumb's trailing outline, never beside it.
+//! Pixel coverage at the slider thumb's trailing outline.
 //!
-//! The thumb is painted fully transparent so the fill shows as it would
-//! through a translucent thumb. A fill that stopped at the thumb's centre left
-//! its rounded cap visible beside the thumb and a notch at the thumb's corners.
-//! Under an opaque thumb the fill stays clear of the thumb's outline.
+//! A transparent thumb exposes the fill silhouette for direct comparison.
 
 use crate::corner_probe::{PIN, is_pin, phys_scaled, render_scaled};
 use enzui_core::placement::Direction;
@@ -13,10 +10,9 @@ use iced::{Color, Element};
 
 const W: u32 = 240;
 const H: u32 = 240;
-/// The slider's start inset inside the render target.
 const INSET: f32 = 20.0;
 const TRAVEL_LEN: f32 = 200.0;
-/// Pixels this close to the expected outline are anti-aliased either way.
+// Allow for antialiasing within one logical pixel of the outline.
 const EDGE_SLACK: f32 = 1.0;
 
 fn fill_only_tokens() -> SliderTokens {
@@ -82,16 +78,14 @@ impl Specimen {
         }
     }
 
-    /// The thumb's leading and trailing along-axis edges, in logical pixels,
-    /// measured from the fill's minimum end.
+    // Measure both thumb edges in logical pixels from the fill's minimum end.
     fn thumb_span(self) -> (f32, f32) {
         let start = (TRAVEL_LEN - self.thumb_along) * self.value / 100.0;
         (start, start + self.thumb_along)
     }
 }
 
-/// Logical (along, across) of a physical pixel's centre, with `along`
-/// measured from the fill's minimum end and `across` from the track's middle.
+// In logical pixels, measure along from the fill's minimum end and across from the centreline.
 fn local(s: Specimen, scale: f32, x: u32, y: u32, middle: f32) -> (f32, f32) {
     let (lx, ly) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
     if s.vertical {
@@ -103,8 +97,7 @@ fn local(s: Specimen, scale: f32, x: u32, y: u32, middle: f32) -> (f32, f32) {
     }
 }
 
-/// Signed distance to a capsule-ended bar of half-thickness `r` from
-/// `along = 0` to `end`.
+// The capsule spans `0..end` along the track, with negative distances inside.
 fn capsule_distance(along: f32, across: f32, end: f32, r: f32) -> f32 {
     let centre = along.clamp(r, (end - r).max(r));
     ((along - centre).powi(2) + across.powi(2)).sqrt() - r
@@ -127,8 +120,6 @@ fn rendered(s: Specimen, tokens: SliderTokens, scale: f32) -> (Vec<u8>, u32, u32
     (buf, pw, ph, (lo + hi + 1.0) / 2.0 / scale)
 }
 
-/// Every pixel clearly inside the outline `distance` measures must be fill
-/// and every pixel clearly outside it must not be.
 fn assert_fill_matches(s: Specimen, scale: f32, label: &str, distance: impl Fn(f32, f32) -> f32) {
     let (buf, pw, ph, middle) = rendered(s, fill_only_tokens(), scale);
     let (mut missing, mut extra) = (0, 0);
@@ -150,8 +141,6 @@ fn assert_fill_matches(s: Specimen, scale: f32, label: &str, distance: impl Fn(f
     );
 }
 
-/// A thumb as thick as the track: the fill and the thumb's circle end as one
-/// capsule, at every value, scale, direction and orientation.
 #[test]
 fn a_track_thick_thumb_covers_the_fill_end_exactly() {
     for scale in [1.0, 1.5, 2.0] {
@@ -176,8 +165,6 @@ fn a_track_thick_thumb_covers_the_fill_end_exactly() {
     }
 }
 
-/// A capsule thumb over a thinner rail: the fill reaches the thumb's trailing
-/// edge and stays inside its outline past the thumb's leading edge.
 #[test]
 fn a_thin_fill_ends_at_the_capsule_thumbs_trailing_edge() {
     for scale in [1.0, 1.5, 2.0] {
@@ -194,8 +181,6 @@ fn a_thin_fill_ends_at_the_capsule_thumbs_trailing_edge() {
     }
 }
 
-/// An opaque thumb hides the fill's end: the fill does not tint the
-/// anti-aliased ring on the thumb's trailing side.
 #[test]
 fn an_opaque_thumbs_trailing_outline_shows_no_fill() {
     let tokens = SliderTokens {
@@ -213,8 +198,7 @@ fn an_opaque_thumbs_trailing_outline_shows_no_fill() {
                 ..Specimen::pill(37.0)
             },
         ] {
-            // A white thumb over the fill's magenta; red and blue stay level
-            // with green unless magenta shows through.
+            // Magenta fill showing through the white thumb raises red and blue above green.
             let (buf, pw, ph, middle) = rendered(s, tokens, scale);
             let (_, trailing) = s.thumb_span();
             let mut worst = 0;
