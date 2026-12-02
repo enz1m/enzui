@@ -2198,7 +2198,7 @@ dependencies = [
 [[package]]
 name = "iced"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_core",
  "iced_debug",
@@ -2214,7 +2214,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -2233,7 +2233,7 @@ dependencies = [
 [[package]]
 name = "iced_debug"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -2243,7 +2243,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "futures",
  "iced_core",
@@ -2257,7 +2257,7 @@ dependencies = [
 [[package]]
 name = "iced_graphics"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -2278,7 +2278,7 @@ dependencies = [
 [[package]]
 name = "iced_program"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -2287,7 +2287,7 @@ dependencies = [
 [[package]]
 name = "iced_renderer"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_graphics",
  "iced_tiny_skia",
@@ -2299,7 +2299,7 @@ dependencies = [
 [[package]]
 name = "iced_runtime"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "bytes",
  "iced_core",
@@ -2311,7 +2311,7 @@ dependencies = [
 [[package]]
 name = "iced_selector"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_core",
 ]
@@ -2319,7 +2319,7 @@ dependencies = [
 [[package]]
 name = "iced_test"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_futures",
  "iced_program",
@@ -2335,7 +2335,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -2352,7 +2352,7 @@ dependencies = [
 [[package]]
 name = "iced_wgpu"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "ash",
  "bitflags 2.13.2",
@@ -2373,7 +2373,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "iced_renderer",
  "iced_runtime",
@@ -2389,7 +2389,7 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -4771,7 +4771,7 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.8"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=6cb549dd9bb2e705ad35a3aa3d4586acf145f95c#6cb549dd9bb2e705ad35a3aa3d4586acf145f95c"
+source = "git+https://github.com/enz1m/enzim-iced.git?rev=2554d834b209f4807e610622f071286373132dae#2554d834b209f4807e610622f071286373132dae"
 dependencies = [
  "as-raw-xcb-connection",
  "bytemuck",
