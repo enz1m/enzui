@@ -1,11 +1,5 @@
-//! App wire types for version 2 and separately negotiated extension acceptance.
-//!
-//! These mirror the authoritative JSON shapes in the daemon's `src/protocol.rs`
-//! for the app connection only: the credential file, the authentication
-//! handshake, app registration, and the invocation lifecycle. Agent- and
-//! control-role requests are the daemon's concern and are intentionally absent.
-//! Security-sensitive envelopes reject unknown fields so a renamed or injected
-//! field is refused rather than ignored.
+//! App connection types for credentials, authentication, registration, and invocation.
+//! Security-sensitive envelopes reject unknown fields.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,12 +26,8 @@ pub const PROTOCOL_VERSION: u32 = 2;
 /// wire version.
 pub const CREDENTIAL_VERSION: u32 = 1;
 
-/// A UUID carried as its canonical hyphenated lowercase string.
-///
-/// The daemon generates every invocation, caller session, and request id as a
-/// UUID string; this newtype validates that shape on the wire without pulling
-/// in a UUID dependency. [`Uuid::new_v4`] mints a fresh identity from the OS
-/// CSPRNG for the connector's own request ids.
+/// UUID encoded as a canonical hyphenated lowercase string.
+/// [`Uuid::new_v4`] obtains random bytes from the OS.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct Uuid(String);

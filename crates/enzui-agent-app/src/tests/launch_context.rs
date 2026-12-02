@@ -238,12 +238,7 @@ fn claim_desktop_windowless_reader_retains_context_for_the_future_window() {
     forwarded_context(true, true);
 }
 
-/// A desktop launch that made the bus start a windowless worker is queued
-/// before the worker's wake subscription runs; an app that drops that first
-/// wake while it starts up never takes the call. The worker still presents
-/// instead of waiting for the next launch (enzUI-ICED #3686).
-///
-/// Sabotage: drop `launch_waiting` from `disposition`.
+// Queue activation before the subscription exists to exercise the startup race.
 #[test]
 fn a_launch_the_app_never_took_still_presents_a_windowless_worker() {
     let bus = PrivateBus::spawn();

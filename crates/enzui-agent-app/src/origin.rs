@@ -78,7 +78,7 @@ fn origin_in(
     let Some(uid) = uid else {
         return ActivationOrigin::Unknown;
     };
-    // Ours alone: owned by this user and closed to group and others.
+    // Require exclusive user ownership of the activation record.
     let private = |meta: &Metadata| meta.uid() == uid && meta.permissions().mode() & 0o077 == 0;
     let dir_ok = std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir() && private(&meta));
     let file_ok =

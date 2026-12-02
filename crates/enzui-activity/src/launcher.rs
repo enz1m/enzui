@@ -1,13 +1,8 @@
 //! Freedesktop/Unity launcher progress for desktops without the enzimOS broker.
 //!
-//! When the activity socket cannot be reached (another desktop, or a Flatpak
-//! sandbox without access to it), the publisher's live jobs are summarised as
-//! one `com.canonical.Unity.LauncherEntry.Update` signal on the session bus:
-//! `progress` (0..1) and `progress-visible`. Docks such as GNOME's, KDE's and
-//! Plank show it, and enzimOS bridges it into ordinary jobs. While the socket
-//! serves the jobs no signal is sent, so the shell never shows them twice.
-//! Flatpak apps need `--talk-name=com.canonical.Unity` for the signal to leave
-//! the sandbox.
+//! When the broker is unreachable, the publisher sends one
+//! `com.canonical.Unity.LauncherEntry.Update` summary on the session bus.
+//! A Flatpak needs permission to talk to `com.canonical.Unity`.
 
 use super::Entry;
 use std::collections::BTreeMap;
@@ -120,8 +115,7 @@ impl Launcher {
             && summary != self.shown
     }
 
-    /// Hides a shown bar at once, whatever the rate: the socket now owns the
-    /// jobs, or none is left.
+    // Hiding bypasses the update rate so empty or broker-owned jobs disappear promptly.
     pub(crate) async fn hide(&mut self) {
         if self.shown.visible {
             self.sent_at = None;
@@ -135,9 +129,7 @@ impl Launcher {
         if !self.changes(summary) || self.ready_at().is_some() {
             return false;
         }
-        // Every attempt counts against the rate, so a missing bus is retried
-        // at 2 Hz rather than in a loop. The rate runs from the attempt's end,
-        // so a slow bus is not retried back to back either.
+        // Count failed attempts toward the rate to avoid spinning on an unavailable bus.
         self.sent_at = Some(Instant::now());
         let sent = self.emit(summary).await;
         self.sent_at = Some(Instant::now());
@@ -150,9 +142,7 @@ impl Launcher {
         false
     }
 
-    /// One attempt, connection included, ends within [`EMIT_DEADLINE`]: a bus
-    /// that accepts the connection and then stalls drops it and is retried at
-    /// the launcher's rate, rather than holding the activity actor.
+    // Bound the connection and send together so a stalled bus cannot hold the actor.
     #[cfg(feature = "launcher-entry")]
     async fn emit(&mut self, summary: Summary) -> bool {
         if let Ok(sent) = tokio::time::timeout(EMIT_DEADLINE, self.emit_now(summary)).await {

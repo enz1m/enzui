@@ -16,8 +16,7 @@ description = "Installs the enzUI Wayland clipboard into an iced application's r
 enzui-clipboard = { version = "0.3.0-alpha.1", path = "../enzui-clipboard" }
 enzui-core.workspace = true
 enzui-security.workspace = true
-# The root workspace table keeps iced_winit defaults off. Backend forwarding
-# here lets downstream clients choose one without forking the shared dependency.
+# Forward windowing backend choices while keeping iced_winit defaults disabled.
 iced_winit = { workspace = true }
 iced_core = { workspace = true }
 iced_futures = { workspace = true }
@@ -33,8 +32,7 @@ futures = { version = "0.3", default-features = false, features = ["std", "execu
 default = ["wayland"]
 x11 = ["iced_winit/x11"]
 wayland = ["iced_winit/wayland", "iced_winit/wayland-dlopen", "iced_winit/wayland-decorations"]
-# Clipboard images travel as encoded PNG between applications while iced hands
-# the program raw RGBA, so the conversion is only compiled where it is wanted.
+# Image support converts between clipboard PNG and iced RGBA.
 image = ["dep:image", "iced_core/image", "iced_winit/image"]
 
 [dependencies.image]

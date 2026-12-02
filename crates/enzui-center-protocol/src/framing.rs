@@ -1,11 +1,7 @@
-//! `enzui-center` v2 message framing: `u32` big-endian length then one JSON value.
+//! Version-2 frames contain a 4-byte big-endian length and one UTF-8 JSON value.
 //!
-//! Every frame is a 4-byte big-endian byte count followed by exactly that many
-//! UTF-8 JSON bytes. A frame must carry [`MIN_FRAME_BYTES`]..=[`MAX_FRAME_BYTES`]
-//! bytes; a declared length outside that range is refused before any allocation,
-//! so a hostile length header cannot make the reader reserve attacker-chosen
-//! memory. The codec performs blocking I/O over [`std::io`] traits and holds no
-//! socket of its own.
+//! The codec uses blocking [`std::io`] traits and validates the body length
+//! before allocation.
 
 use std::io::{self, Read, Write};
 
@@ -96,8 +92,7 @@ impl From<io::Error> for WireError {
 /// exceeds [`MAX_FRAME_BYTES`], or [`WireError::Malformed`] when serialization
 /// fails.
 pub fn encode_to_vec<T: Serialize>(value: &T) -> Result<Vec<u8>, WireError> {
-    // Serialized straight behind its header; past the cap the bytes are only
-    // counted, so an oversized body is measured but never held.
+    // Count bytes beyond the cap without retaining them.
     let mut frame = FrameBuffer {
         bytes: vec![0; 4],
         len: 0,
@@ -281,7 +276,6 @@ mod tests {
             }
         }
 
-        // Short reads and interruptions inside a frame still assemble it.
         let value = read(vec![
             Ok(head[..2].to_vec()),
             Err(io::ErrorKind::Interrupted),

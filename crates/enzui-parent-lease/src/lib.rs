@@ -1,24 +1,12 @@
-//! Lifetime rules for an XDG portal parent lease.
+//! Lifetime management for an exported XDG portal parent.
 //!
-//! A parented portal request carries a `parent_window` handle that is only
-//! meaningful while the exported protocol object behind it is alive. Every
-//! adopter therefore owes the same four things: hold the lease for exactly as
-//! long as the request wants the parent relationship, release it once when the
-//! request settles or is cancelled, retire it the moment the surface it names
-//! is replaced, and refuse a response that belongs to a lease it no longer
-//! holds. [`ParentLease`] is that owner, generic over the lease type so the
-//! rules can be exercised without a Wayland connection or a portal transport.
+//! [`ParentLease`] retains the export while its request is live. It releases
+//! the export on settlement, cancellation, or surface replacement, and
+//! checks that responses match the current request and surface.
 //!
-//! # Where the surface identity comes from
-//!
-//! [`SurfaceIncarnation`] is not minted here. A counter kept beside the
-//! request would be a bookkeeping value, not the identity of a protocol object,
-//! and could not tell a destroyed surface from a later one that reuses its
-//! numeric id. The value must be minted by whoever creates the surface, at the
-//! instant it is created, and must never be reused; this type only carries that
-//! value and compares it. An application window identity is also not a
-//! substitute: it names a window, which outlives any single surface, so it
-//! cannot by itself witness a replacement.
+//! The surface owner must assign a unique [`SurfaceIncarnation`] at creation.
+//! The value must distinguish surfaces even when a window or numeric object
+//! ID is reused.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
@@ -27,11 +15,7 @@ mod handoff;
 
 pub use handoff::Handoff;
 
-/// Identity of one surface incarnation, minted by the surface's owner at
-/// creation and never reused.
-///
-/// Ordering is meaningful only in that a replacement never equals the surface
-/// it replaced; callers compare for equality rather than magnitude.
+/// Unique identity assigned at surface creation. Compare it for equality.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord)]
 pub struct SurfaceIncarnation(pub u64);
 
@@ -103,12 +87,10 @@ struct Held<L> {
     generation: RequestGeneration,
 }
 
-/// Holds at most one parent lease, bound to the surface incarnation it was
-/// exported for and the request generation it parents.
+/// Holds one parent export for a surface incarnation and request generation.
 ///
-/// Every method that gives the lease up returns it, so the caller performs the
-/// destruction and a test can witness that it happens exactly once. A release
-/// on an empty holder returns `None`, which makes the operations idempotent.
+/// Release methods return the export for destruction by the caller and return
+/// `None` if no export is held.
 pub struct ParentLease<L> {
     held: Option<Held<L>>,
 }

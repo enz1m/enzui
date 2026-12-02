@@ -1,10 +1,5 @@
-//! Frames and proofs the `enzui-center` daemon itself wrote must read back
-//! here and re-encode to the same bytes.
-//!
-//! `fixtures/daemon-golden.json` was produced by a program linking the
-//! daemon's own `framing::write_frame`, protocol types, commit-report types
-//! and `crypto::ProofContext`. A drift on either side changes the bytes;
-//! regenerate the fixture from the daemon when the wire changes on purpose.
+//! Checks decoding and byte-for-byte encoding against daemon-produced frames
+//! and proofs. Regenerate the fixture from the daemon when the wire format changes.
 
 #![allow(
     missing_docs,

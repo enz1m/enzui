@@ -1,10 +1,9 @@
 # Build speed, cache reuse and release optimization
 
 Use `cargo check` while editing, a normal development build to try the app, and
-release builds when measuring runtime performance. The workspace aliases are
-plain Cargo commands; they do not install tools or delete caches. Cargo chooses
-build parallelism automatically. The repository imposes no CPU, memory or disk
-reserve limits; personal limits belong in the environment or user configuration.
+release builds when measuring runtime performance. Cargo chooses parallelism
+automatically. Set individual resource limits through your Cargo configuration
+or environment.
 
 ## Development builds
 
@@ -134,7 +133,6 @@ incrementally compiled crates. Its cache and target storage both count toward
 your disk budget. Prefer local incremental builds for frequently edited crates;
 measure before adopting a compiler-cache wrapper for the whole workflow.
 
-The framework does not install a cleanup service or impose a global target path.
 
 ## Release candidates and ThinLTO
 

@@ -295,9 +295,7 @@ fn zero_block(b: &mut [u8; BLOCK_LEN]) {
 #[must_use]
 pub fn verify_mac(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
-        // Length is not secret (the tag length is fixed by the protocol), so an
-        // early return on a length mismatch leaks nothing an attacker does not
-        // already know from the spec.
+        // The protocol fixes the public tag length.
         return false;
     }
     let mut diff = 0u8;

@@ -49,13 +49,9 @@ Native drag-and-drop cases ran with real iced reducers and an independent
 GTK peer on a private headless Wayland desktop. They cover files, text,
 ordinary custom MIME data, delayed completion, refusal, cancellation and
 resource retirement. Temporary-file custody and receiver-owned imports were
-also checked. The latest drag-source regression exercises the first held movement
-leaving a scrollable viewport: disabling the fix makes the GTK receiver time out,
-and restoring it completes the transfer. The native target passed 15 workflows;
-57 widget workflows, formatting and strict widget Clippy also passed. Light and
-dark drop feedback uses a tint without an outline. Local app checks cover HEIC,
-documents, media, attachments and text; a video player was observed opening the
-original local path rather than making a playback copy.
+The drag-source regression exercises held movement leaving a scrollable viewport.
+The native target covered 15 workflows and widget checks covered 57 workflows.
+Drop feedback uses a tint in both themes.
 
 The GNOME Documents file-transfer portal was exercised between isolated app
 profiles on the desktop session bus. Portal tests also use a private D-Bus peer

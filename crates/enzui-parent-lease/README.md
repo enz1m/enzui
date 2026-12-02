@@ -18,11 +18,8 @@ tested without a compositor.
 
 ## Surface identity
 
-`SurfaceIncarnation` is not minted here. Whoever creates the surface mints it,
-at the moment of creation, and never reuses it; this crate only carries and
-compares it. A counter kept beside the request could not tell a destroyed
-surface from a later one that reuses its numeric id, and a window id names a
-window, which outlives any single surface.
+The owner assigns a unique `SurfaceIncarnation` when creating a surface so
+leases can distinguish surfaces that reuse a numeric object ID or window ID.
 
 `enzui-wayland` adopts these rules for the real xdg-foreign export, and
 `enzui-widgets` adopts them for portal requests.

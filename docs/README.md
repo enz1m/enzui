@@ -7,9 +7,7 @@ Start with these two pages.
 | **[building-an-app.md](building-an-app.md)** | *How does this framework work?* The complete notes App example: state, editing, the app shell, window gestures and live themes. |
 | **[widgets.md](widgets.md)** | *What already exists?* Every tier-1 widget, grouped by task, with its `enz_*` constructor, `Enz*` builder type and rustdoc link. |
 
-Read **building-an-app** first if you have not written an iced app before, and
-keep **widgets** open while you build: most of the cost of a missing widget is
-rebuilding one that already exists.
+Start with the App guide and use the widget catalog to find existing controls.
 
 ## Reference
 

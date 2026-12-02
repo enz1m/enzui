@@ -11,10 +11,6 @@ readme = "README.md"
 publish = false
 description = "Lifetime rules for an XDG portal parent lease: which surface incarnation it names, when it must be retired, and which responses it may answer."
 
-# Deliberately dependency-free. The rules below are what every parented portal
-# adopter needs and none of them require a Wayland connection, a portal
-# transport or the iced runtime, so they are stated where they can be exercised
-# directly by the adopters that must obey them.
 [dependencies]
 
 [lints]

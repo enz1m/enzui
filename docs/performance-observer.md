@@ -1,9 +1,8 @@
 # Input-to-frame performance observer
 
-The enzICED fork exposes an opt-in timing spine behind iced's
-`performance-observer` Cargo feature. Compiling the feature does not start
-collection. Until `iced::performance::enable(Config { .. })` is called, every
-runtime hook is a cold atomic branch and allocates nothing.
+Enable iced's `performance-observer` feature to record input and rendering
+timestamps. Collection starts when `iced::performance::enable` is called.
+Runtime hooks allocate nothing while collection is disabled.
 
 ```rust
 use iced::performance::{self, Config};
@@ -105,7 +104,7 @@ println!("{}", report.to_json());
 ```
 
 Each `WorkloadReport` records **workload identity** (app + interaction kind +
-dataset), **provenance** (app name/version/revision, framework and vendored-iced
+dataset), **provenance** (app name/version/revision, framework and iced fork
 revisions, lock SHA-256, build config, enabled features, exact binary path/mtime
 and SHA-256, profile, backend, GPU, resolution and scale), **frame count**,
 **p50/p95/p99/max** paint and layout

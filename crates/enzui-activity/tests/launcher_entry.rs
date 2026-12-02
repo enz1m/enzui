@@ -242,11 +242,7 @@ async fn a_serving_broker_sends_no_launcher_progress() {
     );
 }
 
-/// Without any reachable bus the publisher retries at the signal rate instead
-/// of spinning: its worker thread stays nearly idle.
-///
-/// Sabotage: stop counting a failed connection against the rate in
-/// `Launcher::show`; the worker spins at full speed.
+// A missing bus must exercise the same rate limit as successful sends.
 #[test]
 fn a_missing_bus_is_retried_at_the_signal_rate() {
     fn cpu_seconds() -> f64 {
@@ -275,8 +271,6 @@ fn a_missing_bus_is_retried_at_the_signal_rate() {
     assert!(spent < 0.5, "the worker spent {spent:.2} s of CPU in 2 s");
 }
 
-/// A launcher bus that accepts the connection and then never answers cannot
-/// hold the publisher: it still reaches a broker that appears afterwards.
 #[test]
 fn a_stalled_launcher_bus_does_not_stop_the_broker_retry() {
     let dir = tempfile::tempdir().unwrap();

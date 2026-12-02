@@ -1,9 +1,4 @@
-//! Lease-lifetime and surface-replacement rules every parented portal adopter
-//! obeys, exercised against a witness lease that records its own destruction.
-//!
-//! These cover the adopter's ownership rules, not the Wayland protocol: the
-//! xdg-foreign round trip and the exported object's teardown are covered by the
-//! protocol fixture in `enzui-wayland`.
+//! Records export destruction to check lease ownership through surface replacement.
 
 #![allow(
     missing_docs,

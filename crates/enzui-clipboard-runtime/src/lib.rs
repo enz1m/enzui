@@ -199,10 +199,7 @@ impl Provider for WaylandProvider {
 
         let adopted = match adopt_on_guest(guest.as_ref(), self.limits, &self.seal, &lease) {
             Some(adopted) => adopted,
-            // SAFETY: the pointer comes from the event loop's live
-            // `wl_display`, and the lease shares the handle that keeps that
-            // display open, so every thread dispatching on the adopted
-            // connection holds the display alive for its own whole life.
+            // SAFETY: Each dispatch thread holds a lease on the live wl_display.
             #[allow(unsafe_code, reason = "adopts the toolkit's Wayland display")]
             None => unsafe {
                 WaylandClipboard::adopt_foreign_display(
@@ -506,9 +503,7 @@ impl AdoptedConnection {
         content: Content,
         callback: Box<dyn FnOnce(Result<(), iced_core::clipboard::Error>) + Send>,
     ) {
-        // Admitted first, converted on the worker: encoding an image or
-        // flattening HTML never runs on the caller's (event loop's) thread,
-        // nor for a copy the full queue refuses.
+        // Convert after admission so image encoding stays off the event thread.
         self.worker().submit(Box::new(move |transport| {
             if primary && !iced_core::clipboard::primary_paste_enabled() {
                 callback(Err(iced_core::clipboard::Error::ClipboardUnavailable));
@@ -656,9 +651,6 @@ mod lifecycle_tests {
         DisplayLease::new(String::from("display handle"))
     }
 
-    // Exercises the constructor `WaylandProvider::connect` uses, so the drop
-    // path under test is the production one.
-
     struct GnomeCopyTransport;
 
     impl ClipboardTransport for GnomeCopyTransport {
@@ -676,9 +668,6 @@ mod lifecycle_tests {
         }
     }
 
-    /// Converting a copy (here, encoding an image) happens on the bridge
-    /// worker after admission, not on the thread that asked to write: even a
-    /// conversion failure is reported from the worker.
     #[cfg(feature = "image")]
     #[test]
     fn a_write_converts_on_the_worker_not_the_caller() {

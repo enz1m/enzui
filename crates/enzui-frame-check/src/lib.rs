@@ -1,17 +1,7 @@
-//! Frame-by-frame check that an animated view replays what a full redraw
-//! draws.
+//! Compares replayed animation frames with full redraws on a headless GPU.
 //!
-//! An animation that only moves, fades, scales or clips something is usually
-//! not drawn again each frame: the runtime replays the frame it recorded and
-//! moves the recorded paint by the tracks the widgets publish, on the UI
-//! thread or on the render lane. A widget whose recording or tracks are wrong
-//! then shows something no draw would: a panel cut off, missing, or painted
-//! over a neighbour. Such a frame passes unnoticed in tests that only draw.
-//!
-//! [`FrameCheck`] runs a view twice in lockstep on the GPU. One copy replays
-//! its recording on every frame the runtime would replay, the other draws
-//! every frame, and each simulated frame at the whole-view size is compared.
-//! This headless GPU harness does not measure native compositor presentation:
+//! [`FrameCheck`] runs both copies of a view in lockstep and compares their
+//! rendered pixels at the full view size.
 //!
 //! ```no_run
 //! # use iced::{Element, Size};
@@ -37,12 +27,10 @@ use iced::time::{Duration, Instant};
 use iced::{Element, Event, Point, Size, mouse, window};
 use iced_test::runtime::user_interface::{self, Cache, State, UserInterface};
 
-/// A colour channel must differ by more than this for a replayed pixel to
-/// count as wrong: rasterisation may round differently, never this much.
+// Allow small channel differences from rasterization rounding.
 const TOLERANCE: u8 = 24;
 
-/// A frame counts as mismatched above this many differing pixels: a lone
-/// pixel is a rasterisation race, not a widget's fault.
+// Ignore isolated pixels affected by rasterization differences.
 const STRAY_PIXELS: usize = 2;
 
 /// A colour channel must change by more than this between drawn frames for
@@ -66,7 +54,7 @@ pub struct FrameCheck<Message: 'static> {
     renderer: iced::Renderer,
     theme: iced::Theme,
     size: Size,
-    /// The replaying copy, then the drawing one.
+    // Keep replay at index zero and full redraw at index one.
     uis: [Option<Ui<Message>>; 2],
     scene: Option<iced::advanced::renderer::Recording>,
     now: Instant,
@@ -75,7 +63,6 @@ pub struct FrameCheck<Message: 'static> {
     replays: usize,
     mismatches: Vec<Mismatch>,
     messages: Vec<Message>,
-    /// The last drawn frame and how many frames changed the picture.
     previous: Option<Vec<u8>>,
     changes: usize,
     content_frames: usize,
@@ -179,22 +166,17 @@ impl<Message: 'static> FrameCheck<Message> {
         self.replays
     }
 
-    /// The frames whose full redraw differed from the frame before: how many
-    /// frames an animation actually moved on.
+    /// Counts frames whose full redraw changed from the preceding frame.
     pub fn changed(&self) -> usize {
         self.changes
     }
 
-    /// The frames that asked for another frame without being animation-only:
-    /// each such request costs a full redraw, so a page that has settled
-    /// should make none (a spinner or a playing image is the exception).
+    /// Counts frames requesting a subsequent full redraw.
     pub fn content_frames(&self) -> usize {
         self.content_frames
     }
 
-    /// The frames after which the UI thread asked to run again on the next
-    /// frame, animation-only or not: what a widget costs the UI thread. A
-    /// motion the render lane plays on its own asks for none.
+    /// Counts frames that scheduled another UI-thread update.
     pub fn frame_requests(&self) -> usize {
         self.frame_requests
     }

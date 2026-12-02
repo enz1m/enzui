@@ -72,9 +72,7 @@ cargo wclippy
 cargo fmt --all -- --check
 ```
 
-The aliases are ordinary Cargo commands. They do not install global tools,
-change other checkouts, prune build caches or impose a memory limit. The pinned
-Rust toolchain already uses bundled LLD by default on x86_64 Linux.
+The pinned Rust toolchain uses bundled LLD by default on x86_64 Linux.
 
 `wcheck`, `wt` and `wclippy` enable development and test features, including
 fault-injection and observation seams, and require the optional native build

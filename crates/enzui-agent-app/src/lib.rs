@@ -1,36 +1,15 @@
-//! The agent-process half every installed enzUI app shares.
+//! Runs the desktop and windowless modes of an enzUI app in one instance.
 //!
-//! An app an agent can use while no window is open runs as one process:
+//! The installed executable uses its session D-Bus service to forward desktop
+//! activation and start the user unit on demand. A worker launched with
+//! `--agent-background` runs reducer tasks without a display until a desktop
+//! launch requests presentation. Agent credentials govern broker access.
 //!
-//! - `--agent-background` (the package's user unit) starts the app's own
-//!   state and reducer with no display, renderer or window, through
-//!   [`enzui_agent::center::background::run`];
-//! - a desktop launch while that worker runs is forwarded to it over
-//!   `org.freedesktop.Application`, and the worker opens its window over the
-//!   state the agent left instead of a second process starting;
-//! - a background launch while a window is open exits at once: that window
-//!   already serves the broker.
-//!
-//! This crate is the glue between those pieces, so an app writes only what is
-//! its own: how it boots, what keeps it busy and what it presents.
-//! [`AgentProcess`] is the per-process state an app keeps beside its domain
-//! model; [`claim_desktop`] and [`claim_background`] take or reuse the single
-//! instance; [`print_manifest`] answers `--export-agent-manifest`; and
-//! [`disposition`] is the usual answer to
-//! [`BackgroundApp::disposition`]; [`activation_origin`] tells a background
-//! start that the OS made for a Search query apart from the others.
-//!
-//! An installed app runs in its user unit however it was started. Its
-//! session D-Bus service file ([`installed::dbus_service`]) makes its own name
-//! activatable, so a desktop launch, a `DBusActivatable` desktop entry and a
-//! direct run of the installed executable all reach the unit's one process:
-//! [`claim_desktop`] hands the launch to the bus, which starts the unit when
-//! nothing runs. That needs no agent credential; the credential only connects
-//! the worker to the broker.
-//!
-//! A build that is not the installed executable (development, visual QA)
-//! claims the single instance only when it is provisioned for agent use, and
-//! otherwise stays an independent process.
+//! Use [`AgentProcess`] with [`claim_desktop`] or [`claim_background`] to manage
+//! the instance. [`disposition`] handles worker lifetime, [`activation_origin`]
+//! identifies Search activation, and [`print_manifest`] exports the app catalog.
+//! Development builds join the installed instance only when provisioned for
+//! agent use.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 use std::sync::Arc;
@@ -218,19 +197,15 @@ impl<M: Clone + Send + 'static> AgentProcess<M> {
         self.stop = Some(control);
     }
 
-    /// Publishes what stopping now would interrupt. Cheap to call after every
-    /// update: only a change in what would be interrupted reaches the OS as a
-    /// new revision.
+    /// Publishes work a stop would interrupt, advancing the revision on change.
     pub fn publish_stop_consequences(&self, consequences: Vec<StopConsequence>) {
         if let Some(stop) = &self.stop {
             stop.publish(consequences);
         }
     }
 
-    /// Publishes the app's live work for the OS's background-apps list (see
-    /// [`StopControl::publish_work`]); [`activity_work`] reads it from an
-    /// activity center. Cheap to call after every update. An app that never
-    /// calls it reports its work as unknown.
+    /// Publishes current work for the OS background-apps list.
+    /// The OS shows unknown work until this method is called.
     pub fn publish_work(&self, work: impl IntoIterator<Item = WorkKind>) {
         if let Some(stop) = &self.stop {
             stop.publish_work(work);
@@ -317,18 +292,11 @@ impl<M: Clone + Send + 'static> AgentProcess<M> {
         calls
     }
 
-    /// The single-instance wake and the delivery of reducer tasks started
-    /// without a window, for both the windowless runtime and the GUI.
+    /// Subscribes to single-instance wakeups and deferred reducer tasks.
     ///
-    /// `wake` maps the single-instance wake to the message an app routes to
-    /// [`Self::take_application_calls`]; like every iced subscription mapper it must
-    /// capture nothing (`|_| Message::ApplicationWake`). `refused` reports a
-    /// task the host could not run.
-    ///
-    /// The first wake arrives as soon as the subscription runs and carries the
-    /// calls queued before it: the desktop launch the session bus started this
-    /// process for. An app must route it even while it is still starting up;
-    /// [`disposition`] presents a windowless worker that still holds a launch.
+    /// The wake mapper must be captureless. Route wakes to
+    /// [`Self::take_application_calls`], including the first wake carrying
+    /// requests queued during startup.
     pub fn subscription<W, R>(&self, wake: W, refused: R) -> Subscription<M>
     where
         W: Fn(ApplicationWake) -> M + Clone + Send + 'static,
@@ -391,12 +359,10 @@ pub fn claim_desktop(
     if installed {
         match ApplicationService::activate_installed_with_token(app_id, &intent, token) {
             Ok(()) => return Ok(DesktopClaim::Forwarded),
-            // Without a session bus no instance can be reached behind one.
             Err(ApplicationServiceError::Connect(_) | ApplicationServiceError::Runtime(_)) => {
                 return Ok(DesktopClaim::Independent);
             }
-            // The bus could not start the unit. Claiming the name below either
-            // makes this launch the instance or forwards to a unit that won.
+            // Claiming the bus name also handles a unit that activated concurrently.
             Err(ApplicationServiceError::Activation(_)) => {
                 token = InboundActivationToken::from_env()
                     .map_err(|_| ApplicationServiceError::InvalidRequest)?;
@@ -546,7 +512,6 @@ pub fn print_manifest<C: 'static>(
             }
         }
         Err(error) => {
-            // The command's own error output, not a diagnostic.
             let _ = writeln!(std::io::stderr().lock(), "{error}");
             std::process::ExitCode::FAILURE
         }
@@ -576,23 +541,18 @@ pub fn disposition<C: 'static, M: Clone + Send + 'static>(
     process: &AgentProcess<M>,
     app_busy: bool,
 ) -> Disposition {
-    // A launch the app has not taken (its wake was dropped while it started)
-    // still opens the window; without this it waited for the next launch.
+    // A queued launch can predate the wake subscription.
     if process.wants_present() || process.launch_waiting() {
         return Disposition::Present;
     }
     let Some(host) = host else {
-        // A worker without the broker serves desktop launches: the one the
-        // bus started it for is still on its way, so it waits for that like
-        // an idle worker, and leaves after the idle timeout if none comes.
+        // An unconnected worker still waits for desktop activation until the idle deadline.
         return if process.has_task_work() || app_busy {
             Disposition::Working
         } else {
             Disposition::Idle
         };
     };
-    // A stopped connector has already retired every agent call; the app's
-    // own work still finishes before the process leaves.
     if host.live_calls() > 0 || process.has_task_work() || app_busy {
         return Disposition::Working;
     }
@@ -600,8 +560,6 @@ pub fn disposition<C: 'static, M: Clone + Send + 'static>(
         host.status(),
         CenterStatus::Stopped(_) | CenterStatus::Disconnected(_)
     ) {
-        // Nothing can reach a worker the broker let go of; retrying would
-        // keep a process alive for no one.
         return Disposition::Exit;
     }
     Disposition::Idle

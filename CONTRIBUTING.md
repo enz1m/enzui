@@ -22,9 +22,8 @@ cargo fmt --all -- --check
 cargo doc --locked --workspace --all-features --no-deps
 ```
 
-The check, test and lint aliases share the development feature graph;
-`wbuild` uses workspace defaults. No helper installation is needed. Keep filtered test runs during development; the full suite is
-large and some native tests need a display, session bus or desktop service.
+Keep test runs focused during development. Some native tests need a display,
+session bus, or desktop service.
 The [test guide](docs/testing.md) describes the harnesses.
 See [build performance](docs/build-performance.md) for cache reuse, consumer
 development profiles, ThinLTO and the optional PGO workflow.

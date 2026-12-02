@@ -215,8 +215,7 @@ struct Shared {
 }
 
 impl Shared {
-    /// The job table, as a panicking holder left it: one panic must not
-    /// wedge every later report.
+    // Recover the table so one panic cannot block later reports.
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner
             .lock()
@@ -264,11 +263,11 @@ pub struct Publisher {
 }
 
 impl Publisher {
-    /// Uses `$ENZUI_ACTIVITY_SOCKET` when it is an absolute path, else
-    /// `$XDG_RUNTIME_DIR/enzui-activity/service.sock`.
+    /// Opens publication over the configured runtime socket.
     ///
-    /// Missing runtime directory, invalid app identity or thread creation fails
-    /// locally. A missing broker does not fail construction.
+    /// An absent broker is handled asynchronously. The socket defaults to
+    /// `$XDG_RUNTIME_DIR/enzui-activity/service.sock` and accepts an absolute
+    /// `$ENZUI_ACTIVITY_SOCKET` override.
     ///
     /// # Errors
     /// Returns an error for missing runtime configuration, invalid app identity,
@@ -361,9 +360,7 @@ impl Publisher {
         self.start_with_visibility(status, Visibility::default())
     }
 
-    /// Admits work with an explicit shell visibility policy.
-    ///
-    /// Existing [`Self::start`] callers hide work while its originating window is active.
+    /// Admits work with a caller-selected shell visibility policy.
     ///
     /// # Errors
     /// Returns the same admission errors as [`Self::start`].
