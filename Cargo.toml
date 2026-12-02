@@ -102,7 +102,7 @@ log = { version = "0.4", features = ["std"] }
 enzui-activity = { version = "0.3.0-alpha.1", path = "crates/enzui-activity" }
 # Leaf crates select the windowing backend. Accessibility and theme detection
 # share a zbus dependency graph that needs iced's Tokio executor.
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev", default-features = false, features = [
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev", default-features = false, features = [
     "wgpu",
     "tiny-skia",
     "crisp",
@@ -114,19 +114,19 @@ iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f
     "svg",
     "a11y",
 ] }
-iced_core = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev" }
+iced_core = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev" }
 # Renderer-neutral runtime pieces, used by `enzui-theme`'s optional
 # `system-theme` feature so the token crate does not need the full facade.
-iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev" }
-iced_futures = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev" }
-iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev" }
+iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev" }
+iced_futures = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev" }
+iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev" }
 # The terminal view draws through its own wgpu pipeline and rasterises with the
 # shared cosmic-text font system.
-iced_graphics = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev" }
-iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev" }
-iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev", default-features = false }
+iced_graphics = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev" }
+iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev" }
+iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev", default-features = false }
 # iced_winit/image enables clipboard image data independently of the image codecs.
-iced_winit = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8015314234dcf3f89d4e6f7c629cee09c67f4916", version = "0.15.0-dev", default-features = false }
+iced_winit = { git = "https://github.com/enz1m/enzim-iced.git", rev = "33e61d86edff79aaab5938f10f3278fda677e6f3", version = "0.15.0-dev", default-features = false }
 enzui-center-protocol = { version = "0.3.0-alpha.1", path = "crates/enzui-center-protocol" }
 enzui-agent = { version = "0.3.0-alpha.1", path = "crates/enzui-agent" }
 enzui-agent-app = { version = "0.3.0-alpha.1", path = "crates/enzui-agent-app" }
