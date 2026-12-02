@@ -1,6 +1,6 @@
-use super::{AppProcess, PrivateWayland, app_command, report};
+use super::{AppProcess, OwnedChild, PrivateWayland, app_command, report};
 #[cfg(feature = "x11")]
-use super::{OwnedChild, PrivateX11};
+use super::PrivateX11;
 use enzui_core::activation::{
     ActivateWindowError, ActivationBroker, ActivationPlatform, ActivationResponse,
     InboundActivationToken, NativeActivationError,
