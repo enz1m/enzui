@@ -4,11 +4,10 @@ use std::os::fd::{AsFd, OwnedFd};
 
 use rustix::fs::{MemfdFlags, SealFlags};
 
-/// Creates a memfd holding `bytes`, sealed against writes, growth and
-/// shrinking, as the service requires.
+/// Creates a memfd sealed against writes, growth, shrinking and seal changes.
 ///
 /// # Errors
-/// Fails when the kernel refuses the memfd or the seals.
+/// Fails if creation, writing, seeking or sealing fails.
 pub fn sealed_memfd(name: &str, bytes: &[u8]) -> std::io::Result<OwnedFd> {
     let fd = rustix::fs::memfd_create(name, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
     let mut file = std::fs::File::from(fd);
@@ -22,7 +21,7 @@ pub fn sealed_memfd(name: &str, bytes: &[u8]) -> std::io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// Reads all bytes of a descriptor the service returned (a sealed memfd).
+/// Reads a seekable descriptor from offset zero and closes it.
 ///
 /// # Errors
 /// Fails on I/O errors.
@@ -51,9 +50,8 @@ pub struct Image {
 }
 
 impl Image {
-    /// An encoded image (PNG, JPEG or WebP) in an already-open file, for
-    /// example one from the FileChooser or Documents portal. The service
-    /// snapshots the file before reading it.
+    /// Duplicates an open PNG, JPEG or WebP descriptor. The service snapshots
+    /// the file when it receives the request.
     ///
     /// # Errors
     /// Fails when the descriptor cannot be duplicated.
@@ -67,7 +65,7 @@ impl Image {
     /// Encoded image bytes, copied into a sealed memfd.
     ///
     /// # Errors
-    /// Fails when the memfd cannot be created.
+    /// Returns an I/O error if preparing the sealed memfd fails.
     pub fn from_bytes(bytes: &[u8]) -> std::io::Result<Self> {
         Ok(Self {
             fd: sealed_memfd("enzui-ai-image", bytes)?,
@@ -78,8 +76,8 @@ impl Image {
     /// Raw pixels, copied into a sealed memfd. `stride` is bytes per row.
     ///
     /// # Errors
-    /// Fails when `pixels` is shorter than `stride * height` or the memfd
-    /// cannot be created.
+    /// Returns `InvalidInput` if `stride` is less than `width * 4` or `pixels`
+    /// holds fewer than `stride * height` bytes. Memfd preparation can also fail.
     pub fn from_pixels(
         format: PixelFormat,
         width: u32,
@@ -97,12 +95,12 @@ impl Image {
         })
     }
 
-    /// An existing sealed memfd with encoded image bytes.
+    /// Takes ownership of a sealed memfd containing encoded image bytes.
     pub fn from_sealed_memfd(fd: OwnedFd) -> Self {
         Self { fd, raw: None }
     }
 
-    /// An existing sealed memfd with raw pixels.
+    /// Takes ownership of a sealed memfd containing raw pixels.
     pub fn from_sealed_pixels(
         fd: OwnedFd,
         format: PixelFormat,
@@ -139,7 +137,7 @@ impl Audio {
     /// WAV bytes, copied into a sealed memfd.
     ///
     /// # Errors
-    /// Fails when the memfd cannot be created.
+    /// Returns an I/O error if preparing the sealed memfd fails.
     pub fn from_wav_bytes(bytes: &[u8]) -> std::io::Result<Self> {
         Ok(Self {
             fd: sealed_memfd("enzui-ai-audio", bytes)?,
@@ -147,10 +145,10 @@ impl Audio {
         })
     }
 
-    /// Raw interleaved s16le PCM.
+    /// Copies interleaved signed 16-bit little-endian PCM into a sealed memfd.
     ///
     /// # Errors
-    /// Fails when the memfd cannot be created.
+    /// Returns an I/O error if preparing the sealed memfd fails.
     pub fn from_pcm_s16le(sample_rate: u32, channels: u32, pcm: &[u8]) -> std::io::Result<Self> {
         Ok(Self {
             fd: sealed_memfd("enzui-ai-pcm", pcm)?,

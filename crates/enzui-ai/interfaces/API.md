@@ -9,9 +9,8 @@ contract is in two introspection files next to this one:
 | [org.enzimos.AI1.xml](org.enzimos.AI1.xml) | Apps (native and Flatpak) and the Shell |
 | [org.enzimos.AI1.Control.xml](org.enzimos.AI1.Control.xml) | Settings, over a trusted channel |
 
-Both install to `/usr/share/dbus-1/interfaces/`. Rust callers use the
-`enzui-ai` crate (`enzui/crates/enzui-ai`); other toolkits generate bindings
-from the XML.
+Both install to `/usr/share/dbus-1/interfaces/`. Rust callers use `enzui-ai`.
+Other toolkits can generate bindings from the XML.
 
 ## Capabilities
 
@@ -20,7 +19,7 @@ from the XML.
 | `ocr` | `OCR.Recognize` | PP-OCRv5 mobile, English |
 | `embeddings` | `Embeddings.EmbedText` | text embedding model, English |
 | `speech` | `Speech.Synthesize` | English voice |
-| `transcription` | `Transcription.Transcribe` | the existing speech model |
+| `transcription` | `Transcription.Transcribe` | speech recognition model |
 | `translation` | `Translation.Translate` | not installed by default |
 | `vision.detect` | `Vision.Detect` | COCO-80 detector |
 | `vision.labels` | `Vision.Labels` | ImageNet-class labeller |
@@ -28,9 +27,7 @@ from the XML.
 
 `Capabilities.GetCapabilities` reports each one's `state`: `ready`,
 `installable` (a signed catalog offer exists), `unavailable`, `disabled` or
-`denied` (this caller may not use it). It never loads a model. The models
-actually installed are listed in the report next to this API's
-implementation.
+`denied` (this caller may not use it). It never loads a model.
 
 ## Request lifecycle
 
@@ -286,9 +283,6 @@ reply, _ = bus.call_with_unix_fd_list_sync(
     GLib.VariantType("(o)"), Gio.DBusCallFlags.NONE, -1, fds)
 # Subscribe to Response on reply[0] (or call GetResult) for the text.
 ```
-
-A complete C example is in `examples/ocr-gio.c`, and a Flatpak manifest in
-`examples/flatpak/`.
 
 ## Versioning
 

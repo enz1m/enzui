@@ -40,8 +40,6 @@ fn an_initial_read_reaches_the_theme_catalog() {
     );
 }
 
-/// Blocks until its timeout or its cancellation handle fires, or reports a
-/// change after `changes_after`.
 struct FixtureSignals {
     seen: Arc<Mutex<Vec<Duration>>>,
     changes_after: Option<Duration>,

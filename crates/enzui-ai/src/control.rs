@@ -33,7 +33,7 @@ pub struct Runtime {
     pub id: String,
     /// Installed and usable.
     pub available: bool,
-    /// A benchmark on this device showed it works.
+    /// A local benchmark validated this runtime.
     pub qualified: bool,
     /// Selected for the service.
     pub selected: bool,
@@ -56,7 +56,7 @@ pub struct Service {
     pub runtime: String,
     /// Runtimes installed for this service.
     pub runtimes: Vec<Runtime>,
-    /// A model is loaded now.
+    /// Whether the selected model is loaded.
     pub resident: bool,
     /// Expected peak memory of the selected model.
     pub memory_mib: u32,
@@ -79,7 +79,7 @@ pub struct Model {
     pub downloadable: bool,
     /// `system`, `catalog` or `user`.
     pub source: String,
-    /// Services that use it now.
+    /// Services configured to use this model.
     pub selected_for: Vec<String>,
     /// Download or installed size.
     pub bytes: u64,
@@ -108,7 +108,7 @@ pub struct Gpu {
     pub name: String,
     /// Total VRAM.
     pub vram_total_mib: u32,
-    /// Free VRAM now.
+    /// Free VRAM at the time of the query.
     pub vram_free_mib: u32,
     /// Shares system RAM (integrated GPU).
     pub unified: bool,
@@ -121,7 +121,7 @@ pub struct MemoryPolicy {
     pub revision: String,
     /// Current cap for all local AI.
     pub cap_mib: u32,
-    /// Default cap for this machine.
+    /// Default cap for the detected RAM.
     pub default_cap_mib: u32,
     /// Smallest allowed cap.
     pub min_cap_mib: u32,
@@ -137,7 +137,7 @@ pub struct MemoryPolicy {
     pub gpu_cap_mib: u32,
     /// Largest VRAM budget Settings may offer.
     pub gpu_safe_max_mib: u32,
-    /// AI memory in use now.
+    /// AI memory usage at the time of the query.
     pub used_mib: u32,
     /// Idle grace period before a model unloads.
     pub idle_unload_seconds: u32,
@@ -336,7 +336,7 @@ fn job_result(code: u32, results: Results) -> Result<Results> {
     }
 }
 
-/// Parses a benchmark job's result.
+/// Parses a benchmark result, defaulting missing or invalid fields.
 pub fn benchmark_result(r: &Results) -> BenchmarkResult {
     BenchmarkResult {
         runtime: r.string("runtime").unwrap_or_default(),
@@ -420,7 +420,7 @@ impl Control {
         })
     }
 
-    /// The "AI services" list.
+    /// Lists services with their selected model and runtime.
     ///
     /// # Errors
     /// Transport or authorization errors.
@@ -476,10 +476,10 @@ impl Control {
         self.call::<_, ()>("SelectModel", &(service, model)).await
     }
 
-    /// Downloads and registers a catalog model.
+    /// Starts a job to download and register a catalog model.
     ///
     /// # Errors
-    /// Refused up front (unknown model, metered network).
+    /// Fails for an unknown model. On a metered network, set `allow_metered`.
     pub async fn install_model(
         &self,
         model: &str,
@@ -544,11 +544,11 @@ impl Control {
             .await
     }
 
-    /// Benchmarks a service on a runtime; parse the result with
-    /// [`benchmark_result`].
+    /// Starts a benchmark job for the given or selected model. Parse the result
+    /// with [`benchmark_result`].
     ///
     /// # Errors
-    /// Refused up front.
+    /// Returns the service's error if it rejects the job.
     pub async fn benchmark(
         &self,
         service: &str,
@@ -646,7 +646,7 @@ impl Control {
             .collect())
     }
 
-    /// A stream of `Changed(what)` signals.
+    /// Streams the control sections that changed, such as models or memory.
     ///
     /// # Errors
     /// Transport errors.

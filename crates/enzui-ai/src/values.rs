@@ -5,8 +5,8 @@ use zbus::zvariant::{OwnedValue, Value};
 
 /// A result or option dictionary (`a{sv}`).
 ///
-/// Getters return `None` for a missing key or an unexpected type, so new
-/// service versions can add keys without breaking old clients.
+/// Missing or ill-typed values yield `None` or an empty list. List getters
+/// skip entries of the wrong type.
 #[derive(Debug, Default)]
 pub struct Results(pub HashMap<String, OwnedValue>);
 
@@ -16,7 +16,7 @@ impl Results {
         self.0.get(key).map(|v| &**v)
     }
 
-    /// A string value.
+    /// A string or the text of an object path.
     pub fn string(&self, key: &str) -> Option<String> {
         match self.get(key)? {
             Value::Str(s) => Some(s.as_str().to_owned()),
@@ -33,7 +33,7 @@ impl Results {
         }
     }
 
-    /// An unsigned integer of any width.
+    /// An unsigned integer or a nonnegative signed 32-bit or 64-bit integer.
     pub fn u64(&self, key: &str) -> Option<u64> {
         value_u64(self.get(key)?)
     }
@@ -43,7 +43,7 @@ impl Results {
         self.u64(key).map(|v| u32::try_from(v).unwrap_or(u32::MAX))
     }
 
-    /// A floating-point value.
+    /// A float or an integer accepted by [`Self::u64`], converted to `f64`.
     pub fn f64(&self, key: &str) -> Option<f64> {
         match self.get(key)? {
             Value::F64(v) => Some(*v),
@@ -97,7 +97,7 @@ impl Results {
         dict_of(self.get(key)?)
     }
 
-    /// Takes a descriptor value out of the dictionary.
+    /// Removes `key` and returns a duplicate of its descriptor if available.
     pub fn take_fd(&mut self, key: &str) -> Option<OwnedFd> {
         use std::os::fd::AsFd;
         let value = self.0.remove(key)?;

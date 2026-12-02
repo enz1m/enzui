@@ -179,8 +179,7 @@ impl SignalCancel {
         }
     }
 
-    /// A handle that is cancelled with this one and can also be cancelled alone.
-    /// Pass it to [`Self::release_child`] once its wait is over.
+    // Release the child after its wait to drop the parent's retained reference.
     fn child(&self) -> SignalCancel {
         let child = SignalCancel::default();
         let mut state = self.lock();
@@ -1029,8 +1028,7 @@ impl FontPreferenceSignals for FallbackFontSignals {
         }
     }
 
-    // Either source can change while the other waits, so both wait at once
-    // and the first answer ends the other's wait.
+    // Concurrent waits let either source wake the feed without waiting for the other.
     fn wait_for_change_until_cancelled(
         &mut self,
         timeout: Duration,
@@ -1061,7 +1059,7 @@ impl FontPreferenceSignals for FallbackFontSignals {
             // A lost transport switches the feed to polling, allowing it to reconnect.
             Some((FontSignal::Closed, _) | (_, FontSignal::Closed)) => FontSignal::Closed,
             Some(_) => FontSignal::Idle,
-            // Without a second thread, wait in turn for at most one slice.
+            // Bound the sequential fallback to one slice if the second thread cannot start.
             None => self.wait_for_change(timeout.min(slice)),
         }
     }

@@ -5,8 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
-/// Takes the launcher-issued channel named by `ENZIMOS_AI_CHANNEL_FD`, at
-/// most once per process.
 #[allow(
     unsafe_code,
     reason = "adopting an inherited descriptor needs from_raw_fd"
@@ -39,7 +37,6 @@ pub(crate) fn take_launcher_channel() -> Result<Option<tokio::net::UnixStream>> 
     Ok(Some(tokio::net::UnixStream::from_std(stream)?))
 }
 
-/// Connects to the broker's verified trusted socket.
 pub(crate) async fn connect_verified() -> Result<tokio::net::UnixStream> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or(Error::Unavailable)?;
     let path = std::path::Path::new(&runtime).join("enzimos-ai/trusted.sock");

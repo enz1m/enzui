@@ -18,6 +18,5 @@ let page = enzui_ai::ocr(enzui_ai::Image::from_file(&file)?).await?;
 - `control::Control` is the Settings control interface (services, models,
   runtimes, benchmarks, memory cap, idle unload, grants).
 
-The contract is in [`interfaces/`](interfaces): the introspection XML and
-`API.md` in the inference service repository describe the request
-lifecycle, limits and consent.
+The [API guide](interfaces/API.md) and [D-Bus introspection files](interfaces/)
+describe request lifetimes, limits and consent.

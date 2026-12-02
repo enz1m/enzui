@@ -14,8 +14,6 @@
 //! Use [`Client`] for options, progress and cancellation, and
 //! [`control::Control`] for the Settings control interface. The contract is
 //! in `interfaces/` (introspection XML and `API.md`).
-//!
-//! The client uses zbus on Tokio, like the rest of enzUI.
 
 mod channel;
 mod client;

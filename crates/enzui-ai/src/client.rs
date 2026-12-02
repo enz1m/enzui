@@ -14,18 +14,14 @@ use zbus::{Connection, MatchRule, MessageStream, message::Type as MessageType};
 pub const BUS_NAME: &str = "org.enzimos.AI1";
 /// Main object path.
 pub const OBJECT_PATH: &str = "/org/enzimos/AI1";
-/// Request object path prefix.
 pub(crate) const REQUEST_PREFIX: &str = "/org/enzimos/AI1/request";
-/// Request interface.
 pub(crate) const REQUEST_INTERFACE: &str = "org.enzimos.AI1.Request";
 /// Environment variable naming a launcher-issued trusted channel descriptor.
 pub const CHANNEL_FD_ENV: &str = "ENZIMOS_AI_CHANNEL_FD";
 
 /// Request options (`a{sv}`).
 ///
-/// Only set what you need. Unknown keys make the request fail with
-/// `Unsupported`, so use [`Options::set`] only for keys documented in a
-/// newer API version.
+/// The service rejects unknown keys with [`Error::Unsupported`].
 #[derive(Debug, Default)]
 pub struct Options(HashMap<String, OwnedValue>);
 
@@ -45,7 +41,7 @@ impl Options {
         Self::default()
     }
 
-    /// Sets a raw option.
+    /// Sets an option when its value can be represented as an owned D-Bus value.
     #[must_use]
     pub fn set<'a>(mut self, key: &str, value: impl Into<Value<'a>>) -> Self {
         if let Ok(value) = OwnedValue::try_from(value.into()) {
@@ -54,7 +50,7 @@ impl Options {
         self
     }
 
-    /// Upper bound on the whole request.
+    /// Sets the whole-request timeout in milliseconds, saturating at `u32::MAX`.
     #[must_use]
     pub fn timeout(self, timeout: Duration) -> Self {
         let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
@@ -68,7 +64,7 @@ impl Options {
         /// `wayland:HANDLE` from xdg-foreign, to place a consent prompt.
         parent_window, "parent_window", &str);
     option_setter!(
-        /// BCP 47 language tag (transcription, translation source).
+        /// BCP 47 language tag or `"auto"` for transcription.
         language, "language", &str);
     option_setter!(
         /// Voice id for speech.
@@ -172,10 +168,9 @@ pub enum Event<T> {
 
 /// A submitted request.
 ///
-/// Await [`Pending::result`] for the outcome, or poll [`Pending::next_event`]
-/// to also see progress. [`Pending::cancel`] cancels explicitly; dropping an
-/// unfinished `Pending` requests a best-effort cancellation, and the service
-/// also cancels everything when the caller leaves the bus.
+/// Dropping an unfinished request asks the service to cancel it when a Tokio
+/// runtime is active. The service also cancels a caller's requests when the
+/// caller leaves the bus.
 pub struct Pending<T> {
     client: Client,
     path: OwnedObjectPath,
@@ -199,10 +194,7 @@ impl<T> Pending<T> {
         self.path.as_str()
     }
 
-    /// Waits for the next progress update or the result.
-    ///
-    /// # Errors
-    /// The `Done` variant carries the request's error.
+    /// Waits for progress or [`Event::Done`], which carries the terminal result.
     pub async fn next_event(&mut self) -> Event<T> {
         self.next_event_with_text(&mut |_| {}).await
     }
@@ -269,7 +261,7 @@ impl<T> Pending<T> {
         }
     }
 
-    /// Cancels the request. Idempotent.
+    /// Cancels the request idempotently.
     ///
     /// # Errors
     /// Fails on transport errors.
@@ -308,7 +300,8 @@ impl<T> Pending<T> {
 }
 
 impl Pending<crate::text::Transformation> {
-    /// Waits for the transformed text and delivers replacement previews as they arrive.
+    /// Waits for the final transformation and passes each received preview to `partial`.
+    /// Display previews as untrusted plain text.
     ///
     /// # Errors
     /// Returns the request's error.
@@ -456,7 +449,7 @@ impl Client {
         Ok(types::capabilities(raw))
     }
 
-    /// Advisory hint that a capability will be used again within `seconds`.
+    /// Asks the service to retain a model for up to 300 seconds. Zero clears the hint.
     ///
     /// # Errors
     /// Fails on transport errors.
@@ -541,7 +534,7 @@ impl Client {
             .0)
     }
 
-    /// Embeds texts.
+    /// Embeds texts, choosing descriptor output above 64 inputs unless overridden.
     ///
     /// # Errors
     /// Fails when the request is refused up front.
@@ -663,7 +656,8 @@ impl Client {
             .0)
     }
 
-    /// Translates texts into `target`.
+    /// Translates texts into the target BCP 47 language. Set the `source` option
+    /// with [`Options::set`] to override the source language.
     ///
     /// # Errors
     /// Fails when the request is refused up front.

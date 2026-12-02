@@ -79,7 +79,7 @@ pub struct ModelInfo {
     pub title: String,
     /// SPDX license id.
     pub license: String,
-    /// Installed size.
+    /// Installed size in bytes.
     pub bytes: u64,
 }
 
@@ -141,7 +141,7 @@ pub struct OcrWord {
     pub text: String,
     /// Box in image pixels.
     pub rect: Rect,
-    /// 0..1.
+    /// Confidence on a scale from 0 to 1.
     pub confidence: f64,
 }
 
@@ -152,9 +152,9 @@ pub struct OcrLine {
     pub text: String,
     /// Box in image pixels.
     pub rect: Rect,
-    /// 0..1.
+    /// Confidence on a scale from 0 to 1.
     pub confidence: f64,
-    /// Paragraph index.
+    /// Index of the paragraph containing the line.
     pub block: u32,
     /// Words, when requested with `level = words`.
     pub words: Vec<OcrWord>,
@@ -273,7 +273,7 @@ pub struct Detection {
     pub label: String,
     /// Stable id within the vocabulary.
     pub label_id: String,
-    /// 0..1.
+    /// Confidence on a scale from 0 to 1.
     pub confidence: f64,
     /// Box in image pixels.
     pub rect: Rect,
@@ -320,7 +320,7 @@ pub struct Label {
     pub label: String,
     /// Stable id within the vocabulary.
     pub label_id: String,
-    /// 0..1.
+    /// Confidence on a scale from 0 to 1.
     pub confidence: f64,
 }
 
@@ -421,7 +421,7 @@ pub struct Segment {
 pub struct Transcript {
     /// Text.
     pub text: String,
-    /// Language.
+    /// Language reported by the service.
     pub language: String,
     /// Segments, when requested.
     pub segments: Vec<Segment>,
@@ -473,7 +473,7 @@ pub(crate) fn translation(r: Results) -> Result<Translation> {
 /// The final result of `Speech.Synthesize`.
 #[derive(Debug, Clone)]
 pub struct SpeechDone {
-    /// PCM sample rate.
+    /// PCM sample rate in Hz.
     pub sample_rate: u32,
     /// Duration of the synthesized audio.
     pub duration_ms: u32,
@@ -503,7 +503,7 @@ pub struct Voice {
     pub language: String,
     /// Installed.
     pub installed: bool,
-    /// PCM sample rate.
+    /// PCM sample rate in Hz.
     pub sample_rate: u32,
 }
 
