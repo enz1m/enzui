@@ -225,6 +225,7 @@ pub fn enz_file_drop_target<'a, Message, Theme, Renderer>(
         preferences: crate::text_drag::file_preferences(),
         preferred: DragAction::Copy,
         highlight: true,
+        on_hover: None,
         key: 0,
     }
 }
@@ -243,6 +244,7 @@ pub fn enz_file_drop_target_with_receipt<'a, Message, Theme, Renderer>(
         preferences: crate::text_drag::file_preferences(),
         preferred: DragAction::Copy,
         highlight: true,
+        on_hover: None,
         key: 0,
     }
 }
@@ -264,6 +266,7 @@ pub fn enz_data_drop_target<'a, Message, Theme, Renderer>(
         preferences: preferences.into_iter().take(64).collect(),
         preferred: DragAction::Copy,
         highlight: true,
+        on_hover: None,
         key: 0,
     }
 }
@@ -277,11 +280,12 @@ pub struct EnzFileDropTarget<'a, Message, Theme = iced::Theme, Renderer = iced::
     preferences: Vec<MimeType>,
     preferred: DragAction,
     highlight: bool,
+    on_hover: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     /// A hash of the app's [`key`](Self::key).
     key: u64,
 }
 
-impl<Message, Theme, Renderer> EnzFileDropTarget<'_, Message, Theme, Renderer> {
+impl<'a, Message, Theme, Renderer> EnzFileDropTarget<'a, Message, Theme, Renderer> {
     /// Enable this target while retaining the content's focus and widget state.
     /// Disabling it retires its released and pending drops; enabling it again
     /// cannot revive an earlier operation. Child targets remain independent.
@@ -312,6 +316,16 @@ impl<Message, Theme, Renderer> EnzFileDropTarget<'_, Message, Theme, Renderer> {
     #[must_use]
     pub fn highlight(mut self, enabled: bool) -> Self {
         self.highlight = enabled;
+        self
+    }
+
+    /// Report `on_hover(true)` when a drag this target accepts moves over
+    /// it and `on_hover(false)` when the drag leaves, is dropped or is
+    /// cancelled. A native drag sends no pointer events, so a pointer hover
+    /// area never sees it.
+    #[must_use]
+    pub fn on_hover(mut self, on_hover: impl Fn(bool) -> Message + 'a) -> Self {
+        self.on_hover = Some(Box::new(on_hover));
         self
     }
 
@@ -349,6 +363,8 @@ pub(crate) struct State {
     instance: u64,
     /// The key of the view that built it last.
     key: u64,
+    /// Whether `on_hover` last reported a drag over this target.
+    hovered: bool,
 }
 
 #[derive(Debug)]
@@ -368,6 +384,7 @@ impl State {
             preferred,
             instance: NEXT.fetch_add(1, Ordering::Relaxed),
             key,
+            hovered: false,
         }
     }
 }
@@ -445,7 +462,16 @@ where
     }
 
     fn frame_interest(&self, tree: &Tree) -> bool {
-        tree.state.downcast_ref::<State>().pending.is_some()
+        let state = tree.state.downcast_ref::<State>();
+        state.pending.is_some()
+            // Hover follows the drag service, which changes between frames.
+            || (self.on_hover.is_some()
+                && (state.hovered
+                    || crate::text_drag::offered()
+                    || crate::text_drag::highlights(Binding {
+                        instance: state.instance,
+                        key: state.key,
+                    })))
             || crate::frame_routing::interest_opaque(tree)
     }
 
@@ -486,6 +512,18 @@ where
                         }
                     }
                 }
+            }
+        }
+        if let Some(on_hover) = &self.on_hover {
+            let state = tree.state.downcast_mut::<State>();
+            let hovered = self.enabled
+                && crate::text_drag::highlights(Binding {
+                    instance: state.instance,
+                    key: state.key,
+                });
+            if hovered != state.hovered {
+                state.hovered = hovered;
+                shell.publish(on_hover(hovered));
             }
         }
         self.content.as_widget_mut().update(
@@ -792,6 +830,63 @@ mod tests {
     enum Msg {
         Outer(Vec<PathBuf>),
         Inner(Vec<PathBuf>),
+        Hover(bool),
+    }
+
+    /// A native drag sends no pointer events: the target reports a drag
+    /// over it from the drag service, once as it arrives and once as it
+    /// goes.
+    #[test]
+    fn a_drag_over_a_target_reports_hover_until_it_leaves() {
+        let mut renderer = iced_test::futures::futures::executor::block_on(
+            <iced_test::renderer::Renderer as iced::advanced::renderer::Headless>::new(
+                iced::advanced::renderer::Settings::default(),
+                None,
+            ),
+        )
+        .expect("headless renderer");
+        let view: Element<'_, Msg> = enz_file_drop_target(
+            iced::widget::Space::new().width(100).height(100),
+            Msg::Outer,
+        )
+        .on_hover(Msg::Hover)
+        .into();
+        let mut ui =
+            UserInterface::build(view, Size::new(400.0, 300.0), Cache::new(), &mut renderer);
+        let mut locate = Locate::new(Point::new(50.0, 50.0));
+        ui.operate(&renderer, &mut locate);
+        let binding = locate.found().expect("the target is under the drag");
+        let mut published = |ui: &mut UserInterface<'_, Msg, iced::Theme, iced::Renderer>| {
+            let mut messages = Bus::new();
+            // The drag service changes the highlight from the window root's
+            // update; any event that reaches the target follows it.
+            let event = Event::Mouse(mouse::Event::CursorLeft);
+            let _ = ui.update(
+                &iced::advanced::graphics::core::window::Headless,
+                &iced::advanced::graphics::core::shell::Waker::noop(),
+                &[event],
+                mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut messages,
+            );
+            messages.messages().to_vec()
+        };
+        assert_eq!(published(&mut ui), vec![], "no drag yet");
+        let window = window::Id::unique();
+        crate::text_drag::highlight_for_test(window, [binding]);
+        assert_eq!(
+            published(&mut ui),
+            vec![Msg::Hover(true)],
+            "the drag arrives"
+        );
+        assert_eq!(published(&mut ui), vec![], "reported once");
+        crate::text_drag::highlight_for_test(window, []);
+        assert_eq!(
+            published(&mut ui),
+            vec![Msg::Hover(false)],
+            "the drag leaves"
+        );
+        assert_eq!(published(&mut ui), vec![], "reported once");
     }
 
     /// An outer target filling 400×300 with an inner 100×100 target at its

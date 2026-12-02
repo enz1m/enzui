@@ -161,6 +161,27 @@ fn shared() -> MutexGuard<'static, Shared> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Whether a drag is currently offered to any window of this app.
+pub(crate) fn offered() -> bool {
+    !shared().offers.is_empty()
+}
+
+/// Marks `targets` as the ones a drag is over in `window`, as the window's
+/// root does when it routes an offer.
+#[cfg(test)]
+pub(crate) fn highlight_for_test(
+    window: window::Id,
+    targets: impl IntoIterator<Item = crate::file_drop::Binding>,
+) {
+    let targets: HashSet<_> = targets.into_iter().collect();
+    let mut state = shared();
+    if targets.is_empty() {
+        let _ = state.highlighted.remove(&window);
+    } else {
+        let _ = state.highlighted.insert(window, targets);
+    }
+}
+
 pub(crate) fn highlights(binding: crate::file_drop::Binding) -> bool {
     shared()
         .highlighted

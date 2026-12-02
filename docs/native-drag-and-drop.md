@@ -126,6 +126,12 @@ The default feedback tints content with `palette.accent` at
 `opacity.drop_target` (0.08 by default, bounded to 0..0.2); its outline uses
 `palette.focus_ring` and the row shape. Destination labels remain visible.
 
+A native drag sends no pointer events, so a `mouse_area` never sees one pass.
+`.on_hover(callback)` reports `true` when a drag the target accepts moves over
+it and `false` when the drag leaves, is dropped or is cancelled. A surface that
+reveals itself on hover, such as an auto-hiding dock, uses it to reveal for a
+drag as well.
+
 `file_drop::enz_data_drop_target(content, mime_preferences, callback)` uses the
 same routing, generation keys and feedback for text, encoded images or other
 MIME data. Its `DataDrop::data()` retains the actual negotiated `Pasted` value;
