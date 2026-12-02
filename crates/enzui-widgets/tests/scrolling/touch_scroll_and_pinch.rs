@@ -230,3 +230,47 @@ fn a_windowed_list_keeps_touch_moves_from_its_parent() {
         "{messages:?}"
     );
 }
+
+#[derive(Debug, Clone)]
+enum EditorMsg {
+    Edit(iced::widget::text_editor::Action),
+    ScrollTo(f32),
+}
+
+#[test]
+fn a_child_that_scrolls_itself_keeps_the_touch_from_the_bar() {
+    let text: String = (0..200).map(|i| format!("line {i}\n")).collect();
+    let content = iced::widget::text_editor::Content::with_text(&text);
+    let editor = iced::widget::text_editor(&content)
+        .height(Length::Fill)
+        .on_action(EditorMsg::Edit);
+    let element: Element<'_, EditorMsg> = enz_offset_scrollbar(editor)
+        .content_len(3000.0)
+        .viewport_len(300.0)
+        .offset(0.0)
+        .on_scroll_to(EditorMsg::ScrollTo)
+        .into();
+    let mut ui = Simulator::new(element);
+    ui.point_at(Point::new(100.0, 250.0));
+    let _ = ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+        iced::time::Instant::now(),
+    ))]);
+    let mut events = vec![finger(pressed, 1, 100.0, 250.0)];
+    for k in 1..=30 {
+        events.push(finger(moved, 1, 100.0, 250.0 - 5.0 * k as f32));
+    }
+    events.push(finger(lifted, 1, 100.0, 100.0));
+    let _ = ui.simulate(events);
+    let messages: Vec<EditorMsg> = ui.into_messages().collect();
+    assert!(
+        !messages.iter().any(|m| matches!(m, EditorMsg::ScrollTo(_))),
+        "{messages:?}"
+    );
+    assert!(
+        messages.iter().any(|m| matches!(
+            m,
+            EditorMsg::Edit(iced::widget::text_editor::Action::Scroll { .. })
+        )),
+        "{messages:?}"
+    );
+}

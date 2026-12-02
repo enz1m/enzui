@@ -554,10 +554,36 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzOffsetScrollba
         } else if state.painted.is_some_and(|was| was != visible) {
             shell.request_redraw();
         }
+        // A child that scrolls or drags under the finger itself (a terminal, a
+        // text editor, a nested scroll view) keeps the touch: it sees a pending
+        // touch's moves first, and the bar stands aside once it keeps one.
+        let mut child_saw = false;
+        if let Event::Touch(iced::touch::Event::FingerMoved { id, .. }) = event
+            && state
+                .touch
+                .is_some_and(|pan| pan.finger == *id && pan.scrolling.is_none())
+        {
+            self.inner.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                child_layout,
+                cursor,
+                renderer,
+                shell,
+                viewport,
+            );
+            child_saw = true;
+            if shell.is_touch_kept() {
+                tree.state.downcast_mut::<ChromeState>().touch = None;
+                return;
+            }
+        }
+        let state = tree.state.downcast_mut::<ChromeState>();
         if let Some(on_scroll_to) = &self.on_scroll_to
             && let Some(geo) = geometry
         {
             match touch_scroll(state, event, bounds, self.offset, &geo, on_scroll_to, shell) {
+                TouchOutcome::Pass if child_saw => return,
                 TouchOutcome::Pass => {}
                 TouchOutcome::Consumed => return,
                 TouchOutcome::Cancel(id, position) => {
@@ -632,6 +658,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzOffsetScrollba
             } else {
                 state.drag = None;
             }
+        }
+        if child_saw {
+            return;
         }
 
         self.inner.as_widget_mut().update(
