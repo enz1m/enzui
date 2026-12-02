@@ -14,6 +14,7 @@ description = "Core architectural types for enzUI: actions, shortcuts, icons, an
 [dependencies]
 tempfile = "3"
 log.workspace = true
+memchr = "2"
 fluent-bundle = "0.16"
 fluent-langneg = "0.13"
 fluent-syntax = "0.12"

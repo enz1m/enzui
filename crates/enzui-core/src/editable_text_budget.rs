@@ -162,7 +162,9 @@ impl EditableTextBudget {
             if used == 0 {
                 break;
             }
-            for &byte in &chunk[..used] {
+            let mut remaining = &chunk[..used];
+            while let Some((&byte, rest)) = remaining.split_first() {
+                remaining = rest;
                 shape.inspected_bytes = shape.inspected_bytes.saturating_add(1);
                 shape.source_bytes = shape.source_bytes.max(shape.inspected_bytes);
                 if shape.source_bytes > self.max_source_bytes {
@@ -192,6 +194,21 @@ impl EditableTextBudget {
                         shape.longest_line_bytes = shape.longest_line_bytes.max(current_line);
                         return Ok(self.refused(EditableTextRefusal::LineBytes, shape));
                     }
+                    if current_line >= 4 {
+                        // Leave the first byte over either limit for the scalar path.
+                        // Short lines stay on that path to avoid searching tiny spans.
+                        let safe =
+                            self.max_source_bytes
+                                .saturating_sub(shape.inspected_bytes)
+                                .min(self.max_line_bytes - current_line)
+                                .min(remaining.len() as u64) as usize;
+                        let span =
+                            memchr::memchr2(b'\r', b'\n', &remaining[..safe]).unwrap_or(safe);
+                        shape.inspected_bytes += span as u64;
+                        shape.source_bytes = shape.source_bytes.max(shape.inspected_bytes);
+                        current_line += span as u64;
+                        remaining = &remaining[span..];
+                    }
                 }
             }
         }
@@ -218,5 +235,50 @@ impl EditableTextBudget {
             estimated_resident_bytes: self
                 .estimate_resident_bytes(shape.source_bytes, shape.logical_lines),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn bulk_scan_preserves_refusal_byte_and_priority() -> io::Result<()> {
+        let budget = EditableTextBudget {
+            max_source_bytes: 12,
+            max_resident_bytes: u64::MAX,
+            resident_bytes_per_source_byte: 1,
+            resident_bytes_per_logical_line: 1,
+            max_line_bytes: 5,
+        };
+        let data = b"short\r\nabcdefghi";
+        let decision = budget.assess_reader(0, Cursor::new(data))?;
+        assert!(matches!(
+            decision,
+            EditableTextDecision::Paged {
+                reason: EditableTextRefusal::SourceBytes,
+                ..
+            }
+        ));
+        assert_eq!(decision.shape().inspected_bytes, 13);
+        assert_eq!(decision.shape().logical_lines, 2);
+        assert_eq!(decision.shape().longest_line_bytes, 5);
+
+        let budget = EditableTextBudget {
+            max_source_bytes: data.len() as u64,
+            ..budget
+        };
+        let decision = budget.assess_reader(0, Cursor::new(data))?;
+        assert!(matches!(
+            decision,
+            EditableTextDecision::Paged {
+                reason: EditableTextRefusal::LineBytes,
+                ..
+            }
+        ));
+        assert_eq!(decision.shape().inspected_bytes, 13);
+        assert_eq!(decision.shape().longest_line_bytes, 6);
+        Ok(())
     }
 }
