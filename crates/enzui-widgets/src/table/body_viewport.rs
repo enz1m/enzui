@@ -95,6 +95,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TableBodyViewport
         let clip = bounds
             .intersection(viewport)
             .unwrap_or_else(|| Rectangle::new(bounds.position(), Size::ZERO));
+        // Realised rows run past the clip, so a press outside it must not reach them at its
+        // position; the rows still see a press, as they see the cursor leave.
+        let outside;
+        let event = match event {
+            Event::Touch(iced::touch::Event::FingerPressed { id, position })
+                if !clip.contains(*position) =>
+            {
+                outside = Event::Touch(iced::touch::Event::FingerPressed {
+                    id: *id,
+                    position: iced::Point::new(-1.0e6, -1.0e6),
+                });
+                &outside
+            }
+            other => other,
+        };
         self.child.as_widget_mut().update(
             &mut tree.children[0],
             event,
