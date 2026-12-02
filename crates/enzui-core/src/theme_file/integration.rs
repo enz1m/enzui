@@ -634,6 +634,8 @@ impl ThemeIntegration {
                 shared.watch_error = diagnostic;
             }
             ThemeEvent::Desktop(settings) => {
+                shared.runtime.set_desktop_document(settings.shared_theme.clone());
+                let _ = text_scale::publish(shared.runtime.text_scale());
                 let _ = shared.runtime.set_platform_accent(settings.accent);
                 let high_contrast = settings.high_contrast();
                 let _ = shared

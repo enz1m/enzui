@@ -591,3 +591,64 @@ fn apply_follows_overrides_changed_after_an_apply() {
     let dark_default = enzui_theme::EnzTheme::dark().palette.accent;
     assert_eq!(doc.resolve(EnzThemeMode::Dark).palette.accent, dark_default);
 }
+
+#[test]
+fn portal_theme_round_trips_tokens_without_local_metadata() {
+    let source = r##"
+        version = 1
+        name = "Local name"
+        mode = "light"
+        # local comment
+        [private]
+        unknown = "local value"
+        [light.palette]
+        accent = "#aabbcc"
+    "##;
+    let document = ThemeDocument::parse(source).unwrap();
+    let exported = document.to_portal_toml();
+    for metadata in ["Local name", "local comment", "local value"] {
+        assert!(!exported.contains(metadata));
+    }
+    let decoded = ThemeDocument::parse(&exported).unwrap();
+    assert_eq!(decoded.mode_preference(), ModePreference::Light);
+    assert_eq!(decoded.override_count(), 1);
+    assert_eq!(
+        decoded.resolve(EnzThemeMode::Light).palette.accent,
+        document.resolve(EnzThemeMode::Light).palette.accent
+    );
+    assert!(document.to_toml().contains("local value"));
+}
+
+#[test]
+fn portal_theme_updates_under_sandbox_local_overrides() {
+    fn document(text: &str) -> ThemeDocument {
+        ThemeDocument::parse(text).unwrap()
+    }
+    let mut runtime = ThemeRuntime::new(ProbeOverride::Dark, EnzThemeMode::Dark);
+    let load = |generation, outcome| ThemeLoad {
+        generation,
+        path: None,
+        outcome,
+        app_path: None,
+    };
+    let local = document("[dark.palette]\naccent = '#ff00ff'");
+    runtime.accept(load(1, Ok(local.clone())));
+    let accent = runtime.theme().palette.accent;
+    let desktop = |background: &str| {
+        Arc::new(document(&format!(
+            "[dark.palette]\nbackground = '{background}'\naccent = '#00ffff'"
+        )))
+    };
+    runtime.set_desktop_document(Some(desktop("#123456")));
+    assert_eq!(runtime.theme().palette.accent, accent);
+    let background = runtime.theme().palette.background;
+    runtime.set_desktop_document(Some(desktop("#789abc")));
+    assert_ne!(runtime.theme().palette.background, background);
+    runtime.accept(load(2, Err(ThemeLoadError::Absent)));
+    assert_ne!(runtime.theme().palette.accent, accent);
+    runtime.set_desktop_document(None);
+    assert_eq!(
+        runtime.theme().palette.background,
+        default_theme(EnzThemeMode::Dark).palette.background
+    );
+}

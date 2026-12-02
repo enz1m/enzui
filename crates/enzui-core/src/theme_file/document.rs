@@ -752,6 +752,16 @@ impl ThemeDocument {
         }
     }
 
+    /// Serializes only recognized theme settings for the desktop Settings portal.
+    ///
+    /// The display name, comments and unrecognized keys are local document metadata.
+    #[must_use]
+    pub fn to_portal_toml(&self) -> String {
+        let mut document = self.clone();
+        document.name = None;
+        document.canonical_toml()
+    }
+
     fn edit_source(&self, mut doc: DocumentMut) -> String {
         if !doc.contains_key("version") {
             doc["version"] = toml_edit::value(i64::from(self.version));

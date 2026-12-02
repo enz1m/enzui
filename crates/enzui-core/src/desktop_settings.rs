@@ -79,6 +79,8 @@ pub struct DesktopSettings {
     /// The desktop's own high-contrast switch (GNOME's `high-contrast`, a
     /// GTK `HighContrast` theme), below [`Self::contrast`].
     pub desktop_high_contrast: Option<bool>,
+    /// Shared theme tokens from the host Settings portal, available in Flatpak.
+    pub shared_theme: Option<std::sync::Arc<crate::theme_file::ThemeDocument>>,
 }
 
 /// A window button.
@@ -184,6 +186,7 @@ impl DesktopSettings {
             font_hinting: self.font_hinting.or(lower.font_hinting),
             font_antialias: self.font_antialias.or(lower.font_antialias),
             contrast: self.contrast.or(lower.contrast),
+            shared_theme: self.shared_theme.or(lower.shared_theme),
             desktop_high_contrast: self.desktop_high_contrast.or(lower.desktop_high_contrast),
         }
     }
@@ -575,6 +578,7 @@ mod portal {
     use std::time::Duration;
 
     use super::{ButtonLayout, DesktopSettings, apply, parse_count, parse_pixels};
+    use crate::theme_file::{MAX_THEME_FILE_BYTES, PORTAL_KEY, PORTAL_NAMESPACE, ThemeDocument};
 
     /// The `(namespace, key)` pairs this module reads.
     pub(super) const KEYS: [(&str, &str); 18] = [
@@ -597,6 +601,22 @@ mod portal {
         (KDE, "StartDragDist"),
         (KDE, "CursorBlinkRate"),
     ];
+
+    fn in_flatpak() -> bool {
+        static FLATPAK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *FLATPAK.get_or_init(|| std::path::Path::new("/.flatpak-info").is_file())
+    }
+
+    fn parse_theme(value: &Value<'_>) -> Option<std::sync::Arc<ThemeDocument>> {
+        let Value::Str(text) = unwrap(value) else {
+            return None;
+        };
+        let text = text.as_str();
+        if text.len() as u64 > MAX_THEME_FILE_BYTES {
+            return None;
+        }
+        ThemeDocument::parse(text).ok().map(std::sync::Arc::new)
+    }
 
     /// KDE's portal namespace for the `[KDE]` group of `kdeglobals`.
     const KDE: &str = "org.kde.kdeglobals.KDE";
@@ -712,6 +732,9 @@ mod portal {
             ("org.gnome.desktop.wm.preferences", "button-layout") => {
                 settings.button_layout = string().map(|layout| ButtonLayout::parse(&layout));
             }
+            (PORTAL_NAMESPACE, PORTAL_KEY) if in_flatpak() => {
+                settings.shared_theme = parse_theme(value);
+            }
             ("org.freedesktop.appearance", "accent-color") => {
                 settings.accent = accent(value);
             }
@@ -762,7 +785,7 @@ mod portal {
     // Bulk and per-key reads use the same namespace precedence.
     fn snapshot(all: &Namespaces) -> DesktopSettings {
         let mut settings = DesktopSettings::default();
-        for (namespace, key) in KEYS {
+        for (namespace, key) in portal_keys() {
             if let Some(value) = all.get(namespace).and_then(|values| values.get(key)) {
                 settings = from_value(namespace, key, value).or(settings);
             }
@@ -774,9 +797,14 @@ mod portal {
         matches!(error, zbus::Error::MethodError(error, ..) if error.as_str() == name)
     }
 
+    fn portal_keys() -> impl Iterator<Item = (&'static str, &'static str)> {
+        KEYS.into_iter()
+            .chain(in_flatpak().then_some((PORTAL_NAMESPACE, PORTAL_KEY)))
+    }
+
     // Batch the reads because each D-Bus call can attempt to activate the portal.
     async fn read(proxy: &SettingsProxy<'_>) -> Option<DesktopSettings> {
-        let mut namespaces: Vec<&str> = KEYS.iter().map(|(namespace, _)| *namespace).collect();
+        let mut namespaces: Vec<&str> = portal_keys().map(|(namespace, _)| namespace).collect();
         namespaces.sort_unstable();
         namespaces.dedup();
         let read = tokio::time::timeout(Duration::from_secs(2), proxy.read_all(&namespaces)).await;
@@ -784,7 +812,7 @@ mod portal {
             Ok(Ok(all)) => Some(snapshot(&all)),
             Ok(Err(error)) if is_error(&error, "org.freedesktop.DBus.Error.UnknownMethod") => {
                 let mut settings = DesktopSettings::default();
-                for (namespace, key) in KEYS {
+                for (namespace, key) in portal_keys() {
                     let read = tokio::time::timeout(
                         Duration::from_secs(2),
                         proxy.read_one(namespace, key),
@@ -844,7 +872,12 @@ mod portal {
                     let signal = match select(owners.next(), changes.next()).await {
                         // Read a fresh snapshot before applying changes from the new owner.
                         Either::Left((Some(Some(_)), _)) => break,
-                        Either::Left((Some(None), _)) => continue,
+                        Either::Left((Some(None), _)) => {
+                            if current.shared_theme.take().is_some() {
+                                apply(&current);
+                            }
+                            continue;
+                        }
                         Either::Right((Some(signal), _)) => signal,
                         _ => return,
                     };

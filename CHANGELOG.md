@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Follow the enzimOS shared theme live inside Flatpak through the desktop Settings portal.
+
 - Keep two-finger zoom active when another touch ends, and use the current finger positions when a pinch begins.
 - Keep touch scrolling in a windowed list while it can move.
 

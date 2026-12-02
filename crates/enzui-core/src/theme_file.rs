@@ -23,6 +23,11 @@ pub const THEME_DIR: &str = "enzui";
 /// The file name of the shared theme.
 pub const THEME_FILE: &str = "theme.toml";
 
+/// Settings portal namespace for the shared theme.
+pub const PORTAL_NAMESPACE: &str = "org.enzimos.theme";
+/// Settings portal key containing the validated theme document as TOML.
+pub const PORTAL_KEY: &str = "document";
+
 /// Maximum theme-file size read by the loader: 64 KiB.
 pub const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;
 
@@ -651,6 +656,8 @@ pub fn document_reduced_motion(document: &ThemeDocument) -> Option<bool> {
 #[derive(Debug, Clone)]
 pub struct ThemeRuntime {
     document: Arc<ThemeDocument>,
+    local_document: Option<Arc<ThemeDocument>>,
+    desktop_document: Option<Arc<ThemeDocument>>,
     resolved: Arc<EnzTheme>,
     probe: ProbeOverride,
     os_mode: EnzThemeMode,
@@ -685,6 +692,8 @@ impl ThemeRuntime {
                 PlatformAppearance::default(),
             )),
             document,
+            local_document: None,
+            desktop_document: None,
             probe,
             os_mode,
             mode_override: None,
@@ -983,7 +992,8 @@ impl ThemeRuntime {
         match load.outcome {
             Ok(document) => {
                 let diagnostics = document.diagnostics().len();
-                self.publish_if_changed(document);
+                self.local_document = Some(Arc::new(document));
+                self.publish_documents();
                 self.status = ThemeStatus::Loaded {
                     path: load.path.unwrap_or_default(),
                     diagnostics,
@@ -991,7 +1001,8 @@ impl ThemeRuntime {
                 true
             }
             Err(ThemeLoadError::Absent) => {
-                self.publish_if_changed(ThemeDocument::empty());
+                self.local_document = None;
+                self.publish_documents();
                 self.status = ThemeStatus::Default;
                 true
             }
@@ -1002,11 +1013,28 @@ impl ThemeRuntime {
         }
     }
 
+    /// Changes the shared desktop layer supplied to a sandboxed application.
+    pub(crate) fn set_desktop_document(&mut self, document: Option<Arc<ThemeDocument>>) {
+        if self.desktop_document == document {
+            return;
+        }
+        self.desktop_document = document;
+        self.publish_documents();
+    }
+
+    fn publish_documents(&mut self) {
+        let document = match (&self.desktop_document, &self.local_document) {
+            (Some(desktop), Some(local)) => Arc::new(desktop.layered(local)),
+            (Some(document), None) | (None, Some(document)) => Arc::clone(document),
+            (None, None) => Arc::new(ThemeDocument::empty()),
+        };
+        self.publish_if_changed(document);
+    }
+
     // Increment publication generation only when the document or effective mode changes.
-    fn publish_if_changed(&mut self, document: ThemeDocument) -> bool {
+    fn publish_if_changed(&mut self, document: Arc<ThemeDocument>) -> bool {
         let mode = self.resolve_mode(&document);
-        let changed = self.document.as_ref() != &document || self.mode() != mode;
-        let document = Arc::new(document);
+        let changed = self.document != document || self.mode() != mode;
         if changed {
             self.resolved = Arc::new(resolve_theme(
                 &document,
