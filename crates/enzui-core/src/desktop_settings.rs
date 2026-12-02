@@ -603,7 +603,7 @@ mod portal {
     /// KDE's portal namespace for the `[KDE]` group of `kdeglobals`.
     const KDE: &str = "org.kde.kdeglobals.KDE";
 
-    /// A `ReadAll` reply: values by key, by namespace.
+    // The outer map is keyed by namespace.
     pub(super) type Namespaces = HashMap<String, HashMap<String, OwnedValue>>;
 
     #[zbus::proxy(
@@ -761,7 +761,7 @@ mod portal {
     /// GNOME's default accent (`blue`, `#3584E4`) as the portal reports it.
     const GNOME_DEFAULT_ACCENT: [u8; 3] = [0x35, 0x84, 0xE4];
 
-    /// Applies a `ReadAll` reply over `current` in the order of [`KEYS`].
+    // Bulk and per-key reads use the same namespace precedence.
     fn merge(current: &mut DesktopSettings, all: &Namespaces) {
         for (namespace, key) in KEYS {
             if let Some(value) = all.get(namespace).and_then(|values| values.get(key)) {
@@ -779,9 +779,7 @@ mod portal {
         apply(current);
     }
 
-    /// Reads every key in one call. Each call can start the portal, so a
-    /// portal that is missing or fails to start is asked once, not per key;
-    /// the owner watch reads again when one appears.
+    // Batch the reads because each D-Bus call can attempt to activate the portal.
     pub(super) async fn read(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
         let mut namespaces: Vec<&str> = KEYS.iter().map(|(namespace, _)| *namespace).collect();
         namespaces.sort_unstable();
@@ -811,7 +809,7 @@ mod portal {
         }
     }
 
-    /// Follows the Settings portal until the session bus disconnects.
+    // Run on a dedicated thread because the watcher blocks on D-Bus.
     pub(super) fn follow(files: DesktopSettings) {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -837,7 +835,7 @@ mod portal {
                 refresh(&proxy, &mut current).await;
                 loop {
                     let signal = match select(owners.next(), changes.next()).await {
-                        // A new owner supplies its initial values through reads.
+                        // Read a fresh snapshot before applying changes from the new owner.
                         Either::Left((Some(Some(_)), _)) => break,
                         Either::Left((Some(None), _)) => continue,
                         Either::Right((Some(signal), _)) => signal,
@@ -1175,8 +1173,6 @@ mod tests {
         );
     }
 
-    /// The portal is read in one call. A portal without `ReadAll` is read key
-    /// by key, and a portal that fails to start is asked to start once.
     #[cfg(feature = "desktop-settings-portal")]
     #[test]
     fn the_settings_portal_is_read_in_one_call_and_started_once() {
@@ -1261,7 +1257,7 @@ mod tests {
                 "contrast",
                 value(Value::U32(1)),
             );
-            // KDE comes after GNOME in the precedence order.
+            // Conflicting values check that both read paths give KDE precedence.
             set(
                 "org.gnome.desktop.peripherals.mouse",
                 "double-click",
@@ -1387,7 +1383,7 @@ mod tests {
         assert_eq!(read(&fixture.address), expected);
         assert_eq!(calls.one.load(Ordering::SeqCst), portal::KEYS.len());
 
-        // An activatable portal that fails before taking its name.
+        // Exiting before claiming the name makes D-Bus report an activation failure.
         let fixture = bus("absent", true);
         assert_eq!(read(&fixture.address), DesktopSettings::default());
         let started = std::fs::read_to_string(fixture.directory.join("starts")).unwrap_or_default();

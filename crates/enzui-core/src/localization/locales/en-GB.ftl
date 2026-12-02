@@ -1,4 +1,4 @@
-# British English: only the messages whose spelling differs from en-US. Everything else falls back to en-US.
+# Entries omitted from this spelling overlay fall back to en-US.
 
 enzui-window-controls-maximize = Maximise
 enzui-window-controls-minimize = Minimise

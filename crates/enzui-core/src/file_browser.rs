@@ -101,7 +101,9 @@ impl FileEntry {
         self
     }
 
-    /// Marks a symbolic link, including a link to a navigable directory.
+    /// Records link metadata without changing the resolved entry kind.
+    ///
+    /// The target is marked broken only when `link` is true.
     #[must_use]
     pub fn with_link(mut self, link: bool, broken: bool) -> Self {
         self.link = link;
@@ -109,7 +111,7 @@ impl FileEntry {
         self
     }
 
-    /// Whether this path is a symbolic link.
+    /// Reports symbolic links even when their targets are classified as directories.
     pub fn is_link(&self) -> bool {
         self.link || self.kind == EntryKind::Symlink
     }

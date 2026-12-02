@@ -124,7 +124,6 @@ fn localization_catalog_admission_fallbacks_and_layers() {
         assert_eq!(fallback.text("enzui-close"), "Schließen");
         // A language the framework does not ship falls back to English.
         assert_eq!(localizer(&[], &["fi"]).text("enzui-close"), "Close");
-        // A regional spelling overlay only applies to readers who request it.
         let layers = [
             ("en-US", "app-spelling = Color"),
             ("en-GB", "app-spelling = Colour"),
@@ -541,7 +540,6 @@ fn localization_catalog_coverage_and_pseudo_locale() {
         }
     }
 
-    // localization_shipped_translations_keep_variables_and_markup
     {
         fn placeables(message: &str) -> (Vec<String>, Vec<String>) {
             let mut variables: Vec<String> = message
