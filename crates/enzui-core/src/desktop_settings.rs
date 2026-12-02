@@ -573,6 +573,7 @@ mod portal {
     use futures_util::future::{Either, select};
     use zbus::zvariant::{OwnedValue, Value};
 
+    use std::collections::HashMap;
     use std::time::Duration;
 
     use super::{ButtonLayout, DesktopSettings, apply, parse_count, parse_pixels};
@@ -602,12 +603,17 @@ mod portal {
     /// KDE's portal namespace for the `[KDE]` group of `kdeglobals`.
     const KDE: &str = "org.kde.kdeglobals.KDE";
 
+    /// A `ReadAll` reply: values by key, by namespace.
+    pub(super) type Namespaces = HashMap<String, HashMap<String, OwnedValue>>;
+
     #[zbus::proxy(
         interface = "org.freedesktop.portal.Settings",
         default_service = "org.freedesktop.portal.Desktop",
         default_path = "/org/freedesktop/portal/desktop"
     )]
-    trait Settings {
+    pub(super) trait Settings {
+        fn read_all(&self, namespaces: &[&str]) -> zbus::Result<Namespaces>;
+
         fn read_one(&self, namespace: &str, key: &str) -> zbus::Result<OwnedValue>;
 
         #[zbus(signal)]
@@ -755,17 +761,54 @@ mod portal {
     /// GNOME's default accent (`blue`, `#3584E4`) as the portal reports it.
     const GNOME_DEFAULT_ACCENT: [u8; 3] = [0x35, 0x84, 0xE4];
 
-    async fn refresh(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
+    /// Applies a `ReadAll` reply over `current` in the order of [`KEYS`].
+    fn merge(current: &mut DesktopSettings, all: &Namespaces) {
         for (namespace, key) in KEYS {
-            let read =
-                tokio::time::timeout(Duration::from_secs(2), proxy.read_one(namespace, key)).await;
-            let update = match read {
-                Ok(Ok(value)) => from_value(namespace, key, &value),
-                _ => DesktopSettings::default(),
-            };
-            *current = update.or(std::mem::take(current));
+            if let Some(value) = all.get(namespace).and_then(|values| values.get(key)) {
+                *current = from_value(namespace, key, value).or(std::mem::take(current));
+            }
         }
+    }
+
+    fn is_error(error: &zbus::Error, name: &str) -> bool {
+        matches!(error, zbus::Error::MethodError(error, ..) if error.as_str() == name)
+    }
+
+    async fn refresh(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
+        read(proxy, current).await;
         apply(current);
+    }
+
+    /// Reads every key in one call. Each call can start the portal, so a
+    /// portal that is missing or fails to start is asked once, not per key;
+    /// the owner watch reads again when one appears.
+    pub(super) async fn read(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
+        let mut namespaces: Vec<&str> = KEYS.iter().map(|(namespace, _)| *namespace).collect();
+        namespaces.sort_unstable();
+        namespaces.dedup();
+        let read = tokio::time::timeout(Duration::from_secs(2), proxy.read_all(&namespaces)).await;
+        match read {
+            Ok(Ok(all)) => merge(current, &all),
+            Ok(Err(error)) if is_error(&error, "org.freedesktop.DBus.Error.UnknownMethod") => {
+                for (namespace, key) in KEYS {
+                    let read = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        proxy.read_one(namespace, key),
+                    )
+                    .await;
+                    match read {
+                        Ok(Ok(value)) => {
+                            *current =
+                                from_value(namespace, key, &value).or(std::mem::take(current));
+                        }
+                        Ok(Err(error))
+                            if is_error(&error, "org.freedesktop.portal.Error.NotFound") => {}
+                        _ => break,
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Follows the Settings portal until the session bus disconnects.
@@ -1130,5 +1173,224 @@ mod tests {
             portal::from_value(mouse, "double-click", &Value::I32(-5)).double_click_time,
             None
         );
+    }
+
+    /// The portal is read in one call. A portal without `ReadAll` is read key
+    /// by key, and a portal that fails to start is asked to start once.
+    #[cfg(feature = "desktop-settings-portal")]
+    #[test]
+    fn the_settings_portal_is_read_in_one_call_and_started_once() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use zbus::zvariant::{OwnedValue, Value};
+
+        struct Bus {
+            child: std::process::Child,
+            address: String,
+            directory: std::path::PathBuf,
+        }
+        impl Drop for Bus {
+            fn drop(&mut self) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                let _ = std::fs::remove_dir_all(&self.directory);
+            }
+        }
+        fn bus(name: &str, failing_service: bool) -> Bus {
+            let directory = std::env::temp_dir().join(format!("ds-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&directory);
+            let services = directory.join("data/dbus-1/services");
+            std::fs::create_dir_all(&services).unwrap();
+            if failing_service {
+                let starts = directory.join("starts");
+                std::fs::write(
+                    services.join("org.freedesktop.portal.Desktop.service"),
+                    format!(
+                        "[D-BUS Service]\nName=org.freedesktop.portal.Desktop\n\
+                         Exec=/bin/sh -c 'echo started >> {}; exit 1'\n",
+                        starts.display()
+                    ),
+                )
+                .unwrap();
+            }
+            let socket = directory.join("bus");
+            let address = format!("unix:path={}", socket.display());
+            let child = std::process::Command::new("dbus-daemon")
+                .env("XDG_DATA_HOME", directory.join("data"))
+                .env("XDG_DATA_DIRS", directory.join("none"))
+                .args(["--session", "--nofork", "--nopidfile"])
+                .arg(format!("--address={address}"))
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("dbus-daemon");
+            let start = std::time::Instant::now();
+            while !socket.exists() {
+                assert!(start.elapsed().as_secs() < 3, "no bus socket");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Bus {
+                child,
+                address,
+                directory,
+            }
+        }
+
+        #[derive(Clone, Default)]
+        struct Calls {
+            all: Arc<AtomicUsize>,
+            one: Arc<AtomicUsize>,
+        }
+        fn values() -> portal::Namespaces {
+            let value = |value: Value<'_>| OwnedValue::try_from(value).unwrap();
+            let mut all = portal::Namespaces::new();
+            let mut set = |namespace: &str, key: &str, owned: OwnedValue| {
+                all.entry(namespace.into())
+                    .or_default()
+                    .insert(key.into(), owned);
+            };
+            let interface = "org.gnome.desktop.interface";
+            set(
+                interface,
+                "gtk-enable-primary-paste",
+                value(Value::Bool(false)),
+            );
+            set(interface, "clock-format", value(Value::from("24h")));
+            set(interface, "text-scaling-factor", value(Value::F64(1.25)));
+            set(
+                "org.freedesktop.appearance",
+                "contrast",
+                value(Value::U32(1)),
+            );
+            // KDE comes after GNOME in the precedence order.
+            set(
+                "org.gnome.desktop.peripherals.mouse",
+                "double-click",
+                value(Value::I32(450)),
+            );
+            set(
+                "org.kde.kdeglobals.KDE",
+                "DoubleClickInterval",
+                value(Value::from("650")),
+            );
+            set(
+                "org.example.unrelated",
+                "double-click",
+                value(Value::I32(1)),
+            );
+            all
+        }
+        struct WithReadAll(Calls);
+        #[zbus::interface(name = "org.freedesktop.portal.Settings")]
+        impl WithReadAll {
+            fn read_all(&self, namespaces: Vec<String>) -> portal::Namespaces {
+                self.0.all.fetch_add(1, Ordering::SeqCst);
+                values()
+                    .into_iter()
+                    .filter(|(namespace, _)| namespaces.contains(namespace))
+                    .collect()
+            }
+            fn read_one(&self, namespace: &str, key: &str) -> Result<OwnedValue, PortalError> {
+                self.0.one.fetch_add(1, Ordering::SeqCst);
+                one(namespace, key)
+            }
+        }
+        struct ReadOneOnly(Calls);
+        #[zbus::interface(name = "org.freedesktop.portal.Settings")]
+        impl ReadOneOnly {
+            fn read_one(&self, namespace: &str, key: &str) -> Result<OwnedValue, PortalError> {
+                self.0.one.fetch_add(1, Ordering::SeqCst);
+                one(namespace, key)
+            }
+        }
+        #[derive(Debug, zbus::DBusError)]
+        #[zbus(prefix = "org.freedesktop.portal.Error")]
+        enum PortalError {
+            #[zbus(error)]
+            ZBus(zbus::Error),
+            NotFound(String),
+        }
+        fn one(namespace: &str, key: &str) -> Result<OwnedValue, PortalError> {
+            values()
+                .get(namespace)
+                .and_then(|values| values.get(key))
+                .map(|value| value.try_clone().unwrap())
+                .ok_or_else(|| PortalError::NotFound(key.into()))
+        }
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let expected = {
+            let mut sequential = DesktopSettings::default();
+            let all = values();
+            for (namespace, key) in portal::KEYS {
+                if let Some(value) = all.get(namespace).and_then(|values| values.get(key)) {
+                    sequential = portal::from_value(namespace, key, value).or(sequential);
+                }
+            }
+            sequential
+        };
+        assert_eq!(expected.double_click_time, Some(Duration::from_millis(650)));
+        assert_eq!(expected.primary_paste, Some(false));
+
+        let read = |address: &str| {
+            runtime.block_on(async {
+                let connection = zbus::connection::Builder::address(address)
+                    .unwrap()
+                    .build()
+                    .await
+                    .unwrap();
+                let proxy = portal::SettingsProxy::new(&connection).await.unwrap();
+                let mut current = DesktopSettings::default();
+                portal::read(&proxy, &mut current).await;
+                current
+            })
+        };
+        let serve = |server: zbus::connection::Builder<'static>| {
+            runtime.block_on(async {
+                server
+                    .name("org.freedesktop.portal.Desktop")
+                    .unwrap()
+                    .build()
+                    .await
+                    .unwrap()
+            })
+        };
+
+        let calls = Calls::default();
+        let fixture = bus("all", false);
+        let _server = serve(
+            zbus::connection::Builder::address(fixture.address.as_str())
+                .unwrap()
+                .serve_at(
+                    "/org/freedesktop/portal/desktop",
+                    WithReadAll(calls.clone()),
+                )
+                .unwrap(),
+        );
+        assert_eq!(read(&fixture.address), expected);
+        assert_eq!(calls.all.load(Ordering::SeqCst), 1);
+        assert_eq!(calls.one.load(Ordering::SeqCst), 0);
+
+        let calls = Calls::default();
+        let fixture = bus("one", false);
+        let _server = serve(
+            zbus::connection::Builder::address(fixture.address.as_str())
+                .unwrap()
+                .serve_at(
+                    "/org/freedesktop/portal/desktop",
+                    ReadOneOnly(calls.clone()),
+                )
+                .unwrap(),
+        );
+        assert_eq!(read(&fixture.address), expected);
+        assert_eq!(calls.one.load(Ordering::SeqCst), portal::KEYS.len());
+
+        // An activatable portal that fails before taking its name.
+        let fixture = bus("absent", true);
+        assert_eq!(read(&fixture.address), DesktopSettings::default());
+        let started = std::fs::read_to_string(fixture.directory.join("starts")).unwrap_or_default();
+        assert_eq!(started.lines().count(), 1, "portal starts: {started:?}");
     }
 }

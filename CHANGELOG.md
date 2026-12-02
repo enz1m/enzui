@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read the desktop Settings portal in one call, and ask a portal that fails to start only once.
 - Refresh desktop settings when the Settings portal starts or restarts.
 - End slider and range slider fills at the thumb's outer edge, so a round thumb covers the fill's rounded end and a translucent thumb shows the fill ending at its outline.
 - Leave the slider fill unpainted while an opaque thumb as thick as the track covers all of it, so the thumb's edge shows no accent fringe at the minimum.
