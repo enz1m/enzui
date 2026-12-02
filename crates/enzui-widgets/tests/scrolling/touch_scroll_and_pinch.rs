@@ -1,7 +1,9 @@
-//! Touch drags scroll caller-owned offsets.
+//! Touch drags scroll caller-owned offsets, and two fingers pinch-zoom.
 
+use enzui_core::zoom_levels::ZoomStep;
 use enzui_widgets::offset_scrollbar::enz_offset_scrollbar;
-use iced::widget::{button, space};
+use enzui_widgets::zoom_wheel::enz_zoom_wheel;
+use iced::widget::{button, container, space};
 use iced::{Element, Length, Point};
 use iced_test::Simulator;
 
@@ -9,6 +11,7 @@ use iced_test::Simulator;
 enum Msg {
     Pressed,
     ScrollTo(f32),
+    Zoom(ZoomStep),
 }
 
 fn finger(
@@ -99,4 +102,68 @@ fn a_tap_still_presses_the_row() {
     ]);
     let messages: Vec<Msg> = ui.into_messages().collect();
     assert_eq!(messages, [Msg::Pressed]);
+}
+
+fn zoomable() -> Element<'static, Msg> {
+    enz_zoom_wheel(container(space()).width(400).height(400), Msg::Zoom).into_element()
+}
+
+#[test]
+fn two_fingers_spreading_zoom_in_and_closing_zoom_out() {
+    let mut spread = Simulator::new(zoomable());
+    let mut events = vec![
+        finger(pressed, 1, 180.0, 200.0),
+        finger(pressed, 2, 220.0, 200.0),
+    ];
+    for k in 1..=20 {
+        let r = 20.0 + 6.0 * k as f32;
+        events.push(finger(moved, 1, 200.0 - r, 200.0));
+        events.push(finger(moved, 2, 200.0 + r, 200.0));
+    }
+    let _ = spread.simulate(events);
+    let messages: Vec<Msg> = spread.into_messages().collect();
+    assert!(messages.contains(&Msg::Zoom(ZoomStep::In)), "{messages:?}");
+    assert!(
+        !messages.contains(&Msg::Zoom(ZoomStep::Out)),
+        "{messages:?}"
+    );
+
+    let mut close = Simulator::new(zoomable());
+    let mut events = vec![
+        finger(pressed, 1, 60.0, 200.0),
+        finger(pressed, 2, 340.0, 200.0),
+    ];
+    for k in 1..=20 {
+        let r = 140.0 - 6.0 * k as f32;
+        events.push(finger(moved, 1, 200.0 - r, 200.0));
+        events.push(finger(moved, 2, 200.0 + r, 200.0));
+    }
+    let _ = close.simulate(events);
+    let messages: Vec<Msg> = close.into_messages().collect();
+    assert!(messages.contains(&Msg::Zoom(ZoomStep::Out)), "{messages:?}");
+}
+
+#[test]
+fn a_second_pinch_after_lifting_zooms_again() {
+    let mut ui = Simulator::new(zoomable());
+    let gesture = |from: f32, to: f32| {
+        let mut events = vec![
+            finger(pressed, 1, 200.0 - from, 200.0),
+            finger(pressed, 2, 200.0 + from, 200.0),
+        ];
+        let mut r = from;
+        for k in 1..=20 {
+            r = from + (to - from) * k as f32 / 20.0;
+            events.push(finger(moved, 1, 200.0 - r, 200.0));
+            events.push(finger(moved, 2, 200.0 + r, 200.0));
+        }
+        events.push(finger(lifted, 1, 200.0 - r, 200.0));
+        events.push(finger(lifted, 2, 200.0 + r, 200.0));
+        events
+    };
+    let _ = ui.simulate(gesture(20.0, 140.0));
+    let _ = ui.simulate(gesture(140.0, 20.0));
+    let messages: Vec<Msg> = ui.into_messages().collect();
+    assert!(messages.contains(&Msg::Zoom(ZoomStep::In)), "{messages:?}");
+    assert!(messages.contains(&Msg::Zoom(ZoomStep::Out)), "{messages:?}");
 }

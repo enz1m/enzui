@@ -10,13 +10,14 @@
 //! Reversing direction or releasing Control clears partial input. Leaving the
 //! bounds alone does not clear it. A touchpad pinch over the bounds emits one
 //! step per [`PINCH_PER_STEP`](enzui_core::zoom_levels::PINCH_PER_STEP) of
-//! growth, without Control. The application applies the step to its own
+//! growth, without Control, and so does a two-finger pinch on a touch screen;
+//! the child loses both fingers while they pinch. The application applies the step to its own
 //! [`enzui_core::zoom_levels::ZoomLadder`]; keyboard shortcuts are separate.
 
 use enzui_core::zoom_levels::{PinchZoom, WheelZoom, ZoomStep};
 use iced::advanced::widget::{Tree, tree};
 use iced::advanced::{Widget, layout, mouse, overlay, renderer, widget as widget_advanced};
-use iced::{Element, Event, Length, Rectangle, Size, Vector, keyboard};
+use iced::{Element, Event, Length, Point, Rectangle, Size, Vector, keyboard, touch};
 
 /// Wrap `content` so Ctrl+wheel over it publishes `on_zoom(step)` instead of
 /// scrolling it.
@@ -41,6 +42,20 @@ struct State {
     modifiers: keyboard::Modifiers,
     wheel: WheelZoom,
     pinch: PinchZoom,
+    /// Fingers that landed on the content and have not lifted.
+    fingers: Vec<(touch::Finger, Point)>,
+    /// The spread of a two-finger pinch at its last step. A pinch keeps its
+    /// fingers from the child until both lift.
+    touch_pinch: Option<f32>,
+    /// Fingers of an ended pinch that have not lifted yet.
+    spent: Vec<touch::Finger>,
+}
+
+fn spread(fingers: &[(touch::Finger, Point)]) -> f32 {
+    match fingers {
+        [(_, a), (_, b), ..] => a.distance(*b).max(1.0),
+        _ => 1.0,
+    }
 }
 
 impl<'a, Message: 'a> EnzZoomWheel<'a, Message> {
@@ -212,6 +227,70 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzZoomWheel<'_, 
                 } else if let Some(step) = state.pinch.feed(*scale) {
                     shell.publish((self.on_zoom)(step));
                 }
+                shell.capture_event();
+                return;
+            }
+            Event::Touch(touch::Event::FingerPressed { id, position })
+                if layout.bounds().contains(*position) && state.fingers.len() < 2 =>
+            {
+                state.fingers.retain(|(finger, _)| finger != id);
+                state.fingers.push((*id, *position));
+                if state.fingers.len() == 2 {
+                    // The first finger may already be scrolling or pressing the child.
+                    let (first, at) = state.fingers[0];
+                    state.pinch.reset();
+                    state.touch_pinch = Some(spread(&state.fingers));
+                    self.content.as_widget_mut().update(
+                        &mut tree.children[0],
+                        &Event::Touch(touch::Event::FingerLost {
+                            id: first,
+                            position: at,
+                        }),
+                        layout,
+                        cursor,
+                        renderer,
+                        shell,
+                        viewport,
+                    );
+                    shell.capture_event();
+                    shell.keep_touch();
+                    return;
+                }
+            }
+            Event::Touch(touch::Event::FingerMoved { id, position })
+                if state.touch_pinch.is_some() || state.spent.contains(id) =>
+            {
+                if let Some(finger) = state.fingers.iter_mut().find(|(finger, _)| finger == id) {
+                    finger.1 = *position;
+                }
+                if let Some(last) = state.touch_pinch {
+                    let now = spread(&state.fingers);
+                    if let Some(step) = state.pinch.feed(now / last - 1.0) {
+                        shell.publish((self.on_zoom)(step));
+                    }
+                    state.touch_pinch = Some(now);
+                }
+                shell.capture_event();
+                shell.keep_touch();
+                return;
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) => {
+                let pinched = state.touch_pinch.is_some() || state.spent.contains(id);
+                if state.touch_pinch.is_some() {
+                    state.touch_pinch = None;
+                    state.spent = state.fingers.iter().map(|(finger, _)| *finger).collect();
+                }
+                state.fingers.retain(|(finger, _)| finger != id);
+                state.spent.retain(|finger| finger != id);
+                if pinched {
+                    // The fingers of a pinch never tap or fling the child.
+                    shell.capture_event();
+                    return;
+                }
+            }
+            Event::Touch(touch::Event::FingerPressed { .. }) if state.touch_pinch.is_some() => {
                 shell.capture_event();
                 return;
             }
