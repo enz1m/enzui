@@ -41,6 +41,9 @@ pub(crate) struct Primitive {
     pub(crate) fit: ContentFit,
     pub(crate) alignment: (alignment::Horizontal, alignment::Vertical),
     pub(crate) opacity: f32,
+    /// The widget's layout size; drawn bounds of another size were scaled by a
+    /// transformation, and the image scales with them.
+    pub(crate) logical: Size,
 }
 
 const KEPT_BINDINGS: usize = 4;
@@ -417,10 +420,16 @@ impl Primitive {
         let Some(instance) = pipeline.instances.get_mut(&self.instance) else {
             return;
         };
+        let zoom = bounds.width / self.logical.width;
+        let zoom = if zoom.is_finite() && zoom > 0.0 && (zoom - 1.0).abs() >= 1e-3 {
+            zoom
+        } else {
+            1.0
+        };
         let rect = quad(
             self.fit,
             self.alignment,
-            instance.frame.logical_size(),
+            instance.frame.logical_size() * zoom,
             bounds,
         );
         let opacity = if self.opacity.is_finite() {

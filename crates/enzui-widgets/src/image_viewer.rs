@@ -398,6 +398,10 @@ impl<'a, Message> EnzImageViewer<'a, Message> {
 
 #[derive(Debug, Default)]
 struct ViewerState {
+    /// Fingers that pressed on the picture and have not lifted.
+    touches: Vec<(iced::touch::Finger, Point)>,
+    /// A two-finger pinch: the transform, finger spread and local midpoint it began with.
+    pinch: Option<(ViewTransform, f32, Point)>,
     focus: enzui_core::focus::FocusState,
     grab: Option<ActiveGrab>,
     /// A routed AT value change (`Increment`/`Decrement`/`SetValue`) latched by
@@ -751,6 +755,84 @@ where
                 // behind the viewer, so it must propagate.
                 let published = publish(next, shell);
                 if published || mid_drag {
+                    shell.capture_event();
+                }
+            }
+
+            // Pinch geometry is computed from where the pinch began, so a host that applies
+            // transforms a frame late cannot lose steps.
+            Event::Touch(iced::touch::Event::FingerPressed { id, position }) => {
+                if !bounds.contains(*position) {
+                    return;
+                }
+                state.touches.retain(|(f, _)| f != id);
+                state.touches.push((*id, *position));
+                match state.touches.len() {
+                    1 => {
+                        let local = Point::new(position.x - bounds.x, position.y - bounds.y);
+                        state.grab = Some(ActiveGrab {
+                            session: GrabSession::begin(local, transform),
+                            generation: state.transform_generation,
+                        });
+                    }
+                    2 => {
+                        let (a, b) = (state.touches[0].1, state.touches[1].1);
+                        let spread = a.distance(b).max(1.0);
+                        let mid =
+                            Point::new((a.x + b.x) / 2.0 - bounds.x, (a.y + b.y) / 2.0 - bounds.y);
+                        state.pinch = Some((transform, spread, mid));
+                        state.grab = None;
+                        shell.capture_event();
+                    }
+                    _ => {}
+                }
+            }
+            Event::Touch(iced::touch::Event::FingerMoved { id, position }) => {
+                if let Some(t) = state.touches.iter_mut().find(|(f, _)| f == id) {
+                    t.1 = *position;
+                }
+                if let (Some((start, spread0, mid0)), 2) = (state.pinch, state.touches.len()) {
+                    let (a, b) = (state.touches[0].1, state.touches[1].1);
+                    let spread = a.distance(b).max(1.0);
+                    let mid =
+                        Point::new((a.x + b.x) / 2.0 - bounds.x, (a.y + b.y) / 2.0 - bounds.y);
+                    let zoomed =
+                        zoom_by_factor(start, geometry, self.range, spread / spread0, mid0);
+                    let next =
+                        enzui_core::zoom_pan::pan_by(zoomed, geometry, self.range, mid - mid0);
+                    let _ = publish(next, shell);
+                    shell.capture_event();
+                    shell.keep_touch();
+                } else if let (Some(active), [(finger, _)]) = (state.grab, state.touches.as_slice())
+                    && finger == id
+                {
+                    // A one-finger drag pans only while there is something to pan, so an
+                    // unzoomed picture leaves the drag to its ancestors.
+                    let local = Point::new(position.x - bounds.x, position.y - bounds.y);
+                    if publish(
+                        active.session.transform_at(local, geometry, self.range),
+                        shell,
+                    ) {
+                        shell.capture_event();
+                        shell.keep_touch();
+                    }
+                }
+            }
+            Event::Touch(
+                iced::touch::Event::FingerLifted { id, .. }
+                | iced::touch::Event::FingerLost { id, .. },
+            ) => {
+                let pinching = state.pinch.is_some();
+                let tracked = state.touches.iter().any(|(f, _)| f == id);
+                state.touches.retain(|(f, _)| f != id);
+                if state.touches.len() < 2 {
+                    state.pinch = None;
+                }
+                if tracked && state.touches.is_empty() {
+                    state.grab = None;
+                }
+                if pinching {
+                    // The lift that ends a pinch is not a tap.
                     shell.capture_event();
                 }
             }

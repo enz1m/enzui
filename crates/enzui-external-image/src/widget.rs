@@ -302,6 +302,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ExternalImage {
                 fit: self.fit,
                 alignment: self.alignment,
                 opacity: self.opacity,
+                logical: bounds.size(),
             },
         );
     }
@@ -444,6 +445,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ExternalImageProb
                 fit: ContentFit::None,
                 alignment: (alignment::Horizontal::Center, alignment::Vertical::Center),
                 opacity: 0.0,
+                logical: Size::new(1.0, 1.0),
             },
         );
     }

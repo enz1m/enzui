@@ -173,3 +173,54 @@ fn a_touchpad_pinch_zooms_continuously_about_the_pointer() {
         "a pinch beside the viewer does nothing"
     );
 }
+
+fn finger(
+    event: fn(iced::touch::Finger, Point) -> iced::touch::Event,
+    id: u64,
+    x: f32,
+    y: f32,
+) -> iced::Event {
+    iced::Event::Touch(event(iced::touch::Finger(id), Point::new(x, y)))
+}
+
+fn pressed(id: iced::touch::Finger, position: Point) -> iced::touch::Event {
+    iced::touch::Event::FingerPressed { id, position }
+}
+
+fn moved(id: iced::touch::Finger, position: Point) -> iced::touch::Event {
+    iced::touch::Event::FingerMoved { id, position }
+}
+
+#[test]
+fn two_fingers_spreading_zoom_about_their_midpoint() {
+    let mut ui = Simulator::new(viewer(zoomed(1.0)));
+    let _ = ui.simulate([
+        finger(pressed, 1, 80.0, 100.0),
+        finger(pressed, 2, 120.0, 100.0),
+        finger(moved, 1, 60.0, 100.0),
+        finger(moved, 2, 140.0, 100.0),
+    ]);
+    let published = transforms(ui);
+    let last = published.last().expect("the pinch publishes");
+    assert!((last.scale() - 2.0).abs() < 1e-3, "{published:?}");
+}
+
+#[test]
+fn one_finger_pans_a_zoomed_picture_only() {
+    let mut zoomed_in = Simulator::new(viewer(zoomed(2.0)));
+    let _ = zoomed_in.simulate([
+        finger(pressed, 1, 100.0, 100.0),
+        finger(moved, 1, 60.0, 100.0),
+    ]);
+    assert!(!transforms(zoomed_in).is_empty(), "a zoomed picture pans");
+
+    let mut fitted = Simulator::new(viewer(zoomed(1.0)));
+    let _ = fitted.simulate([
+        finger(pressed, 1, 100.0, 100.0),
+        finger(moved, 1, 60.0, 100.0),
+    ]);
+    assert!(
+        transforms(fitted).is_empty(),
+        "a fitted picture has nothing to pan"
+    );
+}
