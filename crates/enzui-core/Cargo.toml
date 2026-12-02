@@ -127,6 +127,8 @@ accesskit_unix = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "
 
 [dev-dependencies]
 proc-macro2 = "1"
+# The native loop's unit tests block on the headless renderer.
+futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
 # Scratch directories for cfg(test) unit tests: `ScratchDir` provides
 # target-bound RAII-owned scratch that refuses system temp directories.
 enzui-test-support = { workspace = true }

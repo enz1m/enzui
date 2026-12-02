@@ -1157,6 +1157,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
+ "futures",
  "futures-util",
  "iced_core",
  "iced_futures",
