@@ -399,6 +399,10 @@ fn touch_scroll<Message>(
                 pan.scrolling = Some((position.y, offset));
                 state.touch = Some(pan);
                 shell.capture_event();
+                let travel = position.y - pan.pressed_at.y;
+                if (travel > 0.0 && offset > 0.0) || (travel < 0.0 && offset < geo.max_scroll) {
+                    shell.keep_touch();
+                }
                 return TouchOutcome::Cancel(*id, *position);
             };
             let target = (from_offset + from_y - position.y).clamp(0.0, geo.max_scroll);
@@ -417,6 +421,7 @@ fn touch_scroll<Message>(
             }
             if target != pan.offset {
                 pan.offset = target;
+                shell.keep_touch();
                 shell.publish(on_scroll_to(target));
                 shell.request_redraw();
             }

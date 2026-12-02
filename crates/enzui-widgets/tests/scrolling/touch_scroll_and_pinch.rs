@@ -11,6 +11,7 @@ use iced_test::Simulator;
 enum Msg {
     Pressed,
     ScrollTo(f32),
+    ParentScroll(f32),
     Zoom(ZoomStep),
 }
 
@@ -199,4 +200,33 @@ fn a_pinch_starts_where_the_first_finger_is_when_the_second_lands() {
         finger(moved, 1, 119.0, 200.0),
     ]);
     assert!(ui.into_messages().next().is_none());
+}
+
+#[test]
+fn a_windowed_list_keeps_touch_moves_from_its_parent() {
+    let mut ui = Simulator::new(
+        iced::widget::scrollable(iced::widget::column![list(0.0), space().height(1000)])
+            .height(200)
+            .on_scroll(|scroll| Msg::ParentScroll(scroll.viewport.absolute_offset().y)),
+    );
+    ui.point_at(Point::new(100.0, 150.0));
+    let _ = ui.simulate([finger(pressed, 1, 100.0, 150.0)]);
+    for step in 1..=6 {
+        let y = 150.0 - 12.0 * step as f32;
+        ui.point_at(Point::new(100.0, y));
+        let _ = ui.simulate([finger(moved, 1, 100.0, y)]);
+    }
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Msg::ScrollTo(px) if *px > 40.0)),
+        "{messages:?}"
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|m| matches!(m, Msg::ParentScroll(px) if *px > 0.0)),
+        "{messages:?}"
+    );
 }

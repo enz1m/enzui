@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Keep two-finger zoom active when another touch ends, and use the current finger positions when a pinch begins.
+- Keep touch scrolling in a windowed list while it can move.
 
 - Resolve filename MIME types faster in large directory listings.
 - Read the desktop Settings portal in one call, and ask a portal that fails to start only once.
