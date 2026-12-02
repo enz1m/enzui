@@ -34,7 +34,9 @@
 //! assert_eq!(m.certainty, Certainty::FilenameLiteral);
 //! ```
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 /// Where a MIME determination came from, and how much to trust it.
@@ -384,6 +386,10 @@ fn match_class(p: &[char], start: usize, ch: char) -> Option<(bool, usize)> {
 #[derive(Clone, Debug, Default)]
 pub struct GlobTable {
     rules: Vec<GlobRule>,
+    literals: HashMap<String, Vec<usize>>,
+    suffixes: HashMap<String, Vec<usize>>,
+    longest_suffix: usize,
+    wildcards: Vec<usize>,
 }
 
 impl GlobTable {
@@ -392,45 +398,80 @@ impl GlobTable {
     /// order, so a rule appearing first in the vec cannot beat a
     /// higher-precedence rule appearing later.
     pub fn new(rules: Vec<GlobRule>) -> Self {
-        Self { rules }
+        let mut table = Self {
+            rules,
+            ..Self::default()
+        };
+        for (index, rule) in table.rules.iter().enumerate() {
+            let suffix = rule.pattern.strip_prefix('*').unwrap_or(&rule.pattern);
+            let (index_by_name, key) = match rule.kind {
+                PatternKind::Literal => (&mut table.literals, rule.pattern.as_str()),
+                PatternKind::SimpleSuffix if suffix.starts_with('.') => {
+                    table.longest_suffix = table.longest_suffix.max(suffix.len());
+                    (&mut table.suffixes, suffix)
+                }
+                PatternKind::SimpleSuffix | PatternKind::ComplexGlob => {
+                    table.wildcards.push(index);
+                    continue;
+                }
+            };
+            index_by_name
+                .entry(key.to_ascii_lowercase())
+                .or_default()
+                .push(index);
+        }
+        table
+            .wildcards
+            .sort_unstable_by(|&a, &b| compare_rules(&table.rules[b], &table.rules[a]));
+        table
     }
 
     /// Resolve `filename` to a MIME type, or `None` if no rule matches.
     ///
     /// Among all matching rules the winner is chosen by the full
-    /// shared-mime-info precedence: literal, then simple-suffix, then
-    /// complex-glob; then higher weight, longer pattern, and case-sensitive.
+    /// shared-mime-info precedence: literal first, then weight, simple suffix,
+    /// pattern length, and case sensitivity.
     /// The spec leaves further ties unspecified; they resolve to the
     /// lexicographically smaller pattern so results are stable.
     pub fn resolve(&self, filename: &str) -> Option<MimeMatch> {
-        self.resolve_with(filename, &NoResolutionObserver)
-    }
+        let name = basename(filename);
+        let folded = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            Cow::Owned(name.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(name)
+        };
+        let matching = |indices: &[usize]| {
+            indices
+                .iter()
+                .map(|&index| &self.rules[index])
+                .filter(|rule| rule.matches(name))
+                .max_by(|a, b| compare_rules(a, b))
+        };
+        if let Some(literal) = self
+            .literals
+            .get(folded.as_ref())
+            .and_then(|indices| matching(indices))
+        {
+            return Some(mime_match(literal));
+        }
+        let suffix = folded
+            .rmatch_indices('.')
+            .take_while(|&(offset, _)| offset > 0 && folded.len() - offset <= self.longest_suffix)
+            .filter_map(|(offset, _)| folded.get(offset..))
+            .filter_map(|suffix| self.suffixes.get(suffix))
+            .filter_map(|indices| matching(indices))
+            .max_by(|a, b| compare_rules(a, b));
 
-    /// Primary-only lookup. Unlike ambiguous resolution, this never allocates
-    /// or deduplicates an alternatives list that its caller would discard.
-    fn resolve_with<O: ResolutionObserver>(
-        &self,
-        filename: &str,
-        observer: &O,
-    ) -> Option<MimeMatch> {
-        let mut best: Option<&GlobRule> = None;
-        for rule in &self.rules {
-            observer.rule_visited();
-            if !rule.matches(filename) {
-                continue;
+        for &index in &self.wildcards {
+            let rule = &self.rules[index];
+            if suffix.is_some_and(|suffix| compare_rules(suffix, rule).is_ge()) {
+                break;
             }
-            let replace = match best {
-                None => true,
-                Some(current) => precedence(rule)
-                    .cmp(&precedence(current))
-                    .then_with(|| current.mime.cmp(&rule.mime))
-                    .is_gt(),
-            };
-            if replace {
-                best = Some(rule);
+            if rule.matches(name) {
+                return Some(mime_match(rule));
             }
         }
-        best.map(mime_match)
+        suffix.map(mime_match)
     }
 
     /// Resolve `filename`, preserving ambiguity rather than collapsing it to a
@@ -517,6 +558,12 @@ impl GlobTable {
             }
         })
     }
+}
+
+fn compare_rules(left: &GlobRule, right: &GlobRule) -> Ordering {
+    precedence(left)
+        .cmp(&precedence(right))
+        .then_with(|| right.mime.cmp(&left.mime))
 }
 
 fn mime_match(rule: &GlobRule) -> MimeMatch {

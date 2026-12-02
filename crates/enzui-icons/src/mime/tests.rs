@@ -10,6 +10,53 @@
 //! [`order_of_rules_in_table_does_not_change_result`] pins that precedence
 //! rather than table order decides.
 
+#[test]
+fn primary_lookup_matches_full_precedence() {
+    use super::{GlobRule, GlobTable};
+
+    let mut renamed_suffix = GlobRule::glob("text/x-renamed", "*.old");
+    renamed_suffix.pattern = "*tail".to_owned();
+    let table = GlobTable::new(vec![
+        GlobRule::literal("text/x-build", "Makefile").with_weight(1),
+        GlobRule::glob("text/x-make-glob", "?akefile").with_weight(100),
+        GlobRule::glob("text/x-C", "*.C").case_sensitive_rule(),
+        GlobRule::glob("text/x-c", "*.c"),
+        GlobRule::glob("application/x-short", "*.gz"),
+        GlobRule::glob("application/x-bundle", "*.tar.gz"),
+        GlobRule::glob("application/x-alt", "*.tar.gz"),
+        GlobRule::glob("application/x-draft", "draft-*.gz").with_weight(51),
+        GlobRule::glob("application/x-weak", "release-*.gz").with_weight(50),
+        GlobRule::glob("text/x-non-ascii", "*.É"),
+        renamed_suffix,
+    ]);
+
+    for (name, expected) in [
+        ("deep/mAkEfiLE", Some("text/x-build")),
+        ("some/FILE.C", Some("text/x-C")),
+        ("some/FILE.c", Some("text/x-c")),
+        ("release-x.TAR.GZ", Some("application/x-alt")),
+        ("draft-x.TAR.GZ", Some("application/x-draft")),
+        (".tar.gz", Some("application/x-short")),
+        (".gz", None),
+        ("résumé.É", Some("text/x-non-ascii")),
+        ("résumé.é", None),
+        ("detail", Some("text/x-renamed")),
+        ("missing/", None),
+    ] {
+        let primary = table.resolve(name);
+        assert_eq!(
+            primary.as_ref().map(|m| m.mime.as_str()),
+            expected,
+            "{name}"
+        );
+        assert_eq!(
+            primary,
+            table.resolve_ambiguous(name).map(|result| result.primary),
+            "{name}"
+        );
+    }
+}
+
 // ---- Certainty type ----
 
 // ---- Icon candidate chain ----

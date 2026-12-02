@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Resolve filename MIME types faster in large directory listings.
 - Read the desktop Settings portal in one call, and ask a portal that fails to start only once.
 - Refresh desktop settings when the Settings portal starts or restarts, using local defaults for settings the new portal does not supply.
 - End slider and range slider fills at the thumb's outer edge, so a round thumb covers the fill's rounded end and a translucent thumb shows the fill ending at its outline.
