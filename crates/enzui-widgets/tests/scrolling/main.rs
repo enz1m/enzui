@@ -32,6 +32,7 @@ mod scroll_anchor_reflow;
 
 mod scrollbar_drag_loss;
 
+mod touch_schedule;
 mod touch_scroll_and_pinch;
 
 mod vertical_scroll_observer;

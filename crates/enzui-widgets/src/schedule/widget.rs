@@ -10,7 +10,9 @@ use enzui_core::semantics::{Role, Semantics};
 use iced::advanced::text::Renderer as _;
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
-use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size};
+use iced::{
+    Background, Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size, window,
+};
 
 use super::geometry::{
     COLUMN_RULE_WIDTH_PX, ScheduleBlock, ScheduleColumn, ScheduleConfig, ScheduleFrame, ScheduleHit,
@@ -69,6 +71,9 @@ pub enum ScheduleEvent {
 struct State {
     drag: Option<ScheduleDrag>,
     scroll: f32,
+    /// A finger on the grid: a vertical drag scrolls, a tap clicks and a long
+    /// press drags as the left button does.
+    touch: iced::touch::gesture::Gesture,
     initial_scroll_applied: bool,
     /// An event assistive technology activated, and whether it is all-day;
     /// published on the next update.
@@ -525,6 +530,24 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzSchedule<'_, M
         let frame = self.frame(bounds, state.scroll);
         // Adopt the same clamped offset used by paint and hit testing.
         state.scroll = frame.scroll;
+
+        let synthetic =
+            touch_to_pointer(state, event, &frame, bounds, self.on_event.as_ref(), shell);
+        for (event, at) in synthetic {
+            self.update(
+                tree,
+                &event,
+                layout,
+                mouse::Cursor::Available(at),
+                _renderer,
+                shell,
+                _viewport,
+            );
+        }
+        if matches!(event, Event::Touch(_)) {
+            return;
+        }
+        let state = tree.state.downcast_mut::<State>();
 
         match event {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
@@ -1291,6 +1314,95 @@ impl<'a, Message: 'a> EnzSchedule<'a, Message> {
     pub fn into_element(self) -> Element<'a, Message> {
         Element::from(self)
     }
+}
+
+/// The pointer events a touch event or frame stands for, each with where it
+/// happens. A vertical drag over the grid scrolls it and flings on lift; a
+/// tap clicks, and a long press holds the left button until the finger lifts,
+/// so it creates, moves or resizes as a mouse drag does.
+fn touch_to_pointer<Message>(
+    state: &mut State,
+    event: &Event,
+    frame: &ScheduleFrame,
+    bounds: Rectangle,
+    on_event: &dyn Fn(ScheduleEvent) -> Message,
+    shell: &mut Shell<'_, Message>,
+) -> Vec<(Event, Point)> {
+    use iced::touch::gesture::Step;
+
+    let now = iced::time::Instant::now();
+    let max_scroll = frame.max_scroll();
+    let step = match event {
+        Event::Touch(touch_event) => state.touch.update(
+            touch_event,
+            now,
+            |position| bounds.contains(position),
+            |travel| travel.y.abs() >= travel.x.abs() && max_scroll > 0.0,
+        ),
+        Event::Window(window::Event::RedrawRequested(now)) => state.touch.frame(*now),
+        _ => return Vec::new(),
+    };
+    let press = || Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = || Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let events = match step {
+        Step::None | Step::Declined | Step::Cancelled => Vec::new(),
+        Step::PanStarted => {
+            shell.capture_event();
+            shell.keep_touch();
+            Vec::new()
+        }
+        Step::Pressed(_) => {
+            shell.capture_event();
+            Vec::new()
+        }
+        Step::Pan(delta) | Step::Fling(delta) => {
+            let next = (state.scroll - delta.y).clamp(0.0, max_scroll);
+            if (next - state.scroll).abs() > f32::EPSILON {
+                state.scroll = next;
+                shell.publish(on_event(ScheduleEvent::Scrolled(next)));
+                shell.request_redraw();
+            } else {
+                state.touch.stop_fling();
+            }
+            if matches!(step, Step::Pan(_)) {
+                shell.capture_event();
+                shell.keep_touch();
+            }
+            Vec::new()
+        }
+        Step::PanEnded => {
+            shell.capture_event();
+            if state.touch.is_flinging() {
+                shell.request_redraw();
+            }
+            Vec::new()
+        }
+        Step::Tap(position) => {
+            shell.capture_event();
+            vec![(press(), position), (release(), position)]
+        }
+        Step::Held(position) => {
+            shell.capture_event();
+            shell.request_redraw();
+            vec![(press(), position)]
+        }
+        Step::HoldMoved(position) => {
+            shell.capture_event();
+            shell.keep_touch();
+            vec![(
+                Event::Mouse(mouse::Event::CursorMoved { position }),
+                position,
+            )]
+        }
+        Step::HoldEnded(position) => {
+            shell.capture_event();
+            vec![(release(), position)]
+        }
+    };
+    if let Some(at) = state.touch.next_frame(now) {
+        shell.request_redraw_at(at);
+    }
+    events
 }
 
 impl<'a, Message: 'a> From<EnzSchedule<'a, Message>> for Element<'a, Message> {
