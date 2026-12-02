@@ -386,12 +386,14 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
             };
 
             let text_resolve = resolve.clone();
-            let label =
-                text(option.clone())
-                    .size(tokens.text_size)
-                    .style(move |theme: &iced::Theme| iced::widget::text::Style {
-                        color: Some(text_resolve(theme).text),
-                    });
+            // Rows have a fixed height, so a label too wide for the popup elides.
+            let label = text(option.clone())
+                .size(tokens.text_size)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .ellipsis(iced::widget::text::Ellipsis::End)
+                .style(move |theme: &iced::Theme| iced::widget::text::Style {
+                    color: Some(text_resolve(theme).text),
+                });
 
             let mut content = row![].spacing(4.0).align_y(iced::Alignment::Center);
             if let Some(icons) = &self.icons {
@@ -524,6 +526,54 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         )
     }
 
+    fn options_key(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.options.hash(&mut hasher);
+        self.size
+            .combo_tokens()
+            .text_size
+            .to_bits()
+            .hash(&mut hasher);
+        self.icons.is_some().hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Measures the widest option once per option list.
+    fn measure_natural_width(&self, state: &mut ComboState) {
+        let key = self.options_key();
+        if state
+            .natural_width
+            .is_some_and(|(measured, _)| measured == key)
+        {
+            return;
+        }
+        let tokens = self.size.combo_tokens();
+        let widest = self
+            .options
+            .iter()
+            .map(|option| label_width(option, tokens.text_size))
+            .fold(0.0_f32, f32::max);
+        let leading = if self.icons.is_some() {
+            tokens.text_size.min(16.0) + (ICON_GAP - 4.0) + 8.0
+        } else {
+            0.0
+        };
+        let width =
+            widest + leading + 4.0 + CHECK_COLUMN + tokens.padding_x * 2.0 + POPUP_PADDING * 2.0;
+        state.natural_width = Some((key, width.ceil()));
+    }
+
+    /// The trigger's width, widened to the explicit popup width and the widest option.
+    fn resolved_popup_width(&self, trigger_width: f32, state: &ComboState) -> f32 {
+        let key = self.options_key();
+        let natural = state
+            .natural_width
+            .filter(|(measured, _)| *measured == key)
+            .map_or(0.0, |(_, width)| width);
+        trigger_width.max(self.popup_width).max(natural)
+    }
+
     // Bounds remain in document space; consumers apply the scroll translation.
     fn row_layer(&self, layout: iced::advanced::Layout, popup: &[Tree]) -> Option<Vec<Rectangle>> {
         let window = self.popup_window(None);
@@ -557,7 +607,7 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
             viewport.size(),
             trigger - Vector::new(viewport.x, viewport.y),
             &popup_placement(self.direction),
-            Some(trigger.width.max(self.popup_width)),
+            Some(self.resolved_popup_width(trigger.width, &state)),
         );
         let layout = iced::advanced::Layout::of(&node);
 
@@ -1061,6 +1111,10 @@ where
             ..
         } = tree;
         let combo_state = tree_state.downcast_mut::<ComboState>();
+        if state_snapshot.open {
+            self.measure_natural_width(combo_state);
+        }
+        let popup_width = self.resolved_popup_width(anchor.width, combo_state);
         let (field_tree, rest) = children.split_at_mut(1);
 
         let field_overlay = self.field.as_widget_mut().overlay(
@@ -1082,7 +1136,7 @@ where
                         tree: popup_tree,
                         scroll_id: &self.scroll_id,
                         anchor,
-                        width: anchor.width.max(self.popup_width),
+                        width: popup_width,
                         direction: self.direction,
                         state: combo_state,
                         options: &self.options,
@@ -1103,6 +1157,29 @@ where
         overlays.extend(popup_overlay);
         overlays
     }
+}
+
+fn label_width(content: &str, size: f32) -> f32 {
+    use iced::advanced::graphics::text::Paragraph as GraphicsParagraph;
+    use iced::advanced::text::Paragraph as _;
+    if content.is_empty() {
+        return 0.0;
+    }
+    GraphicsParagraph::with_text(iced::advanced::text::Text {
+        content,
+        bounds: iced::Size::new(f32::INFINITY, f32::INFINITY),
+        size: size.into(),
+        line_height: iced::advanced::text::LineHeight::default(),
+        font: iced::Font::default(),
+        align_x: iced::advanced::text::Alignment::Left,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: iced::advanced::text::Shaping::Advanced,
+        wrapping: iced::advanced::text::Wrapping::None,
+        ellipsis: iced::advanced::text::Ellipsis::None,
+        hint_factor: None,
+    })
+    .min_bounds()
+    .width
 }
 
 /// The query a key press makes of `query`: typed text is appended (a space

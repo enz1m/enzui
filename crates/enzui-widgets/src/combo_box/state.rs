@@ -20,6 +20,8 @@ pub(crate) struct ComboState {
     pub(crate) query: String,
     /// The list unrolling as it opens.
     pub(crate) reveal: crate::anchored_overlay::PopupReveal,
+    /// The widest row's width, keyed by the options it was measured for.
+    pub(crate) natural_width: Option<(u64, f32)>,
 }
 
 impl iced::advanced::widget::operation::Focusable for ComboState {
