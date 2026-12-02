@@ -1394,6 +1394,17 @@ fn touch_to_pointer<Message>(
                 position,
             )]
         }
+        // A cancelled touch abandons its drag, as Escape does.
+        Step::HoldEnded(_)
+            if matches!(event, Event::Touch(iced::touch::Event::FingerLost { .. })) =>
+        {
+            if let Some(mut drag) = state.drag.take() {
+                let _ = drag.cancel();
+            }
+            shell.capture_event();
+            shell.request_redraw();
+            Vec::new()
+        }
         Step::HoldEnded(position) => {
             shell.capture_event();
             vec![(release(), position)]

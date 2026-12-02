@@ -143,3 +143,42 @@ fn a_long_press_then_a_drag_creates_a_range_instead_of_scrolling() {
         "{messages:?}"
     );
 }
+
+fn lost(id: iced::touch::Finger, position: Point) -> iced::touch::Event {
+    iced::touch::Event::FingerLost { id, position }
+}
+
+#[test]
+fn a_cancelled_long_press_drag_proposes_nothing() {
+    let mut ui = simulator();
+    let start = Instant::now();
+    let _ = ui.simulate([finger(pressed, 300.0, 250.0)]);
+    let _ = ui.simulate([redraw(start + Duration::from_millis(450))]);
+    let mut events = Vec::new();
+    for k in 1..=6 {
+        events.push(finger(moved, 300.0, 250.0 + 20.0 * k as f32));
+    }
+    events.push(finger(lost, 300.0, 370.0));
+    let _ = ui.simulate(events);
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        !messages.iter().any(|message| matches!(
+            message,
+            ScheduleEvent::Proposal(_)
+                | ScheduleEvent::SlotActivated { .. }
+                | ScheduleEvent::BlockActivated { .. }
+        )),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_cancelled_long_press_activates_nothing() {
+    let mut ui = simulator();
+    let start = Instant::now();
+    let _ = ui.simulate([finger(pressed, 300.0, 250.0)]);
+    let _ = ui.simulate([redraw(start + Duration::from_millis(450))]);
+    let _ = ui.simulate([finger(lost, 300.0, 250.0)]);
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(activations(&messages), 0, "{messages:?}");
+}
