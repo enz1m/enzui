@@ -209,7 +209,9 @@ mod tests {
     }
 
     fn view(open: bool, query: &str) -> Element<'_, Msg> {
-        let button = crate::button::enz_button("Search", Msg::Search).into_element();
+        let button = crate::button::enz_button("Search", Msg::Search)
+            .id(iced::advanced::widget::Id::new("claim-button"))
+            .into_element();
         let field: Element<'_, Msg> = if open {
             crate::search_field::enz_search_field(query, |_| Msg::Query)
                 .focus_on_mount(true)
@@ -221,11 +223,13 @@ mod tests {
         super::host(column![button, field].spacing(20).into())
     }
 
-    /// Runs `events` over `view` and returns how many nodes claim focus.
+    /// Runs `events` over `view`, after focusing `focus` when given, and
+    /// returns how many nodes claim focus.
     fn run(
         view: Element<'_, Msg>,
         renderer: &mut iced_test::renderer::Renderer,
         cache: &mut Cache,
+        focus: Option<&'static str>,
         events: &[iced::Event],
         at: Point,
     ) -> (usize, Vec<Msg>) {
@@ -235,6 +239,14 @@ mod tests {
             std::mem::take(cache),
             renderer,
         );
+        if let Some(id) = focus {
+            ui.operate(
+                renderer,
+                &mut iced::advanced::widget::operation::focusable::focus::<()>(
+                    iced::advanced::widget::Id::new(id),
+                ),
+            );
+        }
         let mut bus = iced::advanced::shell::Bus::new();
         let _ = ui.update(
             &iced::advanced::graphics::core::window::Headless,
@@ -264,23 +276,37 @@ mod tests {
         .expect("renderer");
         let mut cache = Cache::default();
         let at = Point::new(30.0, 14.0);
+        // A pointer press leaves a button unfocused, so the button that opens
+        // the field holds focus the way keyboard traversal gives it.
         let (focused, messages) = run(
             view(false, ""),
             &mut renderer,
             &mut cache,
-            &[
-                iced::Event::Mouse(mouse::Event::CursorMoved { position: at }),
-                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-            ],
+            Some("claim-button"),
+            &[iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+                modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+                physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Enter),
+                location: iced::keyboard::Location::Standard,
+                modifiers: iced::keyboard::Modifiers::default(),
+                text: None,
+                repeat: false,
+            })],
             at,
         );
-        assert_eq!(focused, 1, "the pressed button takes focus");
+        assert_eq!(focused, 1, "the focused button keeps focus as it activates");
         assert!(matches!(messages.as_slice(), [Msg::Search]));
         let frame = iced::Event::Window(iced::window::Event::RedrawRequested(
             iced::time::Instant::now(),
         ));
-        let (focused, _) = run(view(true, ""), &mut renderer, &mut cache, &[frame], at);
+        let (focused, _) = run(
+            view(true, ""),
+            &mut renderer,
+            &mut cache,
+            None,
+            &[frame],
+            at,
+        );
         assert_eq!(
             focused, 1,
             "the mounted field focuses itself and the button lets go"
