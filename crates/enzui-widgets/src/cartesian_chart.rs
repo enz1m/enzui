@@ -401,8 +401,12 @@ pub(crate) struct CartesianDrawReport {
     pub grid_line_ys: Vec<f32>,
     pub axis_lines: usize,
     pub x_tick_labels: usize,
+    pub x_tick_step: f64,
+    pub x_tick_values: Vec<f64>,
     pub x_tick_label_texts: Vec<String>,
     pub y_tick_labels: usize,
+    pub y_tick_step: f64,
+    pub y_tick_values: Vec<f64>,
     pub y_tick_label_texts: Vec<String>,
     pub y_tick_label_baseline_ys: Vec<f32>,
     pub y_axis_label_text: Option<String>,
@@ -496,12 +500,14 @@ pub(crate) fn draw_static(
     if draw_chrome {
         let x_ticks = fit_x_ticks(key.x_domain, inner_w, key.label_size, key.label_font);
         let step = tick_step(&x_ticks);
+        report.x_tick_step = step;
         for t in x_ticks {
             let px = geom.x_scale.map(t);
             if !px.is_finite() {
                 continue;
             }
             let content = (key.x_tick_formatter)(t, step);
+            report.x_tick_values.push(t);
             report.x_tick_label_texts.push(content.clone());
             let width = label_width(&content, key.label_size, key.label_font);
             let (position, align_x) = x_label_layout(px as f32, inner_h, width, plot.width);
@@ -526,6 +532,8 @@ pub(crate) fn draw_static(
             key.tokens.tick_label,
             key.y_tick_formatter,
         );
+        report.y_tick_step = y_ticks.step;
+        report.y_tick_values = y_ticks.values;
         report.y_tick_label_texts = texts;
         report.y_tick_label_baseline_ys = baselines;
         report.y_tick_labels = report.y_tick_label_texts.len();

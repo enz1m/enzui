@@ -49,11 +49,37 @@ pub(crate) struct LiveAreaChart {
     window: LiveWindow,
 }
 
+/// Cached chrome metadata used to verify that a retained canvas layer is still
+/// valid across data updates, locale/font changes, and stateful formatters.
+struct ChromeCache {
+    key: AreaChartKey,
+    locale_generation: u64,
+    numeric_locale: enzui_core::localization::Locale,
+    font_generation: iced::advanced::graphics::text::Version,
+    labels: crate::area_chart::ChromeLabels,
+}
+
+impl ChromeCache {
+    fn matches(
+        &self,
+        key: AreaChartKey,
+        locale_generation: u64,
+        numeric_locale: &enzui_core::localization::Locale,
+        font_generation: iced::advanced::graphics::text::Version,
+    ) -> bool {
+        self.key == key
+            && self.locale_generation == locale_generation
+            && self.numeric_locale == *numeric_locale
+            && self.font_generation == font_generation
+            && self.labels.matches(key)
+    }
+}
+
 /// The painted layers and what the lane was handed.
 struct State {
     node: NodeId,
     chrome: canvas::Cache,
-    chrome_key: RefCell<Option<AreaChartKey>>,
+    chrome_cache: RefCell<Option<ChromeCache>>,
     areas: canvas::Cache,
     /// What the areas were drawn for: the key, the newest sample's instant
     /// and whether they were drawn to slide.
@@ -228,7 +254,7 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for LiveAreaChart {
         tree::State::new(State {
             node: crate::motion::next_scene_node(),
             chrome: canvas::Cache::new(),
-            chrome_key: RefCell::new(None),
+            chrome_cache: RefCell::new(None),
             areas: canvas::Cache::new(),
             areas_for: RefCell::new(None),
             recorded: Cell::new(None),
@@ -332,12 +358,32 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for LiveAreaChart {
         let plot = crate::area_chart::plot_area(size, key);
         state.plot_width.set(plot.width);
 
-        if state.chrome_key.borrow().as_ref() != Some(&key) {
+        let chrome_key = key.chrome();
+        let localizer = enzui_core::localization::current();
+        let locale_generation = localizer.generation();
+        let numeric_locale =
+            localizer.locale_for(enzui_core::localization::LocaleCategory::Numeric);
+        let font_generation = crate::revision_text::font_generation();
+        let chrome_valid = state.chrome_cache.borrow().as_ref().is_some_and(|cached| {
+            cached.matches(
+                chrome_key,
+                locale_generation,
+                &numeric_locale,
+                font_generation,
+            )
+        });
+        if !chrome_valid {
             state.chrome.clear();
-            *state.chrome_key.borrow_mut() = Some(key);
         }
         let chrome = state.chrome.draw(renderer, size, |frame| {
-            let _ = crate::area_chart::draw_static(frame, size, &[], key);
+            let labels = crate::area_chart::draw_chrome(frame, size, chrome_key);
+            *state.chrome_cache.borrow_mut() = Some(ChromeCache {
+                key: chrome_key,
+                locale_generation,
+                numeric_locale: numeric_locale.clone(),
+                font_generation,
+                labels,
+            });
         });
 
         // Once the data is stale the timeline rests where its slide ended.
@@ -404,5 +450,103 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for LiveAreaChart {
 impl<'a, Message: 'a> From<LiveAreaChart> for Element<'a, Message> {
     fn from(chart: LiveAreaChart) -> Self {
         Element::new(chart)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::area_chart::{ChartCurve, enz_area_chart};
+    use enzui_core::chart::{DomainPolicy, Series, SeriesId};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static X_SUFFIX: AtomicUsize = AtomicUsize::new(0);
+    static Y_SUFFIX: AtomicUsize = AtomicUsize::new(0);
+
+    fn stateful_x(value: f64, _step: f64) -> String {
+        format!("{value:.0}x{}", X_SUFFIX.load(Ordering::Relaxed))
+    }
+
+    fn stateful_y(value: f64, _step: f64) -> String {
+        format!("{value:.0}y{}", Y_SUFFIX.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn chrome_cache_survives_data_and_curve_updates_and_invalidates_on_stateful_labels() {
+        X_SUFFIX.store(1, Ordering::Relaxed);
+        Y_SUFFIX.store(1, Ordering::Relaxed);
+
+        let theme = iced::Theme::Dark;
+        let size = Size::new(320.0, 160.0);
+        let build_key = |values: &[(f64, f64)], curve: ChartCurve, y_max: f64, size: Size| {
+            enz_area_chart("CPU")
+                .x_domain(DomainPolicy::Fixed(-60.0, 0.0))
+                .y_domain(DomainPolicy::Fixed(0.0, y_max))
+                .x_tick_formatter(stateful_x)
+                .y_tick_formatter(stateful_y)
+                .curve(curve)
+                .push(Series::from_points(SeriesId(0), values.to_vec()))
+                .key_for_size(&theme, size)
+                .chrome()
+        };
+
+        let first = build_key(
+            &[(-60.0, 10.0), (0.0, 20.0)],
+            ChartCurve::Linear,
+            100.0,
+            size,
+        );
+        let second = build_key(
+            &[(-60.0, 15.0), (0.0, 80.0)],
+            ChartCurve::Smooth,
+            100.0,
+            size,
+        );
+        assert_eq!(first, second);
+
+        let labels = crate::area_chart::ChromeLabels::from_key(size, first);
+        let localizer = enzui_core::localization::current();
+        let locale_gen = localizer.generation();
+        let numeric = localizer.locale_for(enzui_core::localization::LocaleCategory::Numeric);
+        let font_gen = crate::revision_text::font_generation();
+
+        let cache = ChromeCache {
+            key: first,
+            locale_generation: locale_gen,
+            numeric_locale: numeric.clone(),
+            font_generation: font_gen,
+            labels,
+        };
+
+        assert!(cache.matches(second, locale_gen, &numeric, font_gen));
+
+        // Domain or size change invalidates.
+        let resized = build_key(
+            &[(-60.0, 15.0), (0.0, 80.0)],
+            ChartCurve::Smooth,
+            100.0,
+            Size::new(360.0, 160.0),
+        );
+        assert!(!cache.matches(resized, locale_gen, &numeric, font_gen));
+
+        let rescaled = build_key(
+            &[(-60.0, 15.0), (0.0, 80.0)],
+            ChartCurve::Smooth,
+            200.0,
+            size,
+        );
+        assert!(!cache.matches(rescaled, locale_gen, &numeric, font_gen));
+
+        // Locale generation change invalidates.
+        assert!(!cache.matches(second, locale_gen.wrapping_add(1), &numeric, font_gen));
+
+        // Ambient formatter state change invalidates immediately.
+        X_SUFFIX.store(2, Ordering::Relaxed);
+        assert!(!cache.matches(second, locale_gen, &numeric, font_gen));
+        X_SUFFIX.store(1, Ordering::Relaxed);
+        assert!(cache.matches(second, locale_gen, &numeric, font_gen));
+
+        Y_SUFFIX.store(2, Ordering::Relaxed);
+        assert!(!cache.matches(second, locale_gen, &numeric, font_gen));
     }
 }

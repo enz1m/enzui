@@ -189,6 +189,72 @@ pub struct AreaChartKey {
     curve: ChartCurve,
 }
 
+impl AreaChartKey {
+    pub(crate) fn chrome(self) -> Self {
+        Self {
+            data_digest: 0,
+            curve: ChartCurve::Linear,
+            ..self
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ChromeLabels {
+    x_step: f64,
+    x_ticks: Vec<(f64, String)>,
+    y_step: f64,
+    y_ticks: Vec<(f64, String)>,
+}
+
+impl ChromeLabels {
+    pub(crate) fn matches(&self, key: AreaChartKey) -> bool {
+        self.x_ticks
+            .iter()
+            .all(|(t, label)| (key.x_tick_formatter)(*t, self.x_step) == *label)
+            && self
+                .y_ticks
+                .iter()
+                .all(|(t, label)| key.y_tick_formatter.format(*t, self.y_step) == *label)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_key(plot: Size, key: AreaChartKey) -> Self {
+        let ckey = cartesian_key(key);
+        let geom = crate::chart_geometry::plot_geometry_with(
+            plot,
+            ckey.x_domain,
+            ckey.y_domain,
+            ckey.axis_layout(),
+        );
+        let x_ticks = crate::chart_geometry::fit_x_ticks(
+            ckey.x_domain,
+            geom.inner_w,
+            ckey.label_size,
+            ckey.label_font,
+        );
+        let x_step = crate::chart_geometry::tick_step(&x_ticks);
+        let x_ticks = x_ticks
+            .into_iter()
+            .filter(|t| geom.x_scale.map(*t).is_finite())
+            .map(|t| (t, (ckey.x_tick_formatter)(t, x_step)))
+            .collect();
+        let y_ticks = crate::chart_geometry::y_axis_ticks(ckey.y_domain, geom.y_scale);
+        let y_step = y_ticks.step;
+        let y_ticks = y_ticks
+            .values
+            .into_iter()
+            .map(|t| (t, ckey.y_tick_formatter.format(t, y_step)))
+            .collect();
+        Self {
+            x_step,
+            x_ticks,
+            y_step,
+            y_ticks,
+        }
+    }
+}
+
 /// How an area chart's edge joins its samples.
 ///
 /// The curve is presentation only: the data table, the accessible summary and
@@ -486,6 +552,26 @@ fn cartesian_key(key: AreaChartKey) -> crate::cartesian_chart::CartesianKey {
         y_axis_label: key.y_axis_label,
         paint_plot_background: key.paint_plot_background,
         show_y_axis_line: key.show_y_axis_line,
+    }
+}
+
+/// Paints only the static chrome (background, grid, axes, and tick labels) and
+/// returns the formatted tick snapshot used to validate cache reuse.
+pub(crate) fn draw_chrome(frame: &mut Frame, plot: Size, key: AreaChartKey) -> ChromeLabels {
+    let common = crate::cartesian_chart::draw_static(frame, plot, &[], cartesian_key(key));
+    ChromeLabels {
+        x_step: common.x_tick_step,
+        x_ticks: common
+            .x_tick_values
+            .into_iter()
+            .zip(common.x_tick_label_texts)
+            .collect(),
+        y_step: common.y_tick_step,
+        y_ticks: common
+            .y_tick_values
+            .into_iter()
+            .zip(common.y_tick_label_texts)
+            .collect(),
     }
 }
 

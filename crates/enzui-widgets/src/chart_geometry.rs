@@ -385,7 +385,7 @@ impl TickFormatter {
         Self(formatter)
     }
 
-    fn format(self, value: f64, step: f64) -> String {
+    pub(crate) fn format(self, value: f64, step: f64) -> String {
         (self.0)(value, step)
     }
 }
