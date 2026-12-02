@@ -230,13 +230,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzZoomWheel<'_, 
                 shell.capture_event();
                 return;
             }
+            Event::Touch(touch::Event::FingerPressed { .. }) if state.touch_pinch.is_some() => {
+                shell.capture_event();
+                return;
+            }
             Event::Touch(touch::Event::FingerPressed { id, position })
-                if layout.bounds().contains(*position) && state.fingers.len() < 2 =>
+                if layout.bounds().contains(*position) && viewport.contains(*position) =>
             {
                 state.fingers.retain(|(finger, _)| finger != id);
                 state.fingers.push((*id, *position));
                 if state.fingers.len() == 2 {
-                    // The first finger may already be scrolling or pressing the child.
                     let (first, at) = state.fingers[0];
                     state.pinch.reset();
                     state.touch_pinch = Some(spread(&state.fingers));
@@ -257,42 +260,41 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzZoomWheel<'_, 
                     return;
                 }
             }
-            Event::Touch(touch::Event::FingerMoved { id, position })
-                if state.touch_pinch.is_some() || state.spent.contains(id) =>
-            {
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
                 if let Some(finger) = state.fingers.iter_mut().find(|(finger, _)| finger == id) {
                     finger.1 = *position;
-                }
-                if let Some(last) = state.touch_pinch {
-                    let now = spread(&state.fingers);
-                    if let Some(step) = state.pinch.feed(now / last - 1.0) {
-                        shell.publish((self.on_zoom)(step));
+                    if let Some(last) = state.touch_pinch {
+                        let now = spread(&state.fingers);
+                        if let Some(step) = state.pinch.feed(now / last - 1.0) {
+                            shell.publish((self.on_zoom)(step));
+                        }
+                        state.touch_pinch = Some(now);
                     }
-                    state.touch_pinch = Some(now);
                 }
-                shell.capture_event();
-                shell.keep_touch();
-                return;
+                if state.touch_pinch.is_some() || state.spent.contains(id) {
+                    shell.capture_event();
+                    shell.keep_touch();
+                    return;
+                }
             }
             Event::Touch(
                 touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
             ) => {
-                let pinched = state.touch_pinch.is_some() || state.spent.contains(id);
-                if state.touch_pinch.is_some() {
-                    state.touch_pinch = None;
-                    state.spent = state.fingers.iter().map(|(finger, _)| *finger).collect();
-                }
-                state.fingers.retain(|(finger, _)| finger != id);
+                let in_pinch = state.touch_pinch.is_some();
+                let was_spent = state.spent.contains(id);
                 state.spent.retain(|finger| finger != id);
-                if pinched {
-                    // The fingers of a pinch never tap or fling the child.
+                let before = state.fingers.len();
+                state.fingers.retain(|(finger, _)| finger != id);
+                if in_pinch && state.fingers.len() < before {
+                    state.touch_pinch = None;
+                    state
+                        .spent
+                        .extend(state.fingers.drain(..).map(|(finger, _)| finger));
+                }
+                if in_pinch || was_spent {
                     shell.capture_event();
                     return;
                 }
-            }
-            Event::Touch(touch::Event::FingerPressed { .. }) if state.touch_pinch.is_some() => {
-                shell.capture_event();
-                return;
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if state.modifiers.control() && cursor.is_over(layout.bounds()) =>

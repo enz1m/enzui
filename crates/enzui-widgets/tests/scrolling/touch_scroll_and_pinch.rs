@@ -167,3 +167,36 @@ fn a_second_pinch_after_lifting_zooms_again() {
     assert!(messages.contains(&Msg::Zoom(ZoomStep::In)), "{messages:?}");
     assert!(messages.contains(&Msg::Zoom(ZoomStep::Out)), "{messages:?}");
 }
+
+#[test]
+fn an_unrelated_touch_cancellation_leaves_the_pinch_active() {
+    let mut ui = Simulator::new(zoomable());
+    let _ = ui.simulate([
+        finger(pressed, 1, 180.0, 200.0),
+        finger(pressed, 2, 220.0, 200.0),
+        finger(pressed, 3, 300.0, 200.0),
+        finger(
+            |id, position| iced::touch::Event::FingerLost { id, position },
+            3,
+            300.0,
+            200.0,
+        ),
+        finger(moved, 2, 250.0, 200.0),
+    ]);
+    assert!(
+        ui.into_messages()
+            .any(|message| message == Msg::Zoom(ZoomStep::In))
+    );
+}
+
+#[test]
+fn a_pinch_starts_where_the_first_finger_is_when_the_second_lands() {
+    let mut ui = Simulator::new(zoomable());
+    let _ = ui.simulate([
+        finger(pressed, 1, 180.0, 200.0),
+        finger(moved, 1, 120.0, 200.0),
+        finger(pressed, 2, 220.0, 200.0),
+        finger(moved, 1, 119.0, 200.0),
+    ]);
+    assert!(ui.into_messages().next().is_none());
+}

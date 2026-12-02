@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep two-finger zoom active when another touch ends, and use the current finger positions when a pinch begins.
+
 - Resolve filename MIME types faster in large directory listings.
 - Read the desktop Settings portal in one call, and ask a portal that fails to start only once.
 - Refresh desktop settings when the Settings portal starts or restarts, using local defaults for settings the new portal does not supply.

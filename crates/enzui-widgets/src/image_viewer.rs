@@ -762,7 +762,7 @@ where
             // Pinch geometry is computed from where the pinch began, so a host that applies
             // transforms a frame late cannot lose steps.
             Event::Touch(iced::touch::Event::FingerPressed { id, position }) => {
-                if !bounds.contains(*position) {
+                if !bounds.contains(*position) || state.touches.len() == 2 {
                     return;
                 }
                 state.touches.retain(|(f, _)| f != id);
@@ -788,9 +788,10 @@ where
                 }
             }
             Event::Touch(iced::touch::Event::FingerMoved { id, position }) => {
-                if let Some(t) = state.touches.iter_mut().find(|(f, _)| f == id) {
-                    t.1 = *position;
-                }
+                let Some(touch) = state.touches.iter_mut().find(|(finger, _)| finger == id) else {
+                    return;
+                };
+                touch.1 = *position;
                 if let (Some((start, spread0, mid0)), 2) = (state.pinch, state.touches.len()) {
                     let (a, b) = (state.touches[0].1, state.touches[1].1);
                     let spread = a.distance(b).max(1.0);
@@ -823,12 +824,14 @@ where
                 | iced::touch::Event::FingerLost { id, .. },
             ) => {
                 let pinching = state.pinch.is_some();
-                let tracked = state.touches.iter().any(|(f, _)| f == id);
-                state.touches.retain(|(f, _)| f != id);
+                let Some(index) = state.touches.iter().position(|(finger, _)| finger == id) else {
+                    return;
+                };
+                state.touches.remove(index);
                 if state.touches.len() < 2 {
                     state.pinch = None;
                 }
-                if tracked && state.touches.is_empty() {
+                if state.touches.is_empty() {
                     state.grab = None;
                 }
                 if pinching {

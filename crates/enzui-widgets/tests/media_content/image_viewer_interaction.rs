@@ -224,3 +224,17 @@ fn one_finger_pans_a_zoomed_picture_only() {
         "a fitted picture has nothing to pan"
     );
 }
+
+#[test]
+fn an_extra_finger_does_not_replace_a_pinch_participant() {
+    let mut ui = Simulator::new(viewer(zoomed(1.0)));
+    let _ = ui.simulate([
+        finger(pressed, 1, 80.0, 100.0),
+        finger(pressed, 2, 120.0, 100.0),
+        finger(pressed, 3, 180.0, 160.0),
+        finger(moved, 2, 160.0, 100.0),
+    ]);
+    let published = transforms(ui);
+    let last = published.last().expect("the original pinch continues");
+    assert!((last.scale() - 2.0).abs() < 1e-3, "{published:?}");
+}
