@@ -358,9 +358,7 @@ pub use iced_core::preferences::Preferences as InputPreferences;
 /// Applies the settings that act process-wide and publishes the snapshot to
 /// [`current`] and every [`subscription`].
 pub fn apply(settings: &DesktopSettings) {
-    if let Some(enabled) = settings.primary_paste {
-        iced_core::clipboard::set_primary_paste_enabled(enabled);
-    }
+    iced_core::clipboard::set_primary_paste_enabled(settings.primary_paste.unwrap_or(true));
     iced_core::preferences::update(|preferences| {
         *preferences = settings.input_over(InputPreferences {
             reduced_motion: preferences.reduced_motion,
@@ -762,32 +760,30 @@ mod portal {
     const GNOME_DEFAULT_ACCENT: [u8; 3] = [0x35, 0x84, 0xE4];
 
     // Bulk and per-key reads use the same namespace precedence.
-    fn merge(current: &mut DesktopSettings, all: &Namespaces) {
+    fn snapshot(all: &Namespaces) -> DesktopSettings {
+        let mut settings = DesktopSettings::default();
         for (namespace, key) in KEYS {
             if let Some(value) = all.get(namespace).and_then(|values| values.get(key)) {
-                *current = from_value(namespace, key, value).or(std::mem::take(current));
+                settings = from_value(namespace, key, value).or(settings);
             }
         }
+        settings
     }
 
     fn is_error(error: &zbus::Error, name: &str) -> bool {
         matches!(error, zbus::Error::MethodError(error, ..) if error.as_str() == name)
     }
 
-    async fn refresh(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
-        read(proxy, current).await;
-        apply(current);
-    }
-
     // Batch the reads because each D-Bus call can attempt to activate the portal.
-    pub(super) async fn read(proxy: &SettingsProxy<'_>, current: &mut DesktopSettings) {
+    async fn read(proxy: &SettingsProxy<'_>) -> Option<DesktopSettings> {
         let mut namespaces: Vec<&str> = KEYS.iter().map(|(namespace, _)| *namespace).collect();
         namespaces.sort_unstable();
         namespaces.dedup();
         let read = tokio::time::timeout(Duration::from_secs(2), proxy.read_all(&namespaces)).await;
         match read {
-            Ok(Ok(all)) => merge(current, &all),
+            Ok(Ok(all)) => Some(snapshot(&all)),
             Ok(Err(error)) if is_error(&error, "org.freedesktop.DBus.Error.UnknownMethod") => {
+                let mut settings = DesktopSettings::default();
                 for (namespace, key) in KEYS {
                     let read = tokio::time::timeout(
                         Duration::from_secs(2),
@@ -796,16 +792,26 @@ mod portal {
                     .await;
                     match read {
                         Ok(Ok(value)) => {
-                            *current =
-                                from_value(namespace, key, &value).or(std::mem::take(current));
+                            settings = from_value(namespace, key, &value).or(settings);
                         }
                         Ok(Err(error))
                             if is_error(&error, "org.freedesktop.portal.Error.NotFound") => {}
-                        _ => break,
+                        _ => return None,
                     }
                 }
+                Some(settings)
             }
-            _ => {}
+            _ => None,
+        }
+    }
+
+    pub(super) async fn refresh(
+        proxy: &SettingsProxy<'_>,
+        files: &DesktopSettings,
+        current: &mut DesktopSettings,
+    ) {
+        if let Some(settings) = read(proxy).await {
+            *current = settings.or(files.clone());
         }
     }
 
@@ -827,12 +833,13 @@ mod portal {
             let Ok(mut owners) = proxy.inner().receive_owner_changed().await else {
                 return;
             };
-            let mut current = files;
+            let mut current = files.clone();
             loop {
                 let Ok(mut changes) = proxy.receive_setting_changed().await else {
                     return;
                 };
-                refresh(&proxy, &mut current).await;
+                refresh(&proxy, &files, &mut current).await;
+                apply(&current);
                 loop {
                     let signal = match select(owners.next(), changes.next()).await {
                         // Read a fresh snapshot before applying changes from the new owner.
@@ -1330,7 +1337,9 @@ mod tests {
         assert_eq!(expected.double_click_time, Some(Duration::from_millis(650)));
         assert_eq!(expected.primary_paste, Some(false));
 
-        let read = |address: &str| {
+        let files = DesktopSettings::from_gtk_ini("[Settings]\ngtk-overlay-scrolling=true\n");
+        let expected = expected.or(files.clone());
+        let read = |address: &str, mut current: DesktopSettings| {
             runtime.block_on(async {
                 let connection = zbus::connection::Builder::address(address)
                     .unwrap()
@@ -1338,8 +1347,7 @@ mod tests {
                     .await
                     .unwrap();
                 let proxy = portal::SettingsProxy::new(&connection).await.unwrap();
-                let mut current = DesktopSettings::default();
-                portal::read(&proxy, &mut current).await;
+                portal::refresh(&proxy, &files, &mut current).await;
                 current
             })
         };
@@ -1365,7 +1373,12 @@ mod tests {
                 )
                 .unwrap(),
         );
-        assert_eq!(read(&fixture.address), expected);
+        let previous = DesktopSettings {
+            overlay_scrolling: Some(false),
+            font_hinting: Some(false),
+            ..DesktopSettings::default()
+        };
+        assert_eq!(read(&fixture.address, previous.clone()), expected);
         assert_eq!(calls.all.load(Ordering::SeqCst), 1);
         assert_eq!(calls.one.load(Ordering::SeqCst), 0);
 
@@ -1380,12 +1393,12 @@ mod tests {
                 )
                 .unwrap(),
         );
-        assert_eq!(read(&fixture.address), expected);
+        assert_eq!(read(&fixture.address, previous.clone()), expected);
         assert_eq!(calls.one.load(Ordering::SeqCst), portal::KEYS.len());
 
         // Exiting before claiming the name makes D-Bus report an activation failure.
         let fixture = bus("absent", true);
-        assert_eq!(read(&fixture.address), DesktopSettings::default());
+        assert_eq!(read(&fixture.address, previous.clone()), previous);
         let started = std::fs::read_to_string(fixture.directory.join("starts")).unwrap_or_default();
         assert_eq!(started.lines().count(), 1, "portal starts: {started:?}");
     }
