@@ -9,6 +9,7 @@ use iced::advanced::input_method::{InputMethod, Preedit, Purpose};
 use iced::advanced::widget::{Id, Operation, Tree, operation, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, mouse, renderer};
 use iced::keyboard::{self, Key, Modifiers};
+use iced::touch::{self, gesture::Gesture, gesture::Step};
 use iced::{Element, Event, Length, Point, Rectangle, Size, window};
 use iced_wgpu::primitive::Renderer as _;
 
@@ -282,6 +283,13 @@ struct State {
     /// from here.
     activity: iced::time::Instant,
     cursor_at: (u16, u16),
+    /// A finger on the view: a drag scrolls like the wheel, a tap clicks
+    /// and a long press drags the left button.
+    touch: Gesture,
+    /// Where the finger last was, inside the view; a fling scrolls there.
+    touch_at: Point,
+    /// The next native-selection press selects whole words.
+    press_selects_words: bool,
 }
 
 impl Default for State {
@@ -301,6 +309,9 @@ impl Default for State {
             rows: Vec::new(),
             activity: iced::time::Instant::now(),
             cursor_at: (0, 0),
+            touch: Gesture::default(),
+            touch_at: Point::ORIGIN,
+            press_selects_words: false,
         }
     }
 }
@@ -583,6 +594,23 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzTerminal<'_, M
             self.screen.set_window(shell.waker());
             state.registered = Some(self.screen.id());
         }
+        if self.pointer {
+            for (synthetic, at) in touch_to_pointer(state, event, bounds, shell) {
+                self.update(
+                    tree,
+                    &synthetic,
+                    layout,
+                    mouse::Cursor::Available(at),
+                    renderer,
+                    shell,
+                    _viewport,
+                );
+            }
+        }
+        if matches!(event, Event::Touch(_)) {
+            return;
+        }
+        let state = tree.state.downcast_mut::<State>();
         if matches!(event, Event::Waken) {
             // Only the grid's content changed, which the primitive reads
             // when it is prepared: the window need not draw again.
@@ -699,6 +727,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzTerminal<'_, M
             }
             Event::Mouse(_) if !self.pointer => {}
             Event::Mouse(mouse::Event::ButtonPressed(button)) => {
+                let selects_words = std::mem::take(&mut state.press_selects_words);
                 let Some(position) = cursor.position_over(bounds) else {
                     if state.focused && matches!(button, mouse::Button::Left) {
                         state.focused = false;
@@ -732,6 +761,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzTerminal<'_, M
                         mouse::Button::Left => {
                             let click = state.clicks.press(iced::time::Instant::now(), position);
                             let unit = match click.count {
+                                _ if selects_words => Unit::Word,
                                 ClickCount::Single => Unit::Cell,
                                 ClickCount::Double => Unit::Word,
                                 ClickCount::Triple => Unit::Line,
@@ -981,6 +1011,117 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzTerminal<'_, M
         operation.custom(self.id.as_ref(), bounds, &mut node);
         operation.container(self.id.as_ref(), bounds, viewport);
     }
+}
+
+/// The pointer events a touch event or frame stands for, each with where
+/// it happens: a finger dragged or flung scrolls like pixel wheel deltas (so a
+/// program that reports the mouse gets wheel reports), a tap clicks, and a
+/// long press holds the left button until the finger lifts.
+fn touch_to_pointer<Message>(
+    state: &mut State,
+    event: &Event,
+    bounds: Rectangle,
+    shell: &mut Shell<'_, Message>,
+) -> Vec<(Event, Point)> {
+    let now = iced::time::Instant::now();
+    let step = match event {
+        Event::Touch(touch_event) => {
+            if let touch::Event::FingerPressed { position, .. } = touch_event
+                && !bounds.contains(*position)
+                && !state.touch.is_active()
+            {
+                // A tap elsewhere unfocuses the view, as a click does.
+                return vec![(press(), *position)];
+            }
+            state.touch.update(
+                touch_event,
+                now,
+                |position| bounds.contains(position),
+                |travel| travel.y.abs() >= travel.x.abs(),
+            )
+        }
+        Event::Window(window::Event::RedrawRequested(now)) => state.touch.frame(*now),
+        _ => return Vec::new(),
+    };
+    let inside = |position: Point| {
+        Point::new(
+            position
+                .x
+                .clamp(bounds.x, bounds.x + (bounds.width - 1.0).max(0.0)),
+            position
+                .y
+                .clamp(bounds.y, bounds.y + (bounds.height - 1.0).max(0.0)),
+        )
+    };
+    let events = match step {
+        Step::None | Step::Declined | Step::Cancelled => Vec::new(),
+        Step::Pressed(position) => {
+            state.touch_at = position;
+            shell.capture_event();
+            Vec::new()
+        }
+        Step::PanStarted => {
+            shell.capture_event();
+            shell.keep_touch();
+            Vec::new()
+        }
+        Step::Pan(delta) | Step::Fling(delta) => {
+            if matches!(step, Step::Pan(_)) {
+                state.touch_at = inside(state.touch_at + delta);
+                shell.keep_touch();
+            } else {
+                shell.request_redraw();
+            }
+            shell.capture_event();
+            vec![(
+                Event::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Pixels { x: 0.0, y: delta.y },
+                }),
+                state.touch_at,
+            )]
+        }
+        Step::PanEnded => {
+            shell.capture_event();
+            if state.touch.is_flinging() {
+                shell.request_redraw();
+            }
+            Vec::new()
+        }
+        Step::Tap(position) => {
+            shell.capture_event();
+            vec![(press(), position), (release(), position)]
+        }
+        Step::Held(position) => {
+            state.press_selects_words = true;
+            shell.capture_event();
+            shell.request_redraw();
+            vec![(press(), position)]
+        }
+        Step::HoldMoved(position) => {
+            shell.capture_event();
+            shell.keep_touch();
+            vec![(
+                Event::Mouse(mouse::Event::CursorMoved { position }),
+                position,
+            )]
+        }
+        Step::HoldEnded(position) => {
+            shell.capture_event();
+            vec![(release(), position)]
+        }
+    };
+    if let Some(at) = state.touch.next_frame(now) {
+        shell.request_redraw_at(at);
+    }
+    events
+}
+
+fn press() -> Event {
+    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+}
+
+fn release() -> Event {
+    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
 }
 
 impl<'a, Message: 'a> From<EnzTerminal<'a, Message>> for Element<'a, Message> {
