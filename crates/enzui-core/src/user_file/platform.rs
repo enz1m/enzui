@@ -549,17 +549,26 @@ struct ExpectedIdentity {
     parent: Identity,
 }
 
-pub(super) fn is_document_portal_selection(path: &Path) -> bool {
+const FLATPAK_DOCUMENTS: &str = "/run/flatpak/doc";
+
+pub(super) fn document_portal_selection(path: &Path) -> Option<std::borrow::Cow<'_, Path>> {
+    let runtime_mount =
+        std::env::var_os("XDG_RUNTIME_DIR").map(|runtime| PathBuf::from(runtime).join("doc"));
+    document_portal_selection_at(path, runtime_mount.as_deref())
+}
+
+fn document_portal_selection_at<'a>(
+    path: &'a Path,
+    runtime_mount: Option<&Path>,
+) -> Option<std::borrow::Cow<'a, Path>> {
+    use std::borrow::Cow;
     use std::path::Component;
 
-    let host_mount =
-        std::env::var_os("XDG_RUNTIME_DIR").map(|runtime| PathBuf::from(runtime).join("doc"));
-    let Some(relative) = path.strip_prefix("/run/flatpak/doc").ok().or_else(|| {
-        host_mount
-            .as_deref()
-            .and_then(|mount| path.strip_prefix(mount).ok())
-    }) else {
-        return false;
+    let (relative, alias) = if let Ok(relative) = path.strip_prefix(FLATPAK_DOCUMENTS) {
+        (relative, None)
+    } else {
+        let mount = runtime_mount?;
+        (path.strip_prefix(mount).ok()?, Some(mount))
     };
     let components: Vec<_> = relative.components().collect();
     let id = match components.as_slice() {
@@ -570,10 +579,27 @@ pub(super) fn is_document_portal_selection(path: &Path) -> bool {
             Component::Normal(id),
             Component::Normal(_),
         ] if *by_app == "by-app" => id,
-        _ => return false,
+        _ => return None,
     };
-    let id = id.as_encoded_bytes();
-    !id.is_empty() && id.iter().all(u8::is_ascii_hexdigit)
+    if !id
+        .as_encoded_bytes()
+        .iter()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return None;
+    }
+
+    // Flatpak aliases the runtime Documents mount to its filtered FUSE mount.
+    // Use that mount directly so the regular directory walk can reject symlinks.
+    if alias
+        .and_then(|mount| std::fs::read_link(mount).ok())
+        .is_some_and(|target| {
+            target == Path::new("../../flatpak/doc") || target == Path::new(FLATPAK_DOCUMENTS)
+        })
+    {
+        return Some(Cow::Owned(Path::new(FLATPAK_DOCUMENTS).join(relative)));
+    }
+    Some(Cow::Borrowed(path))
 }
 
 pub(super) fn save_new_document_portal_file(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
@@ -1203,6 +1229,47 @@ mod tests {
         assert_eq!(
             std::fs::read(directory.path().join("document")).unwrap(),
             b"replacement"
+        );
+    }
+}
+
+#[cfg(test)]
+mod document_portal_tests {
+    use super::*;
+    use std::borrow::Cow;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn resolves_the_flatpak_alias_and_accepts_opaque_grant_ids() {
+        let runtime = tempfile::tempdir().unwrap();
+        let mount = runtime.path().join("doc");
+        symlink("../../flatpak/doc", &mount).unwrap();
+        let grant = "by-app/org.enzimos.Mail/Xizx0jRY8eg3PHf_UmPr3A/map.txt";
+        let chooser_path = mount.join(grant);
+        let canonical = Path::new(FLATPAK_DOCUMENTS).join(grant);
+        assert!(matches!(
+            document_portal_selection_at(&chooser_path, Some(&mount)),
+            Some(Cow::Owned(path)) if path == canonical
+        ));
+        assert!(matches!(
+            document_portal_selection_at(&canonical, Some(&mount)),
+            Some(Cow::Borrowed(path)) if path == canonical
+        ));
+    }
+
+    #[test]
+    fn leaves_other_mounts_for_the_regular_symlink_checks() {
+        let runtime = tempfile::tempdir().unwrap();
+        let mount = runtime.path().join("doc");
+        symlink("../other/doc", &mount).unwrap();
+        let chooser_path = mount.join("d92a/map.txt");
+        assert!(matches!(
+            document_portal_selection_at(&chooser_path, Some(&mount)),
+            Some(Cow::Borrowed(path)) if path == chooser_path
+        ));
+        assert!(document_portal_selection_at(&mount.join("../id/map.txt"), Some(&mount)).is_none());
+        assert!(
+            document_portal_selection_at(&mount.join("invalid:id/map.txt"), Some(&mount)).is_none()
         );
     }
 }

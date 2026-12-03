@@ -189,16 +189,21 @@ pub fn save(path: &Path, policy: SavePolicy, bytes: &[u8]) -> Result<(), SaveErr
 /// # Errors
 /// Returns the failed operation and whether the file was published.
 pub fn save_new_selection(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
-    let result = save(path, SavePolicy::CreateNew, bytes);
     #[cfg(target_os = "linux")]
-    if let Err(error) = &result
-        && error.operation() == SaveOperation::CreateStage
-        && error.io_error().raw_os_error() == Some(libc::EOPNOTSUPP)
-        && platform::is_document_portal_selection(path)
-    {
-        return platform::save_new_document_portal_file(path, bytes);
+    if let Some(portal_path) = platform::document_portal_selection(path) {
+        if let std::borrow::Cow::Owned(resolved) = portal_path {
+            return platform::save_new_document_portal_file(&resolved, bytes);
+        }
+        let result = save(path, SavePolicy::CreateNew, bytes);
+        if let Err(error) = &result
+            && error.operation() == SaveOperation::CreateStage
+            && error.io_error().raw_os_error() == Some(libc::EOPNOTSUPP)
+        {
+            return platform::save_new_document_portal_file(path, bytes);
+        }
+        return result;
     }
-    result
+    save(path, SavePolicy::CreateNew, bytes)
 }
 
 /// Atomically publishes bytes streamed by `write` according to `policy`.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Save new files through Flatpak Documents portal grants that use opaque IDs or a runtime mount alias.
+
 - Follow the enzimOS shared theme live inside Flatpak through the desktop Settings portal.
 
 - Keep two-finger zoom active when another touch ends, and use the current finger positions when a pinch begins.
