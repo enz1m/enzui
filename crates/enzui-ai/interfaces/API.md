@@ -24,6 +24,7 @@ Other toolkits can generate bindings from the XML.
 | `vision.detect` | `Vision.Detect` | COCO-80 detector |
 | `vision.labels` | `Vision.Labels` | ImageNet-class labeller |
 | `image.remove-background` | `Image.RemoveBackground` | salient-object matting model |
+| `image.segment` | `Image.Segment` | promptable segmentation model (box or point prompts) |
 
 `Capabilities.GetCapabilities` reports each one's `state`: `ready`,
 `installable` (a signed catalog offer exists), `unavailable`, `disabled` or

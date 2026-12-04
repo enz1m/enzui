@@ -103,6 +103,28 @@ impl Options {
         self.set("region", (rect.x, rect.y, rect.width, rect.height))
     }
 
+    /// Segmentation prompts: each box selects the object it frames.
+    #[must_use]
+    pub fn boxes(self, boxes: &[Rect]) -> Self {
+        let boxes: Vec<(i32, i32, i32, i32)> = boxes
+            .iter()
+            .map(|r| (r.x, r.y, r.width, r.height))
+            .collect();
+        self.set("boxes", boxes)
+    }
+
+    /// Segmentation prompts: points on the object to select.
+    #[must_use]
+    pub fn points(self, points: &[(i32, i32)]) -> Self {
+        self.set("points", points.to_vec())
+    }
+
+    /// Segmentation prompts: points that are not part of the object.
+    #[must_use]
+    pub fn background_points(self, points: &[(i32, i32)]) -> Self {
+        self.set("background", points.to_vec())
+    }
+
     /// Background removal output: `"cutout"`, `"mask"` or `"both"`.
     #[must_use]
     pub fn output(self, output: &str) -> Self {
@@ -739,5 +761,50 @@ impl Client {
             )
             .await?
             .0)
+    }
+
+    /// Selects objects in an image by box or point prompts
+    /// ([`Options::boxes`], [`Options::points`]).
+    ///
+    /// # Errors
+    /// Fails when the request is refused up front.
+    pub async fn segment(
+        &self,
+        image: Image,
+        options: Options,
+    ) -> Result<Pending<types::Selection>> {
+        let (options, _) = options.with_image(&image).with_token();
+        let fd = zbus::zvariant::Fd::from(image.fd.as_fd());
+        Ok(self
+            .submit(
+                "org.enzimos.AI1.Image",
+                "Segment",
+                &(fd, options.0),
+                types::selection,
+            )
+            .await?
+            .0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segmentation_prompts_use_the_service_signatures() {
+        let options = Options::new()
+            .boxes(&[Rect {
+                x: 1,
+                y: 2,
+                width: 3,
+                height: 4,
+            }])
+            .points(&[(5, 6)])
+            .background_points(&[(7, 8)]);
+        let signature = |key: &str| options.0[key].value_signature().to_string();
+        assert_eq!(signature("boxes"), "a(iiii)");
+        assert_eq!(signature("points"), "a(ii)");
+        assert_eq!(signature("background"), "a(ii)");
     }
 }

@@ -31,8 +31,8 @@ pub use error::{ERROR_PREFIX, Error, Result};
 pub use input::{Audio, Image, PixelFormat, read_fd, sealed_memfd};
 pub use types::{
     Capabilities, Capability, Cutout, Detection, Detections, Embeddings, Label, Labels, ModelInfo,
-    OcrLine, OcrPage, OcrWord, Rect, Segment, SpeechDone, State, Transcript, Translation, Voice,
-    capability,
+    OcrLine, OcrPage, OcrWord, Rect, Segment, Selection, SpeechDone, State, Transcript,
+    Translation, Voice, capability,
 };
 pub use values::Results;
 
