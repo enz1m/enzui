@@ -234,7 +234,7 @@ fn a_windowed_list_keeps_touch_moves_from_its_parent() {
 #[derive(Debug, Clone)]
 enum EditorMsg {
     Edit(iced::widget::text_editor::Action),
-    ScrollTo(f32),
+    ScrollTo,
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn a_child_that_scrolls_itself_keeps_the_touch_from_the_bar() {
         .content_len(3000.0)
         .viewport_len(300.0)
         .offset(0.0)
-        .on_scroll_to(EditorMsg::ScrollTo)
+        .on_scroll_to(|_| EditorMsg::ScrollTo)
         .into();
     let mut ui = Simulator::new(element);
     ui.point_at(Point::new(100.0, 250.0));
@@ -263,7 +263,7 @@ fn a_child_that_scrolls_itself_keeps_the_touch_from_the_bar() {
     let _ = ui.simulate(events);
     let messages: Vec<EditorMsg> = ui.into_messages().collect();
     assert!(
-        !messages.iter().any(|m| matches!(m, EditorMsg::ScrollTo(_))),
+        !messages.iter().any(|m| matches!(m, EditorMsg::ScrollTo)),
         "{messages:?}"
     );
     assert!(

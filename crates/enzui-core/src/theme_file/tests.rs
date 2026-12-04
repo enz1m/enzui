@@ -632,7 +632,7 @@ fn portal_theme_updates_under_sandbox_local_overrides() {
         app_path: None,
     };
     let local = document("[dark.palette]\naccent = '#ff00ff'");
-    runtime.accept(load(1, Ok(local.clone())));
+    runtime.accept(load(1, Ok(local)));
     let accent = runtime.theme().palette.accent;
     let desktop = |background: &str| {
         Arc::new(document(&format!(
