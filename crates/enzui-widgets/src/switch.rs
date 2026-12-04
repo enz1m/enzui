@@ -366,8 +366,8 @@ impl<'a, Message> Switch<'a, Message> {
     ///
     /// The icon is decorative: this switch remains the only input target and
     /// the only checked semantic node. Its ink is resolved against the painted
-    /// thumb on every draw, so it follows live theme changes. The glyph is
-    /// inset two pixels from the thumb on each side.
+    /// thumb on every draw, so it follows live theme changes. The glyph spans
+    /// two thirds of the thumb, leaving a clear margin around it.
     pub fn thumb_icon(mut self, name: &str) -> Self {
         self.thumb_icon = Some(crate::icon::handle_for(name));
         self
@@ -407,7 +407,7 @@ impl<'a, Message> Switch<'a, Message> {
     }
 
     fn resolved_thumb_icon_size(&self) -> f32 {
-        (self.geometry.thumb - 4.0).max(0.0)
+        (self.geometry.thumb * 2.0 / 3.0).round().max(0.0)
     }
 
     /// The accessibility [`Semantics`] this switch publishes.
