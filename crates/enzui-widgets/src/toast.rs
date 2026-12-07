@@ -937,6 +937,21 @@ impl<'a, Message: Clone + 'a> EnzToast<'a, Message> {
             }
             w
         };
+        // Small controls need reduced insets to fit the 32px height floor.
+        let padding_y = match self.size {
+            ToastSize::Sm => geom.padding_y.min(4.0),
+            _ => geom.padding_y,
+        };
+        // Trailing controls sit as far in from the end as from the top and
+        // bottom, so their hover washes line up with the toast's rounded
+        // corner instead of floating a text inset away from it.
+        let padding_right = if has_trailing {
+            padding_y.max(4.0)
+        } else {
+            geom.padding_x
+        };
+        // Text keeps the full inset at the end, like at the start.
+        let text_end_inset = (geom.padding_x - padding_right).max(0.0);
         // With a description: the icon, title and dismiss share the first
         // line; the description runs below, aligned with the title, and the
         // actions sit under it at the trailing edge.
@@ -984,7 +999,7 @@ impl<'a, Message: Clone + 'a> EnzToast<'a, Message> {
                             color: Some(resolve_secondary(theme)),
                         }),
                 )
-                .padding(Padding::ZERO.left(icon_slot))
+                .padding(Padding::ZERO.left(icon_slot).right(text_end_inset))
                 .width(Length::Fill);
                 // Actions take their own row under the description, at the
                 // trailing edge: beside it, a long label ("Start fresh (your
@@ -1032,19 +1047,6 @@ impl<'a, Message: Clone + 'a> EnzToast<'a, Message> {
         let border_width = geom.border_width;
         let radius = geom.radius;
         let elevation = geom.elevation;
-        // Small controls need reduced insets to fit the 32px height floor.
-        let padding_y = match self.size {
-            ToastSize::Sm => geom.padding_y.min(4.0),
-            _ => geom.padding_y,
-        };
-        // Trailing controls sit as far in from the end as from the top and
-        // bottom, so their hover washes line up with the toast's rounded
-        // corner instead of floating a text inset away from it.
-        let padding_right = if has_trailing {
-            padding_y.max(4.0)
-        } else {
-            geom.padding_x
-        };
         let toast = container(inner)
             .padding(
                 Padding::new(padding_y)

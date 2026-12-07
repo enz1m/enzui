@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep a toast description's trailing inset as wide as its leading one when the toast has a close button or actions.
 - Save new files through Flatpak Documents portal grants that use opaque IDs or a runtime mount alias.
 
 - Follow the enzimOS shared theme live inside Flatpak through the desktop Settings portal.
