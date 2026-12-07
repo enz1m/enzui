@@ -156,12 +156,13 @@ pub struct ToolbarIconTokens {
     pub pressed_color: Color,
     /// Glyph colour when active + enabled.
     pub active_color: Color,
-    /// Full-strength source glyph colour when disabled, before the widget's
-    /// disabled opacity is composited over its backdrop.
+    /// Source glyph colour when disabled, before the widget's disabled
+    /// opacity is composited over its backdrop.
     ///
-    /// [`from_palette`](Self::from_palette) uses [`Palette::text`]: opacity
-    /// is the complete disabled treatment, so this source must not be
-    /// pre-dimmed — overriding callers supply enabled-strength sources too.
+    /// [`from_palette`](Self::from_palette) uses the enabled rest ink
+    /// ([`Palette::text_muted`]): opacity is the complete disabled treatment,
+    /// so this source must not be pre-dimmed — overriding callers supply
+    /// enabled-strength sources too.
     pub disabled_color: Color,
     /// Fill when active.
     pub active_background: Color,
@@ -202,8 +203,9 @@ impl ToolbarIconTokens {
     /// `button-height - 4 px` (≈32 px chrome) and `icon-sm` (16 px).
     ///
     /// Palette mapping: `icon-color` →
-    /// `text-muted`; `active-color` → `text`; `disabled-color` → `text` as
-    /// the full-strength source for the single disabled-alpha treatment;
+    /// `text-muted`; `active-color` → `text`; `disabled-color` → `text-muted`,
+    /// the enabled rest ink, as the source for the single disabled-alpha
+    /// treatment;
     /// `active-background` → `surface-selected`; `hover-background` → the
     /// shared `overlay_hover()` wash, like every other composited-hover
     /// widget; `pressed-background` → the shared `overlay_pressed()` wash.
@@ -218,10 +220,11 @@ impl ToolbarIconTokens {
             hover_color: p.text_muted,
             pressed_color: p.text_muted,
             active_color: p.text,
-            // Alpha is the complete disabled treatment: feeding the
-            // already-weakened `p.disabled` through it applied the treatment
-            // twice (the framework's worst contrast).
-            disabled_color: p.text,
+            // Alpha is the complete disabled treatment over the enabled rest
+            // ink: from the brighter `p.text` a disabled glyph was barely
+            // dimmer than an enabled one, and the already-weakened
+            // `p.disabled` applied the treatment twice.
+            disabled_color: p.text_muted,
             // The toggled state is the
             // persistent-selection role, so read `surface_selected`, not the
             // raw `selected` alias (identical by default; distinct once a
