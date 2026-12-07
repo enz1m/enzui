@@ -175,6 +175,9 @@ enum Kind<'a, Message> {
     Action {
         value: Cow<'a, str>,
         on_click: Message,
+        /// The trailing glyph: forward for a drill-in, down or up for a
+        /// disclosure that expands in place.
+        chevron: &'static str,
     },
     Switch {
         checked: bool,
@@ -334,6 +337,22 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
         self.kind = Some(Kind::Action {
             value: value.into(),
             on_click,
+            chevron: "navigation.forward",
+        });
+        self
+    }
+    /// Disclosure kind for a row that expands or collapses content in place,
+    /// such as "Show 3 more": whole-row button plus a down chevron, or an up
+    /// chevron once `expanded`, instead of the drill-in arrow.
+    pub fn disclosure(mut self, expanded: bool, on_click: Message) -> Self {
+        self.kind = Some(Kind::Action {
+            value: Cow::Borrowed(""),
+            on_click,
+            chevron: if expanded {
+                "navigation.up"
+            } else {
+                "navigation.down"
+            },
         });
         self
     }
@@ -578,7 +597,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
         let is_custom_control = matches!(kind, Some(Kind::Control { .. }));
         let is_switch = matches!(kind, Some(Kind::Switch { .. }));
         match kind {
-            Some(Kind::Action { value, .. }) => {
+            Some(Kind::Action { value, chevron, .. }) => {
                 if !value.is_empty() {
                     trailing_children.push(
                         enz_text(value.into_owned())
@@ -598,7 +617,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 } else {
                     TextTone::Disabled
                 };
-                let chevron = crate::icon::enz_icon("navigation.forward")
+                let chevron = crate::icon::enz_icon(chevron)
                     .size(t.chevron_size)
                     .tint_resolved(move |theme: &iced::Theme| {
                         let p = crate::theme_lookup::palette(theme);
