@@ -171,10 +171,21 @@ impl PlayerInterface {
             let _ = map.insert("mpris:length".to_owned(), v);
         }
 
-        if let Some(title) = props.title.as_ref()
-            && let Ok(v) = Value::from(title.clone()).try_to_owned()
+        for (key, text) in [
+            ("xesam:title", props.title),
+            ("xesam:album", props.album),
+            ("mpris:artUrl", props.art_url),
+        ] {
+            if let Some(text) = text
+                && let Ok(value) = Value::from(text).try_to_owned()
+            {
+                map.insert(key.to_owned(), value);
+            }
+        }
+        if !props.artists.is_empty()
+            && let Ok(value) = Value::from(props.artists).try_to_owned()
         {
-            let _ = map.insert("xesam:title".to_owned(), v);
+            map.insert("xesam:artist".to_owned(), value);
         }
 
         map

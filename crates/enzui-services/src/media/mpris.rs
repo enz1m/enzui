@@ -222,6 +222,12 @@ pub struct MprisProperties {
     pub can_go_previous: bool,
     /// The redacted source title; paths and URL credentials are never published on the session bus.
     pub title: Option<String>,
+    /// `xesam:artist` names supplied by the caller.
+    pub artists: Vec<String>,
+    /// `xesam:album` supplied by the caller.
+    pub album: Option<String>,
+    /// Public artwork URL supplied by the caller, without credentials.
+    pub art_url: Option<String>,
     /// The generation these properties describe, so a caller can tell whether a
     /// published set is stale.
     pub generation: Generation,
@@ -262,6 +268,9 @@ impl MprisProperties {
                 .source
                 .as_ref()
                 .map(enzui_core::media::MediaSource::redacted),
+            artists: Vec::new(),
+            album: None,
+            art_url: None,
             generation: snap.generation,
         }
     }
