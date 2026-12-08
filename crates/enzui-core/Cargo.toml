@@ -47,7 +47,7 @@ enzui-test-support = { workspace = true, optional = true }
 # vocabulary stays renderer- and platform-neutral; the winit adapter turns it
 # on to build the AT-SPI tree. Version matches the vendored iced's
 # accesskit_winit 0.34, which depends on accesskit 0.25.
-accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "853f04b9dd27a6768d1f20069a98a13d4d718dc0", version = "0.25", optional = true }
+accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.25", optional = true }
 image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg"] }
 roxmltree = { version = "0.20", optional = true }
 usvg = { version = "0.45", optional = true, default-features = false }
@@ -123,7 +123,7 @@ iced_winit = { workspace = true, features = ["x11", "wayland"] }
 # remain runnable from this workspace. Its explicit Tokio selection shadows the
 # product edge during core's tests without changing accesskit_unix's upstream
 # async-io default; product code reaches the protocol solely through iced_winit.
-accesskit_unix = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "853f04b9dd27a6768d1f20069a98a13d4d718dc0", version = "0.24.1", default-features = false, features = ["tokio"] }
+accesskit_unix = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.24.1", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 proc-macro2 = "1"
@@ -140,7 +140,7 @@ enzui-test-support = { workspace = true }
 # compile staged sync/rename and parent sync to their plain filesystem
 # operations with no test hook.
 enzui-security = { workspace = true, features = ["fault-injection", "secret-observer"] }
-iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df", version = "0.15.0-dev", default-features = false, features = [
+iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8f9c31a8fce8b21672da9c7f4cfa3d30146db41b", version = "0.15.0-dev", default-features = false, features = [
     "tiny-skia",
     "x11",
     "wayland",
@@ -148,7 +148,7 @@ iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbe
 # `collect::frame`'s unit tests build a `responsive` view to prove the
 # size argument reaches layout. `iced_widget` does not depend on this crate, so
 # there is no dependency cycle.
-iced_widget = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df", version = "0.15.0-dev" }
+iced_widget = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8f9c31a8fce8b21672da9c7f4cfa3d30146db41b", version = "0.15.0-dev" }
 
 [[test]]
 name = "desktop_notification_portal"
