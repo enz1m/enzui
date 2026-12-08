@@ -68,6 +68,22 @@ fn test_config() -> AudioServiceConfig {
     }
 }
 
+#[test]
+fn a_paused_pipeline_confirms_seek_without_periodic_polling() {
+    let scratch = ScratchDir::new("audio-paused-seek");
+    let wav = generate_test_wav(&scratch, "seekable", 140);
+    let mut fixture = NativeFixture::load(&wav);
+    assert_eq!(fixture.inspect().state, gst::State::Paused);
+    let target = Duration::from_secs(2);
+    fixture.send(MediaCommand::Seek(target));
+    let event = wait_for_event(&fixture.events, TEST_TIMEOUT, |event| {
+        event.generation == fixture.generation
+            && matches!(event.kind, MediaEventKind::PositionDiscontinuity(_))
+    }).expect("paused seek confirmation");
+    assert!(matches!(event.kind, MediaEventKind::PositionDiscontinuity(position)
+        if position.abs_diff(target) < Duration::from_millis(100)));
+}
+
 struct NativeFixture {
     service: AudioService,
     events: AudioEventReceiver,
@@ -122,8 +138,7 @@ impl NativeFixture {
     fn inspect(&self) -> NativePlayback {
         let (reply, result) = std::sync::mpsc::sync_channel(1);
         self.service
-            .cmd_tx
-            .try_send(AudioCommand {
+            .enqueue(AudioCommand {
                 generation: self.generation,
                 kind: AudioCommandKind::InspectNative(reply),
             })
@@ -135,8 +150,7 @@ impl NativeFixture {
 
     fn reset_audio_measurement(&self) {
         self.service
-            .cmd_tx
-            .try_send(AudioCommand {
+            .enqueue(AudioCommand {
                 generation: self.generation,
                 kind: AudioCommandKind::ResetNativeAudio,
             })

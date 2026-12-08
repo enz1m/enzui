@@ -851,6 +851,17 @@ pub struct AudioService {
 }
 
 impl AudioService {
+    fn enqueue(&self, command: AudioCommand) -> Result<(), LoadRefused> {
+        let result = self.cmd_tx.try_send(command);
+        if let Some(worker) = &self.thread {
+            worker.thread().unpark();
+        }
+        result.map_err(|error| match error {
+            std::sync::mpsc::TrySendError::Full(_) => LoadRefused::ChannelFull,
+            std::sync::mpsc::TrySendError::Disconnected(_) => LoadRefused::Disconnected,
+        })
+    }
+
     /// Creates a new audio service starting at [`Generation::FIRST`].
     ///
     /// # Errors
@@ -930,7 +941,7 @@ impl AudioService {
         let next = self.generation.next();
         let new_cancel = Arc::new(AtomicBool::new(false));
         // Refused admission must leave the prior generation uncancelled.
-        match self.cmd_tx.try_send(AudioCommand {
+        match self.enqueue(AudioCommand {
             generation: next,
             kind: AudioCommandKind::Load {
                 source,
@@ -944,8 +955,7 @@ impl AudioService {
                 self.generation_cancel = new_cancel;
                 Ok(next)
             }
-            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(LoadRefused::ChannelFull),
-            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(LoadRefused::Disconnected),
+            Err(error) => Err(error),
         }
     }
 
@@ -977,7 +987,7 @@ impl AudioService {
         };
         let new_cancel = Arc::new(AtomicBool::new(false));
         // Enqueue first; nothing is mutated until admission succeeds.
-        match self.cmd_tx.try_send(AudioCommand {
+        match self.enqueue(AudioCommand {
             generation: target,
             kind: AudioCommandKind::Load {
                 source: source.clone(),
@@ -992,8 +1002,7 @@ impl AudioService {
                 state.replace_source_at(source, target);
                 Ok(target)
             }
-            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(LoadRefused::ChannelFull),
-            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(LoadRefused::Disconnected),
+            Err(error) => Err(error),
         }
     }
 
@@ -1031,8 +1040,7 @@ impl AudioService {
             | MediaCommand::ToggleShuffle
             | MediaCommand::CycleRepeat => return Err(SendError::Unsupported),
         };
-        self.cmd_tx
-            .try_send(AudioCommand {
+        self.enqueue(AudioCommand {
                 generation: request.generation,
                 kind,
             })
@@ -1059,8 +1067,7 @@ impl AudioService {
         if self.stop.load(Ordering::Acquire) {
             return Err(SendError::ChannelUnavailable);
         }
-        self.cmd_tx
-            .try_send(AudioCommand {
+        self.enqueue(AudioCommand {
                 generation,
                 kind: AudioCommandKind::SetEffects(effects),
             })
@@ -1114,7 +1121,7 @@ impl AudioService {
     pub fn begin_shutdown(&mut self) -> bool {
         self.stop.store(true, Ordering::Release);
         self.generation_cancel.store(true, Ordering::Release);
-        let _ = self.cmd_tx.try_send(AudioCommand {
+        let _ = self.enqueue(AudioCommand {
             generation: self.generation,
             kind: AudioCommandKind::Shutdown,
         });

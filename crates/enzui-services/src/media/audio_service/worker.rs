@@ -20,16 +20,7 @@ pub(super) fn audio_worker_loop(
             drain_pending_commands_on_shutdown(&cmd_rx, &evt_tx);
             break;
         }
-        // Without a live pipeline, shutdown wakes the blocking receive.
-        let received = if pipeline_state.is_some() {
-            cmd_rx.recv_timeout(config.bus_poll_interval)
-        } else {
-            cmd_rx
-                .recv()
-                .map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
-        };
-
-        match received {
+        match cmd_rx.try_recv() {
             Ok(cmd) => {
                 if stop.load(Ordering::Acquire) {
                     // Shutdown can win after recv dequeues an accepted command.
@@ -166,6 +157,7 @@ pub(super) fn audio_worker_loop(
                                     });
                                 } else {
                                     live.pending_seek.store(true, Ordering::Release);
+                                    poll_position(live, current_generation, &evt_tx);
                                 }
                             }
                             _ => refuse_no_live_pipeline(current_generation, "seek", &evt_tx),
@@ -270,14 +262,27 @@ pub(super) fn audio_worker_loop(
                     }
                 }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                if let Some(live) = &pipeline_state
+                    && live.bus.have_pending()
+                {
+                    // Drain queued native messages before sleeping.
+                } else if pipeline_state.as_ref().is_some_and(|live| {
+                    live.pipeline.current_state() == gst::State::Playing
+                }) {
+                    thread::park_timeout(config.bus_poll_interval);
+                } else {
+                    thread::park();
+                }
+            }
         }
 
         let terminal_after_bus = if let Some(live) = &pipeline_state {
             poll_bus(live, current_generation, &evt_tx, &stop, &config);
             let terminal = live.is_terminal();
             if !terminal
+                && live.pipeline.current_state() == gst::State::Playing
                 && !stop.load(Ordering::Acquire)
                 && last_position_poll.elapsed() >= config.position_poll_interval
             {
@@ -499,6 +504,7 @@ impl crate::media::remote_gate::CancelView for CombinedCancel {
 
 pub(super) struct LivePipeline {
     pipeline: gst::Pipeline,
+    bus: gst::Bus,
     equalizer_element: Option<gst::Element>,
     processing_volume_element: gst::Element,
     volume_element: gst::Element,
@@ -670,6 +676,17 @@ pub(super) fn build_audio_pipeline(
         .map(|_| Arc::new(Mutex::new(None::<Result<(), MediaError>>)));
     let payload = pinned_proxy.as_ref().map(|_| PayloadCounter::new());
     let pipeline = gst::Pipeline::new();
+    let bus = gst::Bus::new();
+    let queued_bus = bus.clone();
+    let worker = thread::current();
+    if let Some(native_bus) = pipeline.bus() {
+        native_bus.set_sync_handler(move |_, message| {
+            if queued_bus.post(message.clone()).is_ok() {
+                worker.unpark();
+            }
+            gst::BusSyncReply::Drop
+        });
+    }
     let decode = gst::ElementFactory::make("uridecodebin")
         .property("uri", &uri)
         .build()
@@ -878,7 +895,6 @@ pub(super) fn build_audio_pipeline(
 
     {
         let deadline = Instant::now() + config.preroll_timeout;
-        let bus = pipeline.bus();
         loop {
             if is_cancelled(stop, gen_cancel) {
                 let _ = pipeline.set_state(gst::State::Null);
@@ -888,9 +904,7 @@ pub(super) fn build_audio_pipeline(
             if current == gst::State::Paused && pending == gst::State::VoidPending {
                 break;
             }
-            if let Some(ref b) = bus
-                && let Some(msg) = b.timed_pop(gst::ClockTime::ZERO)
-            {
+            if let Some(msg) = bus.timed_pop(gst::ClockTime::ZERO) {
                 let src_name = msg.src().map(|s| s.name().to_string());
                 if let gst::MessageView::Error(err) = msg.view() {
                     let glib_err = err.error();
@@ -911,6 +925,7 @@ pub(super) fn build_audio_pipeline(
 
     Ok(LivePipeline {
         pipeline,
+        bus,
         equalizer_element: equalizer,
         processing_volume_element: processing_volume,
         volume_element: volume,
@@ -1020,9 +1035,6 @@ pub(super) fn poll_bus(
     stop: &AtomicBool,
     config: &AudioServiceConfig,
 ) {
-    let Some(bus) = live.pipeline.bus() else {
-        return;
-    };
     for _ in 0..config.max_bus_messages_per_cycle {
         if stop.load(Ordering::Acquire) {
             return;
@@ -1030,7 +1042,7 @@ pub(super) fn poll_bus(
         if live.is_terminal() {
             return;
         }
-        let Some(msg) = bus.timed_pop(gst::ClockTime::ZERO) else {
+        let Some(msg) = live.bus.timed_pop(gst::ClockTime::ZERO) else {
             break;
         };
         let src_name = msg.src().map(|s| s.name().to_string());
@@ -1085,6 +1097,9 @@ pub(super) fn poll_bus(
                             }
                             // Stop passes through Paused before its confirmed Ready outcome.
                             if !live.is_stop_debounced() {
+                                if sc.old() == gst::State::Playing {
+                                    poll_position(live, generation, evt_tx);
+                                }
                                 evt_tx.send(MediaEvent {
                                     generation,
                                     kind: MediaEventKind::StateChanged(PlaybackState::Paused),
@@ -1101,6 +1116,12 @@ pub(super) fn poll_bus(
                         _ => {}
                     }
                 }
+            }
+            gst::MessageView::AsyncDone(_)
+                if live.pending_seek.load(Ordering::Acquire)
+                    && msg.src().is_some_and(|src| src == live.pipeline.upcast_ref::<gst::Object>()) =>
+            {
+                poll_position(live, generation, evt_tx);
             }
             gst::MessageView::DurationChanged(_) => {
                 let caps = live.query_capabilities();
