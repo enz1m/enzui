@@ -12,6 +12,7 @@ pub(super) fn audio_worker_loop(
 ) {
     let mut pipeline_state: Option<LivePipeline> = None;
     let mut current_generation = Generation::FIRST;
+    let mut crossing_from = None;
     let mut last_position_poll = Instant::now();
 
     loop {
@@ -28,17 +29,22 @@ pub(super) fn audio_worker_loop(
                     drain_pending_commands_on_shutdown(&cmd_rx, &evt_tx);
                     break;
                 }
+                if cmd.generation == current_generation {
+                    crossing_from = None;
+                }
                 match cmd.kind {
                     AudioCommandKind::Load {
                         source,
                         cancel,
                         controls,
+                        gapless,
                     } => {
                         if let Some(live) = pipeline_state.take() {
                             live.reset_stop_debounce();
                             live.shutdown();
                         }
                         current_generation = cmd.generation;
+                        crossing_from = None;
                         let gen_cancel = cancel;
                         let prepared =
                             prepare_source_worker(&source, &config.gate, &stop, &gen_cancel);
@@ -50,6 +56,7 @@ pub(super) fn audio_worker_loop(
                                     &stop,
                                     &gen_cancel,
                                     controls,
+                                    gapless,
                                 ) {
                                     Ok(live) => {
                                         let capabilities = live.query_capabilities();
@@ -83,7 +90,7 @@ pub(super) fn audio_worker_loop(
                         }
                     }
                     AudioCommandKind::Play => {
-                        if cmd.generation != current_generation {
+                        if cmd.generation != current_generation && crossing_from != Some(cmd.generation) {
                             continue;
                         }
                         match &pipeline_state {
@@ -112,7 +119,7 @@ pub(super) fn audio_worker_loop(
                         }
                     }
                     AudioCommandKind::Pause => {
-                        if cmd.generation != current_generation {
+                        if cmd.generation != current_generation && crossing_from != Some(cmd.generation) {
                             continue;
                         }
                         match &pipeline_state {
@@ -131,12 +138,25 @@ pub(super) fn audio_worker_loop(
                         }
                     }
                     AudioCommandKind::Stop => {
-                        if cmd.generation != current_generation {
+                        if cmd.generation != current_generation && crossing_from != Some(cmd.generation) {
                             continue;
                         }
                         match &pipeline_state {
                             Some(live) if !live.is_terminal() => {
-                                run_stop_transaction(live, current_generation, &config, &evt_tx);
+                                if live.gapless.as_ref().is_some_and(|stage| !stage.update(None)) {
+                                    // The decoder URI already points at the successor.
+                                    live.mark_terminal();
+                                    evt_tx.send(MediaEvent {
+                                        generation: current_generation,
+                                        kind: MediaEventKind::PositionDiscontinuity(Duration::ZERO),
+                                    });
+                                    evt_tx.send(MediaEvent {
+                                        generation: current_generation,
+                                        kind: MediaEventKind::StateChanged(PlaybackState::Stopped),
+                                    });
+                                } else {
+                                    run_stop_transaction(live, current_generation, &config, &evt_tx);
+                                }
                             }
                             _ => refuse_no_live_pipeline(current_generation, "stop", &evt_tx),
                         }
@@ -265,6 +285,7 @@ pub(super) fn audio_worker_loop(
             Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 if let Some(live) = &pipeline_state
+                    && config.max_bus_messages_per_cycle != 0
                     && live.bus.have_pending()
                 {
                     // Drain queued native messages before sleeping.
@@ -279,7 +300,11 @@ pub(super) fn audio_worker_loop(
         }
 
         let terminal_after_bus = if let Some(live) = &pipeline_state {
-            poll_bus(live, current_generation, &evt_tx, &stop, &config);
+            let previous = current_generation;
+            poll_bus(live, &mut current_generation, &evt_tx, &stop, &config);
+            if previous != current_generation {
+                crossing_from = Some(previous);
+            }
             let terminal = live.is_terminal();
             if !terminal
                 && live.pipeline.current_state() == gst::State::Playing
@@ -505,6 +530,7 @@ impl crate::media::remote_gate::CancelView for CombinedCancel {
 pub(super) struct LivePipeline {
     pipeline: gst::Pipeline,
     bus: gst::Bus,
+    gapless: Option<Arc<Gapless>>,
     equalizer_element: Option<gst::Element>,
     processing_volume_element: gst::Element,
     volume_element: gst::Element,
@@ -668,6 +694,7 @@ pub(super) fn build_audio_pipeline(
     stop: &Arc<AtomicBool>,
     gen_cancel: &Arc<AtomicBool>,
     controls: SourceControls,
+    gapless: Option<Arc<Gapless>>,
 ) -> Result<LivePipeline, MediaError> {
     let uri = crate::media::gst_worker::pipeline_uri(source)?;
     let pinned_proxy = source.approved().map(PinnedProxy::start).transpose()?;
@@ -687,10 +714,20 @@ pub(super) fn build_audio_pipeline(
             gst::BusSyncReply::Drop
         });
     }
-    let decode = gst::ElementFactory::make("uridecodebin")
+    let decoder_factory = if gapless.is_some() { "uridecodebin3" } else { "uridecodebin" };
+    let decode = gst::ElementFactory::make(decoder_factory)
         .property("uri", &uri)
         .build()
-        .map_err(|_| missing_element("uridecodebin"))?;
+        .map_err(|_| missing_element(decoder_factory))?;
+    if let Some(stage) = &gapless {
+        let stage = Arc::clone(stage);
+        decode.connect("about-to-finish", false, move |values| {
+            if let Some(decoder) = values.first().and_then(|value| value.get::<gst::Element>().ok()) {
+                stage.claim(&decoder);
+            }
+            None
+        });
+    }
 
     if let Some(approved) = source.approved() {
         crate::media::gst_worker::apply_stream_budget(&decode, approved)?;
@@ -845,22 +882,69 @@ pub(super) fn build_audio_pipeline(
         .link(&audiosink)
         .map_err(|_| backend_error("link user volume→autoaudiosink"))?;
 
-    let convert_weak = audioconvert.downgrade();
+    if let Some(stage) = &gapless
+        && let Some(sink_pad) = audioconvert.static_pad("sink")
+    {
+        let bus = bus.clone();
+        let worker = thread::current();
+        let stage = Arc::clone(stage);
+        let processing_volume = processing_volume.downgrade();
+        let group = Mutex::new(None);
+        sink_pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, probe| {
+            let advanced = if let Some(gst::EventView::StreamStart(stream)) = probe.event().map(|event| event.view())
+                && let Some(id) = stream.group_id()
+            {
+                let mut group = group.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                group.replace(id).is_some_and(|previous| previous != id)
+            } else {
+                false
+            };
+            if advanced && let Some(effects) = stage.committed_effects() {
+                if let Some(volume) = processing_volume.upgrade() {
+                    volume.set_property("volume-full-range", effects.processing_gain());
+                }
+                let message = gst::message::Application::new(
+                    gst::Structure::new_empty(gapless::STREAM_ADVANCED),
+                );
+                if bus.post(message).is_ok() {
+                    worker.unpark();
+                }
+            }
+            gst::PadProbeReturn::Ok
+        });
+    }
+    let decoder_sink = if gapless.is_some() {
+        // Each URI starts its timestamps at zero; align it to the shared sink clock.
+        let synchronizer = gst::ElementFactory::make("streamsynchronizer")
+            .build()
+            .map_err(|_| missing_element("streamsynchronizer"))?;
+        pipeline.add(&synchronizer)
+            .map_err(|_| backend_error("could not add the audio stream synchronizer"))?;
+        let sink = synchronizer.request_pad_simple("sink_%u")
+            .ok_or_else(|| backend_error("could not allocate the audio sync pad"))?;
+        synchronizer.link(&audioconvert)
+            .map_err(|_| backend_error("could not link the audio stream synchronizer"))?;
+        sink
+    } else {
+        audioconvert.static_pad("sink")
+            .ok_or_else(|| backend_error("audio converter has no sink pad"))?
+    };
+    let decoder_sink = decoder_sink.downgrade();
+    let exposes_audio_pad_name = gapless.is_some();
     decode.connect_pad_added(move |_, pad| {
-        let Some(convert) = convert_weak.upgrade() else {
+        let Some(sink) = decoder_sink.upgrade() else {
             return;
         };
-        let Some(mt) = pad
-            .current_caps()
-            .and_then(|c| c.structure(0).map(|s| s.name().to_string()))
-        else {
-            return;
+        let audio_pad = if exposes_audio_pad_name {
+            // uridecodebin3 announces its output before the caps event arrives.
+            pad.name().starts_with("audio_")
+        } else {
+            pad.current_caps()
+                .and_then(|caps| caps.structure(0).map(|s| s.name().starts_with("audio/")))
+                .unwrap_or(false)
         };
-        if mt.starts_with("audio/")
-            && let Some(sp) = convert.static_pad("sink")
-            && !sp.is_linked()
-        {
-            let _ = pad.link(&sp);
+        if audio_pad && !sink.is_linked() {
+            let _ = pad.link(&sink);
         }
     });
 
@@ -926,6 +1010,7 @@ pub(super) fn build_audio_pipeline(
     Ok(LivePipeline {
         pipeline,
         bus,
+        gapless,
         equalizer_element: equalizer,
         processing_volume_element: processing_volume,
         volume_element: volume,
@@ -1030,7 +1115,7 @@ pub(super) fn require_typed_readwrite_property(
 
 pub(super) fn poll_bus(
     live: &LivePipeline,
-    generation: Generation,
+    current_generation: &mut Generation,
     evt_tx: &EventSender,
     stop: &AtomicBool,
     config: &AudioServiceConfig,
@@ -1046,6 +1131,7 @@ pub(super) fn poll_bus(
             break;
         };
         let src_name = msg.src().map(|s| s.name().to_string());
+        let generation = *current_generation;
         match msg.view() {
             gst::MessageView::Eos(_) => {
                 evt_tx.send(MediaEvent {
@@ -1122,6 +1208,27 @@ pub(super) fn poll_bus(
                     && msg.src().is_some_and(|src| src == live.pipeline.upcast_ref::<gst::Object>()) =>
             {
                 poll_position(live, generation, evt_tx);
+            }
+            gst::MessageView::Application(_)
+                if msg.structure().is_some_and(|structure| structure.name() == gapless::STREAM_ADVANCED) =>
+            {
+                if let Some((source, occurrence)) = live.gapless.as_ref().and_then(|stage| stage.advance()) {
+                    let next_generation = generation.next();
+                    *current_generation = next_generation;
+                    *live.last_position.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                    live.pending_seek.store(false, Ordering::Release);
+                    evt_tx.send(MediaEvent {
+                        generation,
+                        kind: MediaEventKind::SourceAdvanced { source, next_generation, occurrence },
+                    });
+                    evt_tx.send(MediaEvent {
+                        generation: next_generation,
+                        kind: MediaEventKind::SourceReady {
+                            capabilities: live.query_capabilities(),
+                            duration: live.pipeline.query_duration::<gst::ClockTime>().map(clock_time_to_duration),
+                        },
+                    });
+                }
             }
             gst::MessageView::DurationChanged(_) => {
                 let caps = live.query_capabilities();

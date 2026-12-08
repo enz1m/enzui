@@ -30,7 +30,7 @@ pub mod video_service;
 pub use audio_service::{
     AUDIO_EQUALIZER_BAND_COUNT, AUDIO_REAPER_CAPACITY, AudioEffects, AudioEffectsError,
     AudioEventReceiver, AudioService, AudioServiceConfig, AudioServiceWake,
-    COMMAND_CHANNEL_CAPACITY, EVENT_CHANNEL_CAPACITY, LoadRefused, MAX_EQUALIZER_GAIN_DB,
+    COMMAND_CHANNEL_CAPACITY, EVENT_CHANNEL_CAPACITY, LoadRefused, LocalSuccessor, MAX_EQUALIZER_GAIN_DB,
     MAX_PROCESSING_GAIN, MIN_EQUALIZER_GAIN_DB, MIN_PROCESSING_GAIN, ReaperSnapshot, SendError,
     audio_reaper_snapshot,
 };

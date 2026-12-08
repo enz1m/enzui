@@ -303,6 +303,15 @@ pub enum MediaEventKind {
         /// The total duration, if known.
         duration: Option<Duration>,
     },
+    /// The backend began the prepared successor without stopping playback.
+    SourceAdvanced {
+        /// Successor source.
+        source: MediaSource,
+        /// The successor generation reserved by the backend.
+        next_generation: Generation,
+        /// Caller-supplied identity for the queued occurrence.
+        occurrence: u64,
+    },
     /// Playback state changed.
     StateChanged(PlaybackState),
     /// The playback position was updated.
@@ -545,7 +554,12 @@ impl MediaState {
         if event.generation != self.generation {
             return false;
         }
-        self.reduced.apply_event(&event.kind);
+        if let MediaEventKind::SourceAdvanced { source, next_generation, .. } = &event.kind {
+            self.replace_source_at(source.clone(), *next_generation);
+            self.reduced.apply_event(&MediaEventKind::StateChanged(PlaybackState::Playing));
+        } else {
+            self.reduced.apply_event(&event.kind);
+        }
         true
     }
 

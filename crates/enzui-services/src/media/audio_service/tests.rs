@@ -498,3 +498,42 @@ fn mpris_seek_backend_default_drain_preserves_confirmed_discontinuities() {
         thread::sleep(Duration::from_millis(5));
     }
 }
+
+#[test]
+fn gapless_local_successor_advances_without_an_end_of_stream_between_tracks() {
+    let scratch = ScratchDir::new("audio-gapless");
+    let first = generate_test_wav(&scratch, "first", 44);
+    let next = generate_sine_wav(&scratch, "successor", 80, 660);
+    let (mut service, events) = AudioService::new(test_config()).unwrap();
+    let mut state = MediaState::new();
+    let generation = service.load_local_gapless_into(
+        first, &mut state,
+        Some(LocalSuccessor { path: next.clone(), occurrence: 42, effects: AudioEffects::FLAT }),
+    ).unwrap();
+    wait_for_event(&events, TEST_TIMEOUT, |event| {
+        event.generation == generation && matches!(event.kind, MediaEventKind::SourceReady { .. })
+    }).expect("first track prerolls");
+    service.send(&state.dispatch(&MediaCommand::Play)).unwrap();
+
+    let handoff = wait_for_event(&events, TEST_TIMEOUT, |event| {
+        assert!(!matches!(event.kind, MediaEventKind::StateChanged(PlaybackState::EndOfStream)));
+        matches!(event.kind, MediaEventKind::SourceAdvanced { .. })
+    }).expect("second track starts in the live pipeline");
+    assert_eq!(handoff.generation, generation);
+    assert_eq!(
+        handoff.kind,
+        MediaEventKind::SourceAdvanced {
+            source: MediaSource::local(next.clone()),
+            next_generation: generation.next(),
+            occurrence: 42,
+        },
+    );
+    assert!(state.apply(&handoff));
+    service.acknowledge_local_advance(state.generation());
+    assert_eq!(state.snapshot().source, Some(MediaSource::local(next)));
+    service.send(&state.dispatch(&MediaCommand::Pause)).unwrap();
+    wait_for_event(&events, TEST_TIMEOUT, |event| {
+        event.generation == state.generation()
+            && matches!(event.kind, MediaEventKind::StateChanged(PlaybackState::Paused))
+    }).expect("successor accepts playback controls");
+}
