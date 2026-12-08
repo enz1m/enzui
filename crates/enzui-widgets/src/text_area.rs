@@ -906,7 +906,8 @@ impl<'a, Message: Clone + 'a> EnzTextArea<'a, Message> {
             .invalid(self.error_text.is_some())
             .disabled(!self.enabled)
             .read_only(self.read_only)
-            .editable(true);
+            .editable(true)
+            .multiline(true);
         if let Some(name) = self.accessible_name_key() {
             s = s.label(name);
         }

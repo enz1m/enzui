@@ -120,6 +120,8 @@ impl Semantics {
         // `is_heading` also recognizes promoted labels, which retain `Role::Label` before AccessKit conversion.
         let ak_role: AkRole = if self.is_heading() {
             AkRole::Heading
+        } else if self.multiline && self.role == Role::TextInput {
+            AkRole::MultilineTextInput
         } else {
             self.role.into()
         };

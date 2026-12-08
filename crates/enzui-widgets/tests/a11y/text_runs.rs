@@ -301,3 +301,36 @@ fn text_accessibility_reports_selection_direction_and_editability_without_secret
         );
     }
 }
+
+#[test]
+fn a_text_area_is_multiline_and_never_edits_a_bounded_prefix() {
+    use atspi_common::State;
+
+    // Past the value budget, but with every line still in the tree.
+    let long = "word ".repeat(400);
+    let text = [long.as_str(); 8].join("\n");
+    let content = Content::with_text(&text);
+    let area = enz_text_area(&content, |_| Msg::Edited)
+        .label("Notes")
+        .id(Id::new("long-notes"));
+    let (adapter, probe, _map) = publish(area.into(), None);
+    let editable = probe.editable_nodes.lock().expect("probe").clone();
+    assert_eq!(editable.len(), 1, "the area takes edits");
+    let area = adapter.platform_node(editable[0]);
+    let state = area.state();
+    assert!(
+        state.contains(State::MultiLine) && !state.contains(State::SingleLine),
+        "{state:?}"
+    );
+    assert_eq!(area.text_contents().expect("contents"), text);
+
+    // Past the text budget the lines stay out of the tree, so the area offers
+    // no character edits on its value prefix.
+    let huge = [long.as_str(); 40].join("\n");
+    let content = Content::with_text(&huge);
+    let area = enz_text_area(&content, |_| Msg::Edited)
+        .label("Notes")
+        .id(Id::new("huge-notes"));
+    let (_adapter, probe, _map) = publish(area.into(), None);
+    assert!(probe.editable_nodes.lock().expect("probe").is_empty());
+}

@@ -42,6 +42,7 @@ impl Semantics {
             supports_default_action: false,
             adjustable: false,
             editable: false,
+            multiline: false,
             supports_context_menu: false,
             grid_position: None,
             level: None,
@@ -222,6 +223,12 @@ impl Semantics {
     /// Declares whether assistive technology may set this control’s value directly.
     pub fn editable(mut self, editable: bool) -> Self {
         self.editable = editable;
+        self
+    }
+
+    /// Declares a text input that takes several lines of text.
+    pub fn multiline(mut self, multiline: bool) -> Self {
+        self.multiline = multiline;
         self
     }
 

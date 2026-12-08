@@ -67,6 +67,8 @@ pub struct Semantics {
     ///
     /// This is independent of value disclosure, defaults to `false`, and is applied only to roles with a routed value payload.
     pub editable: bool,
+    /// Whether a [`Role::TextInput`] takes several lines of text.
+    pub multiline: bool,
     /// Whether assistive technology may open this control’s context menu.
     pub supports_context_menu: bool,
     /// Position within an enclosing [`Grid`](Role::Grid), for

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish text areas to screen readers as multi-line text, and offer no character edits on an area whose full text is too large for the accessibility tree.
+
 - Dim disabled toolbar icons from the enabled rest ink, so they read clearly dimmer than enabled icons.
 - Add `EnzPreferencesRow::disclosure` for rows that expand in place, such as "Show 3 more", with a down or up chevron instead of the drill-in arrow.
 - Keep a toast description's trailing inset as wide as its leading one when the toast has a close button or actions.
