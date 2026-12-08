@@ -27,14 +27,15 @@ use iced::{Element, Event, Length, Rectangle, Size, touch};
 /// `active_page`.
 #[derive(Debug, Default)]
 pub(super) struct CarouselState {
-    /// A queued focus target to install on the *next* `operate` pass.
+    /// A queued focus target to install on the next `operate` or `update`.
     ///
     /// Set from two sites, consumed once:
     ///
     /// * [`CarouselInput::update`] on an arrow / Home / End that publishes a
-    ///   paging message — the new selected dot's id, so the roving tab stop
-    ///   follows the selection.
-    /// * [`CarouselInput::diff`] on a page change that occurred while the
+    ///   paging message. Focus on the selected dot follows the selection to
+    ///   the new dot. Focus anywhere else in the carousel (the page itself, an
+    ///   arrow button) stays on the same control of the new page.
+    /// * [`CarouselInput::diff`] on any other page change that occurred while the
     ///   strip held keyboard focus — the app's own model update (a `Selected`
     ///   from swipe, a pointer click on a dot, an external
     ///   `focus_button_maybe_with` press) rebuilt the strip with the previous
@@ -42,13 +43,15 @@ pub(super) struct CarouselState {
     ///   unfocus. Without this transfer, focus is silently lost across
     ///   *every* page change, not just arrow-key ones.
     ///
-    /// Consumed by [`CarouselInput::operate`], which walks the child subtree
-    /// with [`operation::focusable::focus`]. That operation is destructive
-    /// against other focusables *inside this subtree*, which is intended:
-    /// the strip is a roving-stop group, so at most one dot
-    /// is focused at a time. It is not run against siblings, because
-    /// `operate` scopes it to `tree.children[0]`.
-    pub(super) pending_focus_target: Option<iced::advanced::widget::Id>,
+    /// Consumed by whichever of [`CarouselInput::operate`] and
+    /// [`CarouselInput::update`] runs first. Both walk only the child subtree,
+    /// so the focus operation, which unfocuses every other focusable it
+    /// visits, cannot reach widgets outside the carousel.
+    pub(super) pending_focus: Option<PendingFocus>,
+    /// The page shown when `pending_focus` was queued. The runtime can run an
+    /// operation pass between the key press and the app's page change, so
+    /// the focus waits until a different page is shown.
+    pub(super) pending_focus_from: Option<PageId>,
     /// The swipe in flight, if any.
     ///
     /// Origin and finger ownership both live in here. Keeping separate
@@ -83,6 +86,16 @@ pub(super) struct CarouselState {
     /// A newly shown page fading in, and the latest presented frame.
     pub(super) page_fade: crate::motion::Swell,
     pub(super) frame_at: Option<iced::time::Instant>,
+}
+
+/// Where keyboard focus goes once the carousel shows a new page.
+#[derive(Debug, Clone)]
+pub(super) enum PendingFocus {
+    /// The new page's indicator.
+    Indicator(iced::advanced::widget::Id),
+    /// The control in the same place as the one that held focus, so the page
+    /// surface, a control on it or an arrow button keeps focus.
+    Place(Rectangle),
 }
 
 /// Pure availability probe: `resolve_request(request)` returns the [`PageId`]
@@ -156,6 +169,76 @@ pub(super) struct CarouselInput<'a, Message> {
 }
 
 impl<Message> CarouselInput<'_, Message> {
+    /// Run `operation` over the carousel's own subtree.
+    fn operate_content(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let Some(child) = layout.children(&tree.children).next() {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                child,
+                viewport,
+                renderer,
+                operation,
+            );
+        }
+    }
+
+    /// Move focus to the queued target inside this subtree, if one is queued.
+    ///
+    /// When the queued control no longer exists (the new page has different
+    /// controls, or there are no indicators), focus falls back to the new
+    /// page's indicator, then to the first focusable in the carousel, so it is
+    /// never dropped.
+    fn install_pending_focus(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) {
+        let state = tree.state.downcast_mut::<CarouselState>();
+        if state.pending_focus_from == state.active_page {
+            return;
+        }
+        let Some(pending) = state.pending_focus.take() else {
+            return;
+        };
+        if let PendingFocus::Place(place) = pending {
+            let mut nearest = Nearest::new(place);
+            self.operate_content(tree, layout, viewport, renderer, &mut nearest);
+            if let Some((index, _)) = nearest.best {
+                let mut focus = FocusNth::new(index);
+                self.operate_content(tree, layout, viewport, renderer, &mut focus);
+                return;
+            }
+        }
+        let target = match pending {
+            PendingFocus::Indicator(id) => Some(id),
+            PendingFocus::Place(_) => self
+                .active_page
+                .as_ref()
+                .map(|page| derive_id(&self.id_prefix, page.as_str())),
+        };
+        if let Some(target) = target {
+            let mut focus = iced::advanced::widget::operation::focusable::focus::<()>(target);
+            self.operate_content(tree, layout, viewport, renderer, &mut focus);
+        }
+        if !tree
+            .children
+            .first()
+            .is_some_and(crate::focus_button::any_focused_in)
+        {
+            let mut focus = FocusNth::new(0);
+            self.operate_content(tree, layout, viewport, renderer, &mut focus);
+        }
+    }
+
     /// Turn a resolved swipe into a published paging message.
     ///
     /// Only [`SwipePhase::Committed`] publishes: `Declined` means the input was
@@ -208,8 +291,8 @@ where
             // unfocus it (the `embedded` arm of `focus_button::widget`'s
             // `operate` drops focus). The transfer must
             // happen *before* `tree.children.clear()` (which drops the state
-            // we are probing) and be consumed on the next `operate` pass
-            // (which happens on the same frame this diff completes).
+            // we are probing). It is consumed by the next `operate` pass or
+            // the next event, whichever comes first.
             //
             // Detection: any `focus_button::State` inside our subtree that
             // reports `is_focused()`. Reuses the crate primitive rather than
@@ -229,8 +312,16 @@ where
                 .children
                 .first()
                 .is_some_and(crate::focus_button::any_focused_in);
-            if let (true, Some(active)) = (strip_had_focus, self.active_page.as_ref()) {
-                state.pending_focus_target = Some(derive_id(&self.id_prefix, active.as_str()));
+            if let (true, None, Some(active)) = (
+                strip_had_focus,
+                state.pending_focus.as_ref(),
+                self.active_page.as_ref(),
+            ) {
+                state.pending_focus = Some(PendingFocus::Indicator(derive_id(
+                    &self.id_prefix,
+                    active.as_str(),
+                )));
+                state.pending_focus_from.clone_from(&state.active_page);
             }
             // Ordering: cancel the in-flight swipe before the
             // new page is adopted. `page_changed` is read from the CURRENT
@@ -280,37 +371,11 @@ where
         operation: &mut dyn Operation,
     ) {
         // Consume a queued focus transfer before delegating to the
-        // caller's operation. This runs before the caller sees the tree, so a
-        // `find_focused` or `count()` pass from the runtime observes the
-        // just-installed focus rather than the stale (empty) one — the
-        // property that keeps Tab traversal ordered when the user pages while
-        // focused. The focus operation walks only OUR subtree
-        // (`tree.children[0]`), so its destructive `_ =>` arm cannot unfocus
-        // a widget outside the carousel.
-        let target = tree
-            .state
-            .downcast_mut::<CarouselState>()
-            .pending_focus_target
-            .take();
-        if let (Some(target), Some(child)) = (target, layout.children(&tree.children).next()) {
-            let mut focus_op = iced::advanced::widget::operation::focusable::focus::<()>(target);
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                child,
-                viewport,
-                renderer,
-                &mut focus_op as &mut dyn Operation,
-            );
-        }
-        if let Some(child) = layout.children(&tree.children).next() {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                child,
-                viewport,
-                renderer,
-                operation,
-            );
-        }
+        // caller's operation, so a `find_focused` or `count()` pass from the
+        // runtime observes the just-installed focus rather than the stale
+        // (empty) one.
+        self.install_pending_focus(tree, layout, viewport, renderer);
+        self.operate_content(tree, layout, viewport, renderer, operation);
     }
 
     fn update(
@@ -331,6 +396,10 @@ where
             } = tree.state.downcast_mut::<CarouselState>();
             page_fade.track(frame_at, event, true, PAGE_FADE_MS, shell);
         }
+        // A page change can arrive between operation passes, and the runtime
+        // runs none before the next event. Install the queued focus here too,
+        // so the next arrow key still finds focus inside the carousel.
+        self.install_pending_focus(tree, layout, viewport, renderer);
         // Content first: an indicator or chrome click belongs to that control,
         // and only an unclaimed press on the page body can begin a swipe.
         if let Some(child) = layout.children(&tree.children).next() {
@@ -353,12 +422,21 @@ where
         // Probe whether any focus_button descendant — the roving tab
         // stop, in practice the selected indicator — currently holds
         // keyboard focus. This is the input to the arrow/Home/End gate
-        // below, and to `state.pending_focus_target`, so it must be sampled
+        // below, and to `state.pending_focus`, so it must be sampled
         // before the mutable state borrow (they alias `tree`).
         let strip_has_focus = tree
             .children
             .first()
             .is_some_and(crate::focus_button::any_focused_in);
+        // Which control holds focus, sampled only for the key events that
+        // can page, since it walks the subtree.
+        let focus_probe = (strip_has_focus
+            && matches!(event, Event::Keyboard(keyboard::Event::KeyPressed { .. })))
+        .then(|| {
+            let mut probe = FocusProbe::default();
+            self.operate_content(tree, layout, viewport, renderer, &mut probe);
+            probe
+        });
         let state = tree.state.downcast_mut::<CarouselState>();
 
         // Pointer focus is EXCLUSIVE. Every focusable decides, from
@@ -565,16 +643,26 @@ where
                 // strictly cheaper than any alternative that clones the
                 // request enum. The target is the id the new selected dot
                 // will publish after the app processes the paging message
-                // and rebuilds. We queue it here (not only in `diff`)
-                // because a keyboard user's focus should follow the arrow
-                // regardless of whether the strip currently holds focus —
-                // the ergonomic property tests observe is "press Right, next
-                // dot is focused".
+                // and rebuilds.
                 let target_id = (self.resolve_request)(&request)
                     .map(|pid| derive_id(&self.id_prefix, pid.as_str()));
+                // Focus on the selected dot follows the selection; focus on
+                // any other control stays on that control. With no focused
+                // control (a pointer-focused carousel), focus goes to the dot.
+                let current_dot = self
+                    .active_page
+                    .as_ref()
+                    .map(|page| derive_id(&self.id_prefix, page.as_str()));
+                let pending = match focus_probe.and_then(|probe| probe.focused) {
+                    Some((bounds, id)) if id.is_none() || id != current_dot => {
+                        Some(PendingFocus::Place(bounds))
+                    }
+                    _ => target_id.map(PendingFocus::Indicator),
+                };
                 if let Some(message) = (self.request)(request) {
-                    if let Some(target_id) = target_id {
-                        state.pending_focus_target = Some(target_id);
+                    if pending.is_some() {
+                        state.pending_focus = pending;
+                        state.pending_focus_from.clone_from(&self.active_page);
                     }
                     shell.publish(message);
                     shell.capture_event();
@@ -660,6 +748,104 @@ where
 impl<'a, Message: Clone + 'a> From<CarouselInput<'a, Message>> for Element<'a, Message> {
     fn from(c: CarouselInput<'a, Message>) -> Self {
         Element::new(c)
+    }
+}
+
+/// Records the bounds and id of the focusable that holds focus.
+#[derive(Default)]
+struct FocusProbe {
+    focused: Option<(Rectangle, Option<iced::advanced::widget::Id>)>,
+}
+
+impl Operation for FocusProbe {
+    fn focusable(
+        &mut self,
+        id: Option<&iced::advanced::widget::Id>,
+        bounds: Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if state.is_focused() {
+            self.focused = Some((bounds, id.cloned()));
+        }
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+}
+
+/// Finds the focusable whose bounds cover the centre of `place` and differ
+/// from it least, by its position in visiting order.
+struct Nearest {
+    place: Rectangle,
+    seen: usize,
+    best: Option<(usize, f32)>,
+}
+
+impl Nearest {
+    fn new(place: Rectangle) -> Self {
+        Self {
+            place,
+            seen: 0,
+            best: None,
+        }
+    }
+}
+
+impl Operation for Nearest {
+    fn focusable(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        bounds: Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if bounds.contains(self.place.center()) {
+            let p = self.place;
+            let distance = (bounds.x - p.x).abs()
+                + (bounds.y - p.y).abs()
+                + (bounds.width - p.width).abs()
+                + (bounds.height - p.height).abs();
+            if self.best.is_none_or(|(_, best)| distance < best) {
+                self.best = Some((self.seen, distance));
+            }
+        }
+        self.seen += 1;
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+}
+
+/// Focuses the focusable at one position and unfocuses the rest.
+struct FocusNth {
+    target: usize,
+    seen: usize,
+}
+
+impl FocusNth {
+    fn new(target: usize) -> Self {
+        Self { target, seen: 0 }
+    }
+}
+
+impl Operation for FocusNth {
+    fn focusable(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        _bounds: Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if self.seen == self.target {
+            state.focus();
+        } else {
+            state.unfocus();
+        }
+        self.seen += 1;
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
     }
 }
 

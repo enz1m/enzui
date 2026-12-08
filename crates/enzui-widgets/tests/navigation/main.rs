@@ -23,6 +23,7 @@
 // Shared harness modules are path-included in each target. Only
 // `widget_population` needs an outer dead-code allowance.
 
+mod carousel_keyboard_paging;
 mod orphan_tab_gate;
 
 mod pane_grid_keyed;
