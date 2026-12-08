@@ -334,3 +334,38 @@ fn a_text_area_is_multiline_and_never_edits_a_bounded_prefix() {
     let (_adapter, probe, _map) = publish(area.into(), None);
     assert!(probe.editable_nodes.lock().expect("probe").is_empty());
 }
+
+#[test]
+fn a_settings_picker_reports_its_current_choice_as_value_text() {
+    let row = enzui_widgets::preferences_row::enz_preferences_row("Window material")
+        .subtitle("How windows are drawn")
+        .id_prefix("control-material")
+        .accessory_width(160.0)
+        .value_menu(
+            "Each app decides",
+            false,
+            Msg::Edited,
+            Msg::Edited,
+            vec![("Each app decides".to_owned(), Msg::Edited)],
+        )
+        .enabled(true);
+    let (adapter, probe, _map) = publish(row.into_element(), None);
+    let nodes = probe.all_nodes.lock().expect("probe").clone();
+    let picker = nodes
+        .iter()
+        .map(|node| adapter.platform_node(*node))
+        .find(|node| {
+            node.role()
+                .is_ok_and(|role| role == atspi_common::Role::ComboBox)
+        })
+        .expect("the picker is published");
+    assert_eq!(picker.name().expect("name"), "Window material");
+    assert_eq!(
+        picker
+            .attributes()
+            .expect("attributes")
+            .get("valuetext")
+            .map(String::as_str),
+        Some("Each app decides")
+    );
+}
