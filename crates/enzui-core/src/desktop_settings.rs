@@ -15,6 +15,10 @@
 //! change; `enzui_widgets::app_setup::run` starts it, so applications need no
 //! code. Nothing polls: without a portal, file values are read once.
 //!
+//! Until the first read finishes, [`current`] answers "no preference". Work
+//! that formats text it cannot redraw later, such as a notification posted at
+//! startup, waits for [`ready`] first.
+//!
 //! | setting | GTK `settings.ini` | Settings portal | effect |
 //! |---|---|---|---|
 //! | middle-click paste | `gtk-enable-primary-paste` | `org.gnome.desktop.interface` `gtk-enable-primary-paste` | [`iced_core::clipboard::set_primary_paste_enabled`] |
@@ -467,17 +471,82 @@ pub fn subscription() -> iced_futures::Subscription<DesktopSettings> {
     iced_futures::subscription::from_recipe(Recipe)
 }
 
+/// How long [`ready`] waits for the Settings portal before it settles for the
+/// values read so far.
+pub const READY_TIMEOUT: Duration = Duration::from_secs(2);
+
+static STARTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+static READY: Mutex<Readiness> = Mutex::new(Readiness {
+    ready: false,
+    waiters: Vec::new(),
+});
+
+struct Readiness {
+    ready: bool,
+    waiters: Vec<iced_futures::futures::channel::oneshot::Sender<()>>,
+}
+
+impl Readiness {
+    fn settle(readiness: &Mutex<Self>) {
+        let mut readiness = readiness.lock().unwrap_or_else(PoisonError::into_inner);
+        readiness.ready = true;
+        for waiter in readiness.waiters.drain(..) {
+            let _ = waiter.send(());
+        }
+    }
+
+    fn wait(
+        readiness: &Mutex<Self>,
+        started: bool,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let receiver = {
+            let mut readiness = readiness.lock().unwrap_or_else(PoisonError::into_inner);
+            (started && !readiness.ready).then(|| {
+                let (sender, receiver) = iced_futures::futures::channel::oneshot::channel();
+                readiness.waiters.push(sender);
+                receiver
+            })
+        };
+        async move {
+            if let Some(receiver) = receiver {
+                let _ = receiver.await;
+            }
+        }
+    }
+}
+
+fn started() -> bool {
+    STARTED.get().copied().unwrap_or(false)
+}
+
+fn mark_ready() {
+    Readiness::settle(&READY);
+}
+
+/// Whether [`current`] holds the desktop's values: the first read finished,
+/// failed, or ran past [`READY_TIMEOUT`]. Also `true` when no reader was
+/// started, since nothing more will arrive.
+#[must_use]
+pub fn is_ready() -> bool {
+    !started() || READY.lock().unwrap_or_else(PoisonError::into_inner).ready
+}
+
+/// Resolves once [`is_ready`] holds, at most [`READY_TIMEOUT`] after the
+/// reader started, so a missing or stalled portal cannot hold it.
+pub fn ready() -> impl std::future::Future<Output = ()> + Send + 'static {
+    Readiness::wait(&READY, started())
+}
+
 /// Starts the background reader: settings files once, then (with
 /// `desktop-settings-portal`) the Settings portal and its change signal. Returns `false`
 /// when the thread could not be started; settings then keep their defaults.
 /// Calling it again does nothing and reports the first outcome.
 pub fn spawn_watcher() -> bool {
-    static STARTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *STARTED.get_or_init(start_watcher)
 }
 
 fn start_watcher() -> bool {
-    std::thread::Builder::new()
+    let started = std::thread::Builder::new()
         .name(String::from("enzui-desktop-settings"))
         .spawn(|| {
             let var = |key: &str| std::env::var_os(key);
@@ -487,8 +556,13 @@ fn start_watcher() -> bool {
             apply(&files);
             #[cfg(feature = "desktop-settings-portal")]
             portal::follow(files);
+            mark_ready();
         })
-        .is_ok()
+        .is_ok();
+    if !started {
+        mark_ready();
+    }
+    started
 }
 
 const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
@@ -852,6 +926,10 @@ mod portal {
             return;
         };
         runtime.block_on(async move {
+            tokio::spawn(async {
+                tokio::time::sleep(super::READY_TIMEOUT).await;
+                super::mark_ready();
+            });
             let Ok(connection) = zbus::Connection::session().await else {
                 return;
             };
@@ -868,6 +946,7 @@ mod portal {
                 };
                 refresh(&proxy, &files, &mut current).await;
                 apply(&current);
+                super::mark_ready();
                 loop {
                     let signal = match select(owners.next(), changes.next()).await {
                         // Read a fresh snapshot before applying changes from the new owner.
@@ -897,6 +976,25 @@ mod portal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readiness_releases_waiters_once_settled() {
+        use iced_futures::futures::FutureExt;
+
+        let readiness = Mutex::new(Readiness {
+            ready: false,
+            waiters: Vec::new(),
+        });
+        assert!(
+            Readiness::wait(&readiness, false).now_or_never().is_some(),
+            "nothing to wait for without a reader"
+        );
+        let mut early = Box::pin(Readiness::wait(&readiness, true));
+        assert!((&mut early).now_or_never().is_none());
+        Readiness::settle(&readiness);
+        assert!(early.now_or_never().is_some());
+        assert!(Readiness::wait(&readiness, true).now_or_never().is_some());
+    }
 
     #[test]
     fn desktop_settings_decode_gtk_kde_and_portal_preferences_with_precedence() {
