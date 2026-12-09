@@ -2302,7 +2302,13 @@ enzui_curl_plugin_init (GstPlugin *plugin)
 gboolean
 enzui_register_bounded_curl_source (void)
 {
-  return gst_plugin_register_static (GST_VERSION_MAJOR, GST_VERSION_MINOR,
+  /* enzUI: registered as made for the GStreamer it runs on, not the one whose
+   * headers built it. GStreamer refuses a plugin for a newer version than its
+   * own, and an app may run on an older one than it was built with (a phone
+   * build on a Flatpak runtime); the element uses nothing newer than 1.14. */
+  guint major, minor, micro, nano;
+  gst_version (&major, &minor, &micro, &nano);
+  return gst_plugin_register_static (major, minor,
       "enzui_bounded_curl", "enzUI bounded HTTPS media source",
       enzui_curl_plugin_init, "1.0", "MIT/X11", "enzUI", "enzUI",
       "https://github.com/GStreamer/gstreamer");
