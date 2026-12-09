@@ -108,10 +108,14 @@ pub const LEADING_CHROME_SHARE: f32 = 0.4;
 /// The most a phone's large title (`phone_large_title`) takes of the band beside actions
 pub const LARGE_TITLE_SHARE: f32 = 0.75;
 
+/// Room a leading control (a header button: Back) takes before a large title, with its gap
+const LARGE_TITLE_LEADING_ALLOWANCE: f32 = 44.0;
+
 /// A large title's share of the band: what its text needs (the window title can't report its
-/// width), so a short title leaves the actions their room and a long one isn't elided for them
-fn large_title_share(chars: usize) -> f32 {
-    let needed = chars as f32 * crate::phone::LARGE_TITLE * 0.6 + 12.0;
+/// width) and the leading controls before it (the share covers both), so a short title leaves
+/// the actions their room and a long one isn't elided for them
+fn large_title_share(chars: usize, leading: usize) -> f32 {
+    let needed = chars as f32 * crate::phone::LARGE_TITLE * 0.6 + 12.0 + leading as f32 * LARGE_TITLE_LEADING_ALLOWANCE;
     let band = crate::phone::window_width().unwrap_or(360.0) - 24.0;
     (needed / band.max(1.0)).clamp(LEADING_CHROME_SHARE, LARGE_TITLE_SHARE)
 }
@@ -953,6 +957,7 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         let has_window_title = title.as_ref().is_some_and(|title| !title.is_empty());
         let large_title_len = title.as_ref().map_or(0, |t| t.chars().count());
 
+        let leading_count = leading.len();
         // ---- slot 0: leading controls (back, sidebar) -----------------
         slots.extend(leading);
 
@@ -1212,7 +1217,7 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         .mirrored(rtl)
         .centring_height(centring_height)
         // a large title is the screen's name: it keeps most of the band, the actions fold first
-        .leading_share(if large { large_title_share(large_title_len) } else { LEADING_CHROME_SHARE })
+        .leading_share(if large { large_title_share(large_title_len, leading_count) } else { LEADING_CHROME_SHARE })
         .height(Length::Fill)
         .into();
         let bar: Element<'a, Message> = match pane_padding {
