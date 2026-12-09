@@ -802,8 +802,14 @@ pub async fn system_transport_with(
     connection: Connection,
     resolver: &enzui_core::app_data::AppDataResolver,
 ) -> Result<Arc<dyn SecretTransport>, CredentialMutationConnectError> {
+    // Mobile: a sandboxed app the Secret Service is visible to (Flatpak's
+    // `--talk-name=org.freedesktop.secrets`: enzimOS Mobile's own apps) keeps
+    // using it. Their credentials were stored there while they ran outside a
+    // sandbox; through the portal they would start from an empty store.
     #[cfg(feature = "secret-portal")]
-    if enzui_core::portal::sandbox::is_sandboxed(evidence) {
+    if enzui_core::portal::sandbox::is_sandboxed(evidence)
+        && !secret_service_visible(&connection).await
+    {
         let transport =
             super::portal::PortalSecretTransport::connect_with(app_id, connection, resolver)
                 .await
@@ -812,6 +818,26 @@ pub async fn system_transport_with(
     }
     let _ = (app_id, evidence, resolver);
     Ok(Arc::new(SecretServiceTransport { connection }))
+}
+
+/// Whether the Secret Service can be reached on `connection`: running, or
+/// startable by the bus. In a Flatpak sandbox the bus proxy shows neither
+/// unless the app may talk to it.
+#[cfg(feature = "secret-portal")]
+async fn secret_service_visible(connection: &Connection) -> bool {
+    const NAME: &str = "org.freedesktop.secrets";
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(connection).await else {
+        return false;
+    };
+    let Ok(name) = zbus::names::BusName::try_from(NAME) else {
+        return false;
+    };
+    if dbus.name_has_owner(name).await.unwrap_or(false) {
+        return true;
+    }
+    dbus.list_activatable_names()
+        .await
+        .is_ok_and(|names| names.iter().any(|n| n.as_str() == NAME))
 }
 
 /// The credential store this process should use for `app_id`

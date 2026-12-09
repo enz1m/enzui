@@ -966,7 +966,9 @@ mod tests {
                 .skip(3)
                 .take_while(|line| line.ends_with(" n "))
                 .collect();
-            assert!(entries.len() > 10, "{table}");
+            // (pages, contents, images and fonts: fewer when one variable font file gives
+            // every weight, as Adwaita Sans does)
+            assert!(entries.len() > 6, "{table}");
             for (number, line) in entries.iter().enumerate() {
                 let offset: usize = line.get(..10).unwrap().parse().unwrap();
                 let expected = format!("{} 0 obj", number + 1);

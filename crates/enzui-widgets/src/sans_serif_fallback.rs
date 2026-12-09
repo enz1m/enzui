@@ -22,14 +22,18 @@ use iced::advanced::graphics::text::cosmic_text::{
 /// Candidates must own an upright proportional face and are favored when the
 /// Normal/Bold shaping probe remains proportional. Other installed families follow
 /// in lexicographic order. Names are matched case-insensitively.
+///
+/// Mobile: Adwaita Sans first, enzimOS Mobile's UI font. The phone's Linux system has none of the
+/// others, but a Flatpak runtime brings DejaVu Sans, so the apps in a sandbox drew in another font
+/// than the shell (the host's fonts are there too, Flatpak shares them).
 pub const SANS_SERIF_PREFERENCES: &[&str] = &[
+    "Adwaita Sans",
     "Fira Sans",
     "Open Sans",
     "DejaVu Sans",
     "Liberation Sans",
     "Noto Sans",
     "Cantarell",
-    "Adwaita Sans",
     "Nimbus Sans",
     "FreeSans",
 ];
