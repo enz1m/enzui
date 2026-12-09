@@ -71,9 +71,15 @@ pub struct EnzWindowTitle {
     heading: Option<HeadingLevel>,
     audit_elision: bool,
     pane_header: bool,
+    large: bool,
 }
 
 impl EnzWindowTitle {
+    /// A phone app's main screen: the large bold title (`phone::LARGE_TITLE`) in a taller band
+    pub fn large(mut self, on: bool) -> Self {
+        self.large = on;
+        self
+    }
     /// Set the subtitle; empty text removes its line and selects the single-line height.
     pub fn subtitle(mut self, s: impl Into<String>) -> Self {
         self.subtitle = s.into();
@@ -193,6 +199,7 @@ impl EnzWindowTitle {
         } else {
             t.height_single
         };
+        let height = if self.large { height.max(crate::phone::LARGE_TITLE + 12.0) } else { height };
 
         let text_align = if self.centered {
             TextAlign::Center
@@ -204,7 +211,9 @@ impl EnzWindowTitle {
         } else {
             Alignment::Start
         };
-        let (title_size, title_weight) = if crate::phone::is_phone()
+        let (title_size, title_weight) = if self.large {
+            (crate::phone::LARGE_TITLE, enzui_theme::WeightRung::Bold)
+        } else if crate::phone::is_phone()
             && self.tokens.is_none()
             && !self.centered
             && self.subtitle.is_empty()
@@ -296,5 +305,6 @@ pub fn enz_window_title(title: impl Into<String>) -> EnzWindowTitle {
         heading: None,
         audit_elision: false,
         pane_header: false,
+        large: false,
     }
 }

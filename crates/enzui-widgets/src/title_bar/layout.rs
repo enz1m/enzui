@@ -89,6 +89,12 @@ impl<'a, Message: 'a> TitlebarLayout<'a, Message> {
         self
     }
 
+    /// The share of the residual a window title keeps beside actions
+    fn leading_share(mut self, share: f32) -> Self {
+        self.policy.leading_share = share;
+        self
+    }
+
     fn mirrored(mut self, mirrored: bool) -> Self {
         self.policy.mirrored = mirrored;
         self

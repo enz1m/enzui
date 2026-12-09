@@ -29,6 +29,11 @@ pub const COMPACT_WIDTH: f32 = 600.0;
 pub const GESTURE_INSET: f32 = 14.0;
 /// A phone app bar's title size (Material 3's top app bar: 22)
 pub const APP_BAR_TITLE: f32 = 22.0;
+/// A phone app's main screen title (its large title: `enz_large_title`, a title bar's
+/// `phone_large_title`)
+pub const LARGE_TITLE: f32 = 30.0;
+/// The band a large title sits in
+pub const LARGE_TITLE_BAR: f32 = 60.0;
 /// Minimum touch target (Material / Apple HIG: 44–48)
 pub const TOUCH: f32 = 48.0;
 /// The smallest a dense surface's icon button gets on a phone (a row's close / action buttons)
@@ -483,7 +488,7 @@ pub fn enz_page_header<'a, Message: Clone + 'a>(
 pub fn enz_large_title<'a, Message: Clone + 'a>(title: impl Into<String>, trailing: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let mut r = row![
         text(title.into())
-            .size(30.0)
+            .size(LARGE_TITLE)
             .font(Font { weight: iced::font::Weight::Bold, ..Font::DEFAULT })
             .width(Length::Fill)
             .style(|theme: &iced::Theme| text::Style { color: Some(palette(theme).text) })
@@ -493,7 +498,8 @@ pub fn enz_large_title<'a, Message: Clone + 'a>(title: impl Into<String>, traili
     for t in trailing {
         r = r.push(t);
     }
-    container(r).padding(Padding { top: 8.0, right: 8.0, bottom: 6.0, left: 16.0 }).width(Length::Fill).into()
+    // (on the same line as a title bar's `phone_large_title`)
+    container(r).padding(Padding { top: 0.0, right: 8.0, bottom: 6.0, left: 16.0 }).width(Length::Fill).into()
 }
 
 /// Horizontal chips to pick a sub-section (what a desktop sidebar listed), scrolls sideways

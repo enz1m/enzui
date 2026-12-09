@@ -57,6 +57,8 @@ pub const DEFAULT_TITLEBAR_HEIGHT: f32 = 44.0;
 pub const DEFAULT_TITLEBAR_PADDING_X: f32 = 12.0;
 /// A phone's app bar: the inset after its last action (Material's 4 dp beside 48 dp icon buttons)
 pub const PHONE_TRAILING_INSET: f32 = 4.0;
+/// Actions kept beside a phone's large title (`phone_large_title`); the rest fold
+pub const LARGE_TITLE_INLINE_ACTIONS: usize = 2;
 
 /// Horizontal padding of a bar used as a pane header (the shell's
 /// `sidebar_titlebar`): the sidebar's content rail, so the header title starts
@@ -102,6 +104,17 @@ pub const MIN_ACTIONS_RESERVE: f32 = crate::action_bar::DEFAULT_TRIGGER_WIDTH;
 /// The internal titlebar layout receives whether a window title was actually
 /// authored and applies this share only for that known zero-measuring child.
 pub const LEADING_CHROME_SHARE: f32 = 0.4;
+
+/// The most a phone's large title (`phone_large_title`) takes of the band beside actions
+pub const LARGE_TITLE_SHARE: f32 = 0.75;
+
+/// A large title's share of the band: what its text needs (the window title can't report its
+/// width), so a short title leaves the actions their room and a long one isn't elided for them
+fn large_title_share(chars: usize) -> f32 {
+    let needed = chars as f32 * crate::phone::LARGE_TITLE * 0.6 + 12.0;
+    let band = crate::phone::window_width().unwrap_or(360.0) - 24.0;
+    (needed / band.max(1.0)).clamp(LEADING_CHROME_SHARE, LARGE_TITLE_SHARE)
+}
 
 /// Diagnostic ID for content extending beyond its reserved titlebar slot.
 ///
@@ -167,6 +180,7 @@ pub struct EnzTitleBar<'a, Message> {
     spacing: f32,
     draggable: bool,
     modal_navigation: bool,
+    phone_large_title: bool,
     show_minimize: bool,
     show_maximize: bool,
     show_close: bool,
@@ -223,6 +237,7 @@ pub fn enz_title_bar<'a, Message>() -> EnzTitleBar<'a, Message> {
         spacing: DEFAULT_TITLEBAR_SPACING,
         draggable: true,
         modal_navigation: false,
+        phone_large_title: false,
         show_minimize: false,
         show_maximize: false,
         show_close: true,
@@ -706,6 +721,15 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         self
     }
 
+    /// On a phone, an app's main screen (a tab's root, no back button): the title is the large
+    /// bold title on the page, as `phone::enz_large_title` sets it, instead of the app bar's.
+    /// Sub-pages (with a back button) keep the app bar. No effect elsewhere.
+    #[must_use]
+    pub fn phone_large_title(mut self, on: bool) -> Self {
+        self.phone_large_title = on;
+        self
+    }
+
     /// Yield ordinary slots and band paint to a modal navigation surface.
     ///
     /// Content, center and action slots keep their allocation and state, but stop
@@ -840,6 +864,11 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         // no explicit height takes the shell band the closure published.
         // Standalone (no shell scope) this is `DEFAULT_TITLEBAR_HEIGHT`.
         let height = self.resolved_height();
+        // a phone app's main screen: the large title, on the page itself (no band)
+        // (a phone shows one pane at a time: a pane's header is the page's)
+        let large = self.phone_large_title && crate::phone::is_phone();
+        // (an explicit height wins: a bar inside a page's frame sets its own)
+        let height = if large && self.height.is_none() { height.max(crate::phone::LARGE_TITLE_BAR) } else { height };
         let semantics = self.semantics();
         let owner = self.owner();
         let modal_navigation = self.modal_navigation;
@@ -848,7 +877,7 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         let rtl = enzui_core::placement::resolve_direction(self.direction)
             == enzui_core::placement::Direction::RightToLeft;
 
-        let tone = if modal_navigation {
+        let tone = if modal_navigation || large {
             SurfaceTone::Transparent
         } else {
             self.resolved_tone()
@@ -889,6 +918,13 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
             ..
         } = self;
 
+        // A large title is read before the actions: at most two stay beside it, the rest fold
+        // into the overflow menu (else a longer title was elided to leave room for them)
+        let action_max_inline = if large {
+            Some(action_max_inline.map_or(LARGE_TITLE_INLINE_ACTIONS, |l| l.min(LARGE_TITLE_INLINE_ACTIONS)))
+        } else {
+            action_max_inline
+        };
         // A pane header starts on the sidebar's content rail unless the caller
         // pinned a padding.
         let pane_header = in_pane_header();
@@ -915,6 +951,7 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         // intrinsic width. Preserve that fact before moving `title` below so
         // `TitlebarLayout` can distinguish it from measurable caller chrome.
         let has_window_title = title.as_ref().is_some_and(|title| !title.is_empty());
+        let large_title_len = title.as_ref().map_or(0, |t| t.chars().count());
 
         // ---- slot 0: leading controls (back, sidebar) -----------------
         slots.extend(leading);
@@ -934,7 +971,8 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
             // belongs in the middle of the band.
             let mut wt = crate::window_title::enz_window_title(title)
                 .centered(false)
-                .pane_header(pane_header);
+                .pane_header(pane_header)
+                .large(large);
             if let Some(sub) = subtitle.filter(|s| !s.is_empty()) {
                 wt = wt.subtitle(sub);
             }
@@ -1173,6 +1211,8 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
         })
         .mirrored(rtl)
         .centring_height(centring_height)
+        // a large title is the screen's name: it keeps most of the band, the actions fold first
+        .leading_share(if large { large_title_share(large_title_len) } else { LEADING_CHROME_SHARE })
         .height(Length::Fill)
         .into();
         let bar: Element<'a, Message> = match pane_padding {

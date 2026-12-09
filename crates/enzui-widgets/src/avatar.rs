@@ -360,10 +360,13 @@ impl EnzAvatar {
         self
     }
 
+    /// The first letters of the label's first two words; none for a label without letters (a
+    /// phone number: "+353 …" read as "+" or "3"), which shows a person glyph instead
     fn derive_initials(label: &str) -> String {
         label
             .split_whitespace()
             .filter_map(|w| w.chars().next())
+            .filter(|c| c.is_alphabetic())
             .take(2)
             .flat_map(char::to_uppercase)
             .collect()
@@ -444,7 +447,21 @@ impl EnzAvatar {
         };
 
         let mut layers: Vec<Element<'a, Message>> = Vec::new();
-        if !loading {
+        if !loading && display_text.is_empty() {
+            // nothing to spell (a number): a person, as phone apps draw an unnamed caller
+            let glyph = crate::icon::enz_icon("user-round")
+                .size((size * 0.5).round())
+                .tint_resolved(move |theme: &iced::Theme| resolve(theme).foreground)
+                .into_element::<Message>();
+            layers.push(
+                container(crate::decorative::decorative(glyph))
+                    .width(Length::Fixed(size))
+                    .height(Length::Fixed(size))
+                    .center_x(Length::Fixed(size))
+                    .center_y(Length::Fixed(size))
+                    .into(),
+            );
+        } else if !loading {
             // Fixed silhouette centring requires this line height instead of the ambient ladder.
             let initials_run = initials_enz_text(display_text, font_size)
                 .color_resolved(move |theme: &iced::Theme| resolve(theme).foreground);
