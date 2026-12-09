@@ -79,9 +79,12 @@ fn a_paused_pipeline_confirms_seek_without_periodic_polling() {
     let event = wait_for_event(&fixture.events, TEST_TIMEOUT, |event| {
         event.generation == fixture.generation
             && matches!(event.kind, MediaEventKind::PositionDiscontinuity(_))
-    }).expect("paused seek confirmation");
-    assert!(matches!(event.kind, MediaEventKind::PositionDiscontinuity(position)
-        if position.abs_diff(target) < Duration::from_millis(100)));
+    })
+    .expect("paused seek confirmation");
+    assert!(
+        matches!(event.kind, MediaEventKind::PositionDiscontinuity(position)
+        if position.abs_diff(target) < Duration::from_millis(100))
+    );
 }
 
 struct NativeFixture {
@@ -506,19 +509,31 @@ fn gapless_local_successor_advances_without_an_end_of_stream_between_tracks() {
     let next = generate_sine_wav(&scratch, "successor", 80, 660);
     let (mut service, events) = AudioService::new(test_config()).unwrap();
     let mut state = MediaState::new();
-    let generation = service.load_local_gapless_into(
-        first, &mut state,
-        Some(LocalSuccessor { path: next.clone(), occurrence: 42, effects: AudioEffects::FLAT }),
-    ).unwrap();
+    let generation = service
+        .load_local_gapless_into(
+            first,
+            &mut state,
+            Some(LocalSuccessor {
+                path: next.clone(),
+                occurrence: 42,
+                effects: AudioEffects::FLAT,
+            }),
+        )
+        .unwrap();
     wait_for_event(&events, TEST_TIMEOUT, |event| {
         event.generation == generation && matches!(event.kind, MediaEventKind::SourceReady { .. })
-    }).expect("first track prerolls");
+    })
+    .expect("first track prerolls");
     service.send(&state.dispatch(&MediaCommand::Play)).unwrap();
 
     let handoff = wait_for_event(&events, TEST_TIMEOUT, |event| {
-        assert!(!matches!(event.kind, MediaEventKind::StateChanged(PlaybackState::EndOfStream)));
+        assert!(!matches!(
+            event.kind,
+            MediaEventKind::StateChanged(PlaybackState::EndOfStream)
+        ));
         matches!(event.kind, MediaEventKind::SourceAdvanced { .. })
-    }).expect("second track starts in the live pipeline");
+    })
+    .expect("second track starts in the live pipeline");
     assert_eq!(handoff.generation, generation);
     assert_eq!(
         handoff.kind,
@@ -534,6 +549,10 @@ fn gapless_local_successor_advances_without_an_end_of_stream_between_tracks() {
     service.send(&state.dispatch(&MediaCommand::Pause)).unwrap();
     wait_for_event(&events, TEST_TIMEOUT, |event| {
         event.generation == state.generation()
-            && matches!(event.kind, MediaEventKind::StateChanged(PlaybackState::Paused))
-    }).expect("successor accepts playback controls");
+            && matches!(
+                event.kind,
+                MediaEventKind::StateChanged(PlaybackState::Paused)
+            )
+    })
+    .expect("successor accepts playback controls");
 }

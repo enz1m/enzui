@@ -554,9 +554,15 @@ impl MediaState {
         if event.generation != self.generation {
             return false;
         }
-        if let MediaEventKind::SourceAdvanced { source, next_generation, .. } = &event.kind {
+        if let MediaEventKind::SourceAdvanced {
+            source,
+            next_generation,
+            ..
+        } = &event.kind
+        {
             self.replace_source_at(source.clone(), *next_generation);
-            self.reduced.apply_event(&MediaEventKind::StateChanged(PlaybackState::Playing));
+            self.reduced
+                .apply_event(&MediaEventKind::StateChanged(PlaybackState::Playing));
         } else {
             self.reduced.apply_event(&event.kind);
         }

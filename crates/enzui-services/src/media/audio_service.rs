@@ -184,8 +184,8 @@ use crate::media::mpris::{MprisAdapter, MprisConnection};
 
 mod gapless;
 mod worker;
-pub use gapless::LocalSuccessor;
 use gapless::Gapless;
+pub use gapless::LocalSuccessor;
 use worker::*;
 
 /// Tuning knobs for the audio service worker.
@@ -1016,7 +1016,9 @@ impl AudioService {
     /// Returns false if the decoder has committed to a different successor.
     #[must_use]
     pub fn stage_local_successor(&self, successor: Option<LocalSuccessor>) -> bool {
-        self.gapless.as_ref().is_none_or(|stage| stage.update(successor))
+        self.gapless
+            .as_ref()
+            .is_none_or(|stage| stage.update(successor))
     }
 
     /// Confirms application of a native source transition for the active load.
@@ -1106,10 +1108,10 @@ impl AudioService {
             | MediaCommand::CycleRepeat => return Err(SendError::Unsupported),
         };
         self.enqueue(AudioCommand {
-                generation: request.generation,
-                kind,
-            })
-            .map_err(|_| SendError::ChannelUnavailable)
+            generation: request.generation,
+            kind,
+        })
+        .map_err(|_| SendError::ChannelUnavailable)
     }
 
     /// Queues validated native audio processing for the specified generation.
@@ -1133,10 +1135,10 @@ impl AudioService {
             return Err(SendError::ChannelUnavailable);
         }
         self.enqueue(AudioCommand {
-                generation,
-                kind: AudioCommandKind::SetEffects(effects),
-            })
-            .map_err(|_| SendError::ChannelUnavailable)
+            generation,
+            kind: AudioCommandKind::SetEffects(effects),
+        })
+        .map_err(|_| SendError::ChannelUnavailable)
     }
 
     /// Drain events into `state` and publish once via MPRIS if any were drained.

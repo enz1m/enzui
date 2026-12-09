@@ -1,10 +1,13 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use gstreamer as gst;
 use gst::prelude::*;
+use gstreamer as gst;
 
-use crate::media::{MediaSource, gst_worker::{PreparedSource, pipeline_uri}};
+use crate::media::{
+    MediaSource,
+    gst_worker::{PreparedSource, pipeline_uri},
+};
 
 pub(super) const STREAM_ADVANCED: &str = "enzui-audio-stream-advanced";
 
@@ -33,11 +36,16 @@ pub(super) struct Gapless {
 
 impl Gapless {
     pub(super) fn new(successor: Option<LocalSuccessor>) -> Self {
-        Self { stage: Mutex::new(Stage::Waiting(successor)) }
+        Self {
+            stage: Mutex::new(Stage::Waiting(successor)),
+        }
     }
 
     pub(super) fn update(&self, desired: Option<LocalSuccessor>) -> bool {
-        let mut stage = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stage = self
+            .stage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &mut *stage {
             Stage::Waiting(next) => {
                 *next = desired;
@@ -57,9 +65,16 @@ impl Gapless {
 
     pub(super) fn claim(&self, decoder: &gst::Element) {
         let uri = {
-            let mut stage = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Stage::Waiting(Some(next)) = &*stage else { return };
-            let Ok(uri) = pipeline_uri(&PreparedSource::local(next.path.clone())) else { return };
+            let mut stage = self
+                .stage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Stage::Waiting(Some(next)) = &*stage else {
+                return;
+            };
+            let Ok(uri) = pipeline_uri(&PreparedSource::local(next.path.clone())) else {
+                return;
+            };
             *stage = Stage::Committed(next.clone());
             uri
         };
@@ -67,7 +82,10 @@ impl Gapless {
     }
 
     pub(super) fn committed_effects(&self) -> Option<super::AudioEffects> {
-        let stage = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let stage = self
+            .stage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*stage {
             Stage::Committed(next) => Some(next.effects),
             _ => None,
@@ -75,15 +93,23 @@ impl Gapless {
     }
 
     pub(super) fn advance(&self) -> Option<(MediaSource, u64)> {
-        let mut stage = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Stage::Committed(next) = &*stage else { return None };
+        let mut stage = self
+            .stage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Stage::Committed(next) = &*stage else {
+            return None;
+        };
         let result = (MediaSource::local(next.path.clone()), next.occurrence);
         *stage = Stage::Arrived(next.clone());
         Some(result)
     }
 
     pub(super) fn acknowledge(&self) {
-        let mut stage = self.stage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stage = self
+            .stage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if matches!(*stage, Stage::Arrived(_)) {
             *stage = Stage::Waiting(None);
         }
