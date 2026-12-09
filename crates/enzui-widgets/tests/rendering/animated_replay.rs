@@ -100,3 +100,31 @@ fn animated_children_travel_on_replay_and_match_a_full_redraw() {
         check.changed() - settled
     );
 }
+
+/// Blocks at rest across the scroll view's bottom edge are recorded there by a
+/// fresh draw, then replayed where they rest: the faded block's label stays
+/// inside the scroll view, as a full redraw draws it.
+#[test]
+fn blocks_recorded_at_rest_across_a_clip_replay_inside_it() {
+    let Some(mut check) =
+        FrameCheck::new(SIZE, enzui_theme::EnzTheme::dark().iced_theme(), || view(0))
+    else {
+        eprintln!("SKIPPED: no wgpu adapter");
+        return;
+    };
+    check.frames(4);
+    check.scroll(Point::new(600.0, 300.0), 300.0);
+    check.frames(30);
+    check.view(|| view(2));
+    check.frames(90);
+    let before = check.replays();
+    check.view(|| view(2));
+    check.frames(20);
+
+    check.assert_replays_match();
+    assert!(
+        check.replays() - before > 10,
+        "only {} frames were replayed after the fresh recording",
+        check.replays() - before
+    );
+}

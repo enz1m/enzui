@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep a translucent animated child inside its scroll view when a replayed frame shows it where it was last drawn.
+
 - Publish text areas to screen readers as multi-line text, and offer no character edits on an area whose full text is too large for the accessibility tree.
 
 - Dim disabled toolbar icons from the enabled rest ink, so they read clearly dimmer than enabled icons.
