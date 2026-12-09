@@ -185,7 +185,7 @@ bytemuck = "1"
 # dev-dependency of this crate (see above), so this enables an existing
 # optional dep rather than adding a crate to the graph.
 enzui-core = { workspace = true, features = ["accesskit", "test-frame", "secret-observer", "activation-native-iced"] }
-accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.25" }
+accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.25" }
 # The *resolved Linux adapter*, so a test can assert what an AT-SPI client
 # (Orca) actually receives rather than what our collector produced. The two can
 # disagree — a property the collector sets can still be dropped on the way to
@@ -203,7 +203,7 @@ accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1
 # resolves the one instance the product path publishes through. A version
 # requirement would resolve a second, unpatched registry copy, so these tests
 # would assert against code no window ever uses.
-accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.21.1" }
+accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.21.1" }
 # The AT-SPI interface names a registration reports (already in the lock
 # through `accesskit_atspi_common`).
 atspi-common = "0.13"

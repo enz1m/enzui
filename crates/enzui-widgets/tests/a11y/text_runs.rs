@@ -369,3 +369,39 @@ fn a_settings_picker_reports_its_current_choice_as_value_text() {
         Some("Each app decides")
     );
 }
+
+#[test]
+fn a_settings_picker_reports_whether_its_menu_is_open() {
+    let state = |open: bool| {
+        let row = enzui_widgets::preferences_row::enz_preferences_row("Metered connection")
+            .id_prefix("control-metered")
+            .accessory_width(160.0)
+            .value_menu(
+                "Automatic",
+                open,
+                Msg::Edited,
+                Msg::Edited,
+                vec![
+                    ("Automatic".to_owned(), Msg::Edited),
+                    ("Metered".to_owned(), Msg::Edited),
+                ],
+            )
+            .enabled(true);
+        let (adapter, probe, _map) = publish(row.into_element(), None);
+        let nodes = probe.all_nodes.lock().expect("probe").clone();
+        nodes
+            .iter()
+            .map(|node| adapter.platform_node(*node))
+            .find(|node| {
+                node.role()
+                    .is_ok_and(|role| role == atspi_common::Role::ComboBox)
+            })
+            .expect("the picker is published")
+            .state()
+    };
+    let closed = state(false);
+    assert!(closed.contains(atspi_common::State::Expandable));
+    assert!(!closed.contains(atspi_common::State::Expanded));
+    let open = state(true);
+    assert!(open.contains(atspi_common::State::Expandable | atspi_common::State::Expanded));
+}

@@ -32,8 +32,8 @@ iced_wgpu.workspace = true
 iced_test.workspace = true
 # The accessibility tests publish the terminal through the vendored AT-SPI
 # adapter the product uses (by path, as enzui-widgets does).
-accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.25" }
-accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.21.1" }
+accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.25" }
+accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.21.1" }
 atspi-common = "0.13"
 enzui-core = { workspace = true, features = ["accesskit"] }
 
