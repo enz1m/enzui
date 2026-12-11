@@ -9,8 +9,8 @@
 //! Drag and double-click handling default to enabled, independently of the
 //! enabled system-menu gesture. Without [`TitlebarDragRegion::on_gesture`],
 //! recognized mouse gestures are still captured but no message is published.
-//! Touch supports drag only and uses one pending origin without finger-id
-//! tracking. Child cursor interactions take precedence; blank titlebar bounds
+//! Touch supports drag and double-tap maximize, and uses one pending origin
+//! without finger-id tracking. Child cursor interactions take precedence; blank titlebar bounds
 //! report the arrow and shield lower stacked content from hover. Layout,
 //! painting and accessibility delegate to the child.
 //!
@@ -312,9 +312,22 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TitlebarDragRegio
             }
 
             Event::Touch(touch::Event::FingerPressed { position, .. }) => {
-                let handles_event = self.draggable && bounds.contains(*position);
-                if handles_event {
-                    self.with_state_mut(tree, |state| state.press_origin = Some(*position));
+                if !self.draggable || !bounds.contains(*position) {
+                    return;
+                }
+                let double = self.with_state_mut(tree, |state| {
+                    let tap = state.clicks.press(iced::time::Instant::now(), *position);
+                    if tap.count == ClickCount::Double {
+                        state.press_origin = None;
+                        true
+                    } else {
+                        state.press_origin = Some(*position);
+                        false
+                    }
+                });
+                if double {
+                    self.emit(WindowCommand::ToggleMaximize, shell);
+                    shell.capture_event();
                 }
             }
             Event::Touch(touch::Event::FingerMoved { position, .. }) => {

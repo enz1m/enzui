@@ -345,3 +345,56 @@ fn motion_after_release_publishes_no_drag() {
         "motion after the button came up must not publish a window move; got {messages:?}",
     );
 }
+
+fn finger(event: fn(iced::touch::Finger, Point) -> iced::touch::Event, p: Point) -> Event {
+    Event::Touch(event(iced::touch::Finger(1), p))
+}
+
+fn pressed(id: iced::touch::Finger, position: Point) -> iced::touch::Event {
+    iced::touch::Event::FingerPressed { id, position }
+}
+
+fn lifted(id: iced::touch::Finger, position: Point) -> iced::touch::Event {
+    iced::touch::Event::FingerLifted { id, position }
+}
+
+fn finger_moved(id: iced::touch::Finger, position: Point) -> iced::touch::Event {
+    iced::touch::Event::FingerMoved { id, position }
+}
+
+fn toggles(messages: &[Msg]) -> usize {
+    messages
+        .iter()
+        .filter(|m| matches!(m, Msg::Window(WindowCommand::ToggleMaximize)))
+        .count()
+}
+
+#[test]
+fn a_touch_double_tap_toggles_maximize_without_a_drag() {
+    let mut host = Host::new(Fixture::Plain);
+    host.park();
+    let tap = [
+        (parked(), finger(pressed, DRAG_SPOT)),
+        (parked(), finger(lifted, DRAG_SPOT)),
+    ];
+    let first = host.feed_all(&tap);
+    assert_eq!(toggles(&first), 0, "a single tap does nothing");
+    let mut second = host.feed_all(&tap);
+    let far = past_deadband();
+    second.extend(host.feed_all(&[(parked(), finger(finger_moved, far))]));
+    assert_eq!(toggles(&second), 1, "the second tap toggles maximize");
+    assert_eq!(drags(&second), 0, "the double tap does not start a move");
+}
+
+#[test]
+fn a_touch_press_and_slide_still_moves_the_window() {
+    let mut host = Host::new(Fixture::Plain);
+    host.park();
+    let far = past_deadband();
+    let messages = host.feed_all(&[
+        (parked(), finger(pressed, DRAG_SPOT)),
+        (parked(), finger(finger_moved, far)),
+    ]);
+    assert_eq!(drags(&messages), 1);
+    assert_eq!(toggles(&messages), 0);
+}
