@@ -48,7 +48,14 @@ fn draw(
             renderer.draw_primitive(
                 bounds,
                 GlassPrimitive {
-                    key: GlassPrimitive::key_for(&silhouette, bounds, &material, 1.0),
+                    relief: Default::default(),
+                    key: GlassPrimitive::key_for(
+                        &silhouette,
+                        bounds,
+                        &material,
+                        1.0,
+                        Default::default(),
+                    ),
                     silhouette,
                     material,
                     alpha: 1.0,
@@ -273,15 +280,21 @@ fn a_slot_is_shared_only_by_identical_draws() {
     let clear = optics(AdaptiveGlass::Clear, 48.0);
     let mut tinted = clear;
     tinted.tint_opacity = 0.9;
-    let key =
-        |material: &Material, alpha| GlassPrimitive::key_for(&silhouette, bounds, material, alpha);
+    let key = |material: &Material, alpha| {
+        GlassPrimitive::key_for(&silhouette, bounds, material, alpha, Default::default())
+    };
     assert_eq!(key(&clear, 1.0), key(&clear, 1.0));
+    assert_ne!(
+        key(&clear, 1.0),
+        GlassPrimitive::key_for(&silhouette, bounds, &clear, 1.0, super::GlassRelief::Liquid),
+        "relief"
+    );
     assert_ne!(key(&clear, 1.0), key(&clear, 0.5), "alpha");
     assert_ne!(key(&clear, 1.0), key(&tinted, 1.0), "material");
     let moved = Rectangle { x: 5.0, ..bounds };
     assert_ne!(
         key(&clear, 1.0),
-        GlassPrimitive::key_for(&silhouette, moved, &clear, 1.0),
+        GlassPrimitive::key_for(&silhouette, moved, &clear, 1.0, Default::default()),
         "bounds"
     );
 }

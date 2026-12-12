@@ -9,7 +9,7 @@ use iced::{Point, Rectangle};
 use iced_wgpu::graphics::Viewport;
 use iced_wgpu::{primitive, wgpu};
 
-use super::GlassSilhouette;
+use super::{GlassRelief, GlassSilhouette};
 
 /// Frames an unused instance or silhouette upload is kept.
 const KEEP_FRAMES: u64 = 2;
@@ -20,6 +20,7 @@ pub(super) struct GlassPrimitive {
     pub silhouette: Arc<GlassSilhouette>,
     pub material: Material,
     pub alpha: f32,
+    pub relief: GlassRelief,
     /// Keys this instance's uniforms and bind groups, so shapes drawn in
     /// several places in one frame keep their own.
     pub key: u64,
@@ -36,9 +37,11 @@ impl GlassPrimitive {
         bounds: Rectangle,
         material: &Material,
         alpha: f32,
+        relief: GlassRelief,
     ) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        relief.hash(&mut hasher);
         silhouette.id.hash(&mut hasher);
         for value in [bounds.x, bounds.y, bounds.width, bounds.height, alpha] {
             value.to_bits().hash(&mut hasher);
@@ -350,7 +353,12 @@ impl primitive::Primitive for GlassPrimitive {
         write(
             queue,
             &instance.silhouette_uniform,
-            &[silhouette.width as f32, self.alpha, 0.0, 0.0],
+            &[
+                silhouette.width as f32,
+                self.alpha,
+                f32::from(self.relief as u8),
+                0.0,
+            ],
         );
 
         // Blur only around the shape, padded for the blur and the lens reach.

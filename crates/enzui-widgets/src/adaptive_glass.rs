@@ -13,14 +13,13 @@
 //! recipe; [`AdaptiveGlass::material`] returns it for a given width so a
 //! custom primitive can reuse it.
 //!
-//! The lens is flat: no bevel or raised-face shading, and no ink contrast
-//! floor, since the shape is the content. Text drawn on top needs its own
-//! contrast layer.
+//! The default lens is flat. [`GlassRelief`] adds contour lighting and
+//! refraction for pale backdrops. There is no ink contrast floor; text
+//! drawn on top needs its own contrast layer.
 //!
-//! The user's material policy settles it like every other material: reduced
-//! motion removes refraction and dispersion, and reduced transparency, or a
-//! renderer without optical materials (the software renderer), draws the
-//! shape filled with a plain colour instead.
+//! Reduced motion removes refraction and dispersion. Reduced transparency
+//! and high contrast use a solid fill. When transparency is allowed, the
+//! software renderer approximates liquid glass with a translucent rim.
 //!
 //! ```no_run
 //! use std::sync::Arc;
@@ -56,6 +55,17 @@ use iced_wgpu::primitive::Renderer as _;
 pub use silhouette::{GlassSilhouette, SilhouetteError};
 
 use primitive::GlassPrimitive;
+
+/// Optional relief for transparent silhouettes on pale surfaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum GlassRelief {
+    /// Original flat adaptive lens.
+    #[default]
+    Flat = 0,
+    /// A polished contour with static, flowing refraction inside the glass.
+    Liquid = 1,
+}
 
 /// The two adaptive glass recipes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -114,6 +124,7 @@ pub fn enz_adaptive_glass(
         width: Length::Fill,
         alpha: 1.0,
         fallback: None,
+        relief: GlassRelief::Flat,
     }
 }
 
@@ -128,9 +139,17 @@ pub struct EnzAdaptiveGlass {
     width: Length,
     alpha: f32,
     fallback: Option<Color>,
+    relief: GlassRelief,
 }
 
 impl EnzAdaptiveGlass {
+    /// Choose a sculpted edge for a light backdrop. The default stays flat.
+    #[must_use]
+    pub fn relief(mut self, relief: GlassRelief) -> Self {
+        self.relief = relief;
+        self
+    }
+
     /// The width; fills by default.
     #[must_use]
     pub fn width(mut self, width: impl Into<Length>) -> Self {
@@ -195,6 +214,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
                 renderer.draw_primitive(
                     bounds,
                     GlassPrimitive {
+                        relief: self.relief,
                         silhouette: Arc::clone(&self.silhouette),
                         material,
                         alpha: self.alpha,
@@ -203,6 +223,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
                             bounds,
                             &material,
                             self.alpha,
+                            self.relief,
                         ),
                     },
                 );
@@ -212,7 +233,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
         let color = self
             .fallback
             .unwrap_or_else(|| crate::theme_lookup::palette(theme).text);
-        let handle = self.silhouette.fallback_image(color);
+        let handle = if self.relief != GlassRelief::Flat && !policy.forbids_material() {
+            self.silhouette.relief_image()
+        } else {
+            self.silhouette.fallback_image(color)
+        };
         renderer.draw_image(
             image::Image {
                 opacity: self.alpha,
