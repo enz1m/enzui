@@ -570,6 +570,7 @@ impl ScreenWriter<'_> {
 
 struct Shared {
     id: u64,
+    widget_id: iced::advanced::widget::Id,
     state: Mutex<ScreenState>,
     pending: AtomicBool,
     /// The runtime waker of the window showing this screen.
@@ -632,6 +633,7 @@ impl TerminalScreen {
         Self {
             shared: Arc::new(Shared {
                 id: NEXT.fetch_add(1, Ordering::Relaxed),
+                widget_id: iced::advanced::widget::Id::unique(),
                 state: Mutex::new(ScreenState::new(cols.max(1), rows.max(1), fg)),
                 pending: AtomicBool::new(false),
                 window: Mutex::new(None),
@@ -645,6 +647,10 @@ impl TerminalScreen {
     #[must_use]
     pub fn id(&self) -> u64 {
         self.shared.id
+    }
+
+    pub(crate) fn widget_id(&self) -> iced::advanced::widget::Id {
+        self.shared.widget_id.clone()
     }
 
     /// Writes into the screen and wakes the window if anything changed.

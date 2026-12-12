@@ -7,7 +7,8 @@
 //! activation preserves focus. Embedded buttons delegate keyboard and focus
 //! registration to their owner while retaining pointer and routed activation.
 //!
-//! Attach semantics and a stable ID for routed accessibility actions. Styles
+//! Named standalone buttons retain an accessibility target while mounted.
+//! Supply an explicit ID for changing labels, reordered lists and embedded buttons. Styles
 //! receive [`FocusStatus`]; hover fill and a focus-visible ring can coexist.
 //! The neutral default uses live-theme ink and hover/press washes.
 //!

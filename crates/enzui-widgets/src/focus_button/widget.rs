@@ -25,6 +25,30 @@ impl tree::Interactive for State {
     }
 }
 
+impl<Message, Theme, Renderer> FocusButton<'_, Message, Theme, Renderer>
+where
+    Renderer: iced::advanced::Renderer,
+    Theme: Catalog,
+{
+    fn reconcile_target(&self, state: &mut State) {
+        let implicit = self.semantics.as_ref().and_then(|semantics| {
+            let name = semantics.label.as_deref()?;
+            (self.id.is_none() && !self.embedded && !name.trim().is_empty())
+                .then_some((semantics.role, name))
+        });
+        if state
+            .implicit_target
+            .as_ref()
+            .map(|(role, name, _)| (*role, name.as_str()))
+            != implicit
+        {
+            state.implicit_target = implicit
+                .map(|(role, name)| (role, name.to_owned(), iced::advanced::widget::Id::unique()));
+            state.activate_pending = false;
+        }
+    }
+}
+
 impl<'a, Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for FocusButton<'a, Message, Theme, Renderer>
 where
@@ -37,10 +61,12 @@ where
     }
 
     fn state(&self) -> tree::State {
-        tree::State::interactive(State {
+        let mut state = State {
             identity: self.id.clone(),
             ..State::default()
-        })
+        };
+        self.reconcile_target(&mut state);
+        tree::State::interactive(state)
     }
     fn frame_interest(&self, tree: &Tree) -> bool {
         let state = tree.state.downcast_ref::<State>();
@@ -58,6 +84,8 @@ where
                 ..State::default()
             };
         }
+
+        self.reconcile_target(state);
 
         // Disabling during reconciliation cancels pending ownership before any later re-enable.
         if self.on_press.is_none() {
@@ -137,12 +165,14 @@ where
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_mut::<State>();
+        let implicit = state.implicit_target.as_ref().map(|(_, _, id)| id.clone());
+        let id = self.id.as_ref().or(implicit.as_ref());
         if self.embedded {
             if state.focus.is_focused() {
                 state.focus.unfocus();
             }
         } else if self.on_press.is_some() || self.focusable_without_activation {
-            operation.focusable(self.id.as_ref(), layout.bounds(), state);
+            operation.focusable(id, layout.bounds(), state);
         } else if state.focus.is_focused() {
             state.focus.unfocus();
         }
@@ -163,10 +193,10 @@ where
             if let Some(ct) = &self.content_text {
                 node = node.with_content_text(ct.clone());
             }
-            operation.custom(self.id.as_ref(), layout.bounds(), &mut node);
+            operation.custom(id, layout.bounds(), &mut node);
         }
         if self.on_press.is_some()
-            && let Some(id) = &self.id
+            && let Some(id) = id
         {
             let mut request = crate::activation::ActivationRequest::new(id.clone());
             operation.custom(Some(id), layout.bounds(), &mut request);
@@ -183,7 +213,7 @@ where
                 tree.state.downcast_mut::<State>().activate_pending = true;
             }
         }
-        operation.container(self.id.as_ref(), layout.bounds(), viewport);
+        operation.container(id, layout.bounds(), viewport);
         operation.traverse(&mut |operation| {
             let child_layout = layout
                 .children(&tree.children)

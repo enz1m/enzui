@@ -167,6 +167,50 @@ fn focus_owners<Message>(harness: &mut Harness<'_, Message>) -> Vec<enzui_core::
         .collect()
 }
 
+#[test]
+fn unkeyed_toolbar_controls_keep_distinct_routable_targets() {
+    use enzui_widgets::toolbar_icon::enz_toolbar_icon;
+    let view = || -> Element<'static, FormMsg> {
+        iced::widget::row![
+            enz_toolbar_icon("plus", FormMsg::Name).label("Add"),
+            enz_toolbar_icon("plus", FormMsg::Picked).label("Add"),
+        ]
+        .into()
+    };
+    let mut harness = Harness::new(view());
+    let targets = |h: &mut Harness<'_, FormMsg>| {
+        let mut collector = SemanticsCollector::new();
+        h.ui.operate(&h.renderer, &mut collector as &mut dyn Operation);
+        collector
+            .collected()
+            .iter()
+            .filter(|node| node.semantics.label.as_deref() == Some("Add"))
+            .map(|node| node.id.clone().expect("routable toolbar icon"))
+            .collect::<Vec<_>>()
+    };
+    let ids = targets(&mut harness);
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    harness.ui = UserInterface::build(
+        view(),
+        Size::new(400.0, 300.0),
+        harness.ui.into_cache(),
+        &mut harness.renderer,
+    );
+    assert_eq!(targets(&mut harness), ids);
+    let actions = resolve(
+        harness.publish_semantics(),
+        accesskit::Action::Click,
+        node_id_of_widget(&ids[1]),
+        None,
+    );
+    for op in operations_of::<FormMsg>(window::Id::unique(), actions) {
+        harness.run(op);
+    }
+    assert_eq!(harness.pump_without_input(), vec![FormMsg::Picked]);
+    assert!(harness.pump_without_input().is_empty());
+}
+
 /// A native click takes focus as a pointer press does: the control it opens
 /// becomes the one focus owner, so Escape reaches its options and not the
 /// form field that was focused before.
