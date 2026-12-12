@@ -43,7 +43,7 @@ stalls and skipped controls manually. A changing or virtualized tree can
 invalidate a reference. Repeat with a longer settle time for slow loaders.
 
 The pixel check compares the incoming control's bounds plus a small halo before
-and after the key. It assumes the window stays in place. Motion can mask missing
+and after the key. It skips moved or resized windows and retries an unchanged crop after 450 ms. Motion can mask missing
 focus and an unchanged crop needs inspection. Missing live attributes are a
 review prompt. An adapter may emit announcements without these attributes.
 Only Orca SPEECH OUTPUT lines count as speech evidence. The log may lag and
