@@ -90,6 +90,13 @@ impl<Message: Clone> Activation<'_, Message> {
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub(crate) identity: Option<iced::advanced::widget::Id>,
+    // A name alone cannot identify repeated actions. Keep a distinct target for
+    // each retained button, and retire it when its role or name changes.
+    pub(crate) implicit_target: Option<(
+        enzui_core::semantics::Role,
+        String,
+        iced::advanced::widget::Id,
+    )>,
     pub(crate) frame_owed: bool,
     pub(crate) focus: FocusState,
     pub(crate) is_pressed: bool,

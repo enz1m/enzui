@@ -18,7 +18,7 @@ use accesskit_atspi_common::{
 };
 use enzui_core::collect::SemanticsCollector;
 use enzui_terminal::{Cell, Cursor, CursorShape, Rgba, Selection, TerminalScreen, enz_terminal};
-use iced::advanced::widget::{Id, Operation};
+use iced::advanced::widget::Operation;
 use iced::{Size, window};
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use std::sync::{Arc, Mutex};
@@ -82,7 +82,6 @@ fn frame_above(
     renderer: &mut Renderer,
 ) -> accesskit::TreeUpdate {
     let element: iced::Element<'_, ()> = enz_terminal(screen)
-        .id(Id::new("shell"))
         .label("Terminal")
         .rows_above(above)
         .into();
@@ -105,6 +104,22 @@ fn the_terminal_is_text_with_a_caret_and_announced_output() {
     .unwrap();
     let screen = TerminalScreen::new(20, 3, WHITE);
     write(&screen, 0, "$ ls", 4);
+
+    let node_id = |tree: accesskit::TreeUpdate| {
+        let (id, node) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == accesskit::Role::Terminal)
+            .unwrap();
+        assert!(node.supports_action(accesskit::Action::Focus));
+        *id
+    };
+    let id = node_id(frame(&screen, &mut renderer));
+    assert_eq!(id, node_id(frame(&screen.clone(), &mut renderer)));
+    assert_ne!(
+        id,
+        node_id(frame(&TerminalScreen::new(20, 3, WHITE), &mut renderer))
+    );
 
     let probe = Probe::default();
     let mut adapter = Adapter::with_id(

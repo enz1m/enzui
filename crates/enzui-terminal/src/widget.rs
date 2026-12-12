@@ -101,7 +101,7 @@ pub struct EnzTerminal<'a, Message> {
     screen: TerminalScreen,
     style: Arc<TerminalStyle>,
     on_event: Option<Box<dyn Fn(TerminalEvent) -> Message + 'a>>,
-    id: Option<Id>,
+    id: Id,
     label: String,
     width: Length,
     height: Length,
@@ -122,7 +122,7 @@ pub fn enz_terminal<'a, Message>(screen: &TerminalScreen) -> EnzTerminal<'a, Mes
         screen: screen.clone(),
         style: Arc::new(TerminalStyle::default()),
         on_event: None,
-        id: None,
+        id: screen.widget_id(),
         label: "Terminal".to_owned(),
         width: Length::Fill,
         height: Length::Fill,
@@ -151,10 +151,10 @@ impl<'a, Message> EnzTerminal<'a, Message> {
         self
     }
 
-    /// A stable widget id, for focus operations and accessibility actions.
+    /// Override the screen’s stable widget id for focus and accessibility actions.
     #[must_use]
     pub fn id(mut self, id: Id) -> Self {
-        self.id = Some(id);
+        self.id = id;
         self
     }
 
@@ -900,7 +900,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzTerminal<'_, M
     ) {
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
-        operation.focusable(self.id.as_ref(), bounds, state);
+        operation.focusable(Some(&self.id), bounds, state);
 
         // The screen as text: one line per row (rebuilt only when the row
         // changed), each character placed on its cell, and the caret on the
@@ -1008,8 +1008,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzTerminal<'_, M
             enzui_core::semantics::TextLayout { lines, selection },
         )));
         let mut node = SemanticsNode::new(semantics);
-        operation.custom(self.id.as_ref(), bounds, &mut node);
-        operation.container(self.id.as_ref(), bounds, viewport);
+        operation.custom(Some(&self.id), bounds, &mut node);
+        operation.container(Some(&self.id), bounds, viewport);
     }
 }
 
