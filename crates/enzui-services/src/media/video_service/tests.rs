@@ -347,3 +347,41 @@ mod controls;
 mod seek_outcomes;
 
 mod remote_subtitles;
+
+#[test]
+fn refused_sink_returns_to_rgba_without_losing_paused_position() {
+    let Some((_dir, path)) = clip() else {
+        return;
+    };
+    let (send, receive) = std::sync::mpsc::channel();
+    let mut h = Harness::new();
+    h.service = VideoService::new_with_sink(VideoServiceConfig::default(), move |context| {
+        send.send(context).expect("context");
+        Some(
+            gst::ElementFactory::make("fakesink")
+                .property("sync", true)
+                .build()
+                .expect("sink"),
+        )
+    })
+    .expect("service");
+    let mut options = quiet();
+    options.start_at = Duration::from_secs(1);
+    let generation = h.service.load(MediaSource::local(&path), options);
+    let context = receive.recv_timeout(Duration::from_secs(5)).expect("sink");
+    assert_eq!(context.generation(), generation);
+    h.until("paused", |h| {
+        h.status.playback == PlaybackState::Paused && !h.status.loading
+    });
+    assert_eq!(h.frames, 0);
+    context.fallback();
+    h.until("RGBA", |h| {
+        h.frames > 0
+            && h.status.position.abs_diff(Duration::from_secs(1)) < Duration::from_millis(100)
+    });
+    assert_eq!(h.status.playback, PlaybackState::Paused);
+    assert!(
+        receive.try_recv().is_err(),
+        "fallback must not retry the same sink"
+    );
+}

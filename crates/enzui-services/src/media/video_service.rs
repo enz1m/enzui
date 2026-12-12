@@ -288,6 +288,48 @@ pub struct VideoService {
     generation: Generation,
 }
 
+/// A custom output publishes its own latest frame and wakes the service subscription.
+#[derive(Clone)]
+pub struct VideoSinkContext {
+    generation: Generation,
+    shared: std::sync::Weak<Shared>,
+    inbox: SyncSender<Command>,
+    fallback: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl VideoSinkContext {
+    /// Source to which this sink belongs.
+    #[must_use]
+    pub fn generation(&self) -> Generation {
+        self.generation
+    }
+
+    /// Coalesce frame notifications with playback status changes.
+    pub fn wake(&self) {
+        if let Some(shared) = self.shared.upgrade() {
+            let waker = {
+                let mut slot = shared.lock();
+                if slot.status.generation != self.generation {
+                    return;
+                }
+                slot.wake()
+            };
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        }
+    }
+
+    /// Reopen with RGBA delivery if this output is still active.
+    pub fn fallback(&self) {
+        self.fallback
+            .store(true, std::sync::atomic::Ordering::Release);
+        let _ = self.inbox.try_send(Command::Bus);
+    }
+}
+
+type SinkFactory = Box<dyn Fn(VideoSinkContext) -> Option<gstreamer::Element> + Send>;
+
 impl VideoService {
     /// Initialize GStreamer on the caller and start the worker thread.
     ///
@@ -297,6 +339,26 @@ impl VideoService {
     /// initialization or thread-start errors. Storage failures arrive through
     /// playback status when an approved remote source is loaded.
     pub fn new(config: VideoServiceConfig) -> Result<Self, MediaError> {
+        Self::configured(config, None)
+    }
+
+    /// Build a fresh video sink on the playback worker for each pipeline.
+    /// Return None to use RGBA delivery. Custom sinks own their frame bounds,
+    /// orientation and presentation. Use the context to notify the consumer.
+    ///
+    /// # Errors
+    /// As for [Self::new].
+    pub fn new_with_sink(
+        config: VideoServiceConfig,
+        factory: impl Fn(VideoSinkContext) -> Option<gstreamer::Element> + Send + 'static,
+    ) -> Result<Self, MediaError> {
+        Self::configured(config, Some(Box::new(factory)))
+    }
+
+    fn configured(
+        config: VideoServiceConfig,
+        factory: Option<SinkFactory>,
+    ) -> Result<Self, MediaError> {
         let directory = if config.disk_read_ahead.is_some() {
             Some(
                 enzui_core::persist::xdg_path(
@@ -312,7 +374,7 @@ impl VideoService {
         } else {
             None
         };
-        Self::new_inner(config, directory)
+        Self::new_inner(config, directory, factory)
     }
 
     /// Start with a caller-selected private directory for anonymous read-ahead.
@@ -332,12 +394,13 @@ impl VideoService {
                 "the read-ahead directory must be absolute",
             ));
         }
-        Self::new_inner(config, Some(directory))
+        Self::new_inner(config, Some(directory), None)
     }
 
     fn new_inner(
         config: VideoServiceConfig,
         directory: Option<PathBuf>,
+        factory: Option<SinkFactory>,
     ) -> Result<Self, MediaError> {
         config.buffering.validate()?;
         if let Some(policy) = config.disk_read_ahead {
@@ -353,6 +416,7 @@ impl VideoService {
         let shared = Arc::new(Shared::default());
         let mut worker = worker::Worker::new(config, Arc::clone(&shared), commands.clone());
         worker.read_ahead_directory = directory;
+        worker.sink_factory = factory;
         std::thread::Builder::new()
             .name("enzui-video".into())
             .spawn(move || worker.run(&inbox))

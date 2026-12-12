@@ -62,7 +62,14 @@ pub(super) fn fitted(natural: (u32, u32), limit: Option<(u32, u32)>) -> (u32, u3
 // Superseded approval failures are suppressed rather than shown as playback errors.
 const SUPERSEDED: &str = "superseded";
 
+pub(super) enum Output {
+    Rgba(gst::Element),
+    Custom(Arc<AtomicBool>),
+}
+
 pub(super) struct Worker {
+    pub(super) sink_factory: Option<super::SinkFactory>,
+    use_rgba: bool,
     config: VideoServiceConfig,
     pub(super) read_ahead_directory: Option<PathBuf>,
     shared: Arc<Shared>,
@@ -88,6 +95,8 @@ impl Worker {
     ) -> Self {
         Self {
             config,
+            sink_factory: None,
+            use_rgba: false,
             read_ahead_directory: None,
             shared,
             inbox,
@@ -325,8 +334,10 @@ impl Worker {
             return;
         };
         let natural = self.shared.lock().status.natural_size;
-        if natural.is_none_or(|natural| fitted(natural, previous) != fitted(natural, limit)) {
-            player.scale_caps.set_property("caps", scale_caps(limit));
+        if let Output::Rgba(filter) = &player.output
+            && natural.is_none_or(|natural| fitted(natural, previous) != fitted(natural, limit))
+        {
+            filter.set_property("caps", scale_caps(limit));
         }
     }
 
@@ -342,6 +353,7 @@ impl Worker {
         self.teardown();
         self.settle_frame_limit();
         self.reopened = false;
+        self.use_rgba = false;
         self.volume = options.volume.clamp(0.0, 1.0);
         self.muted = options.muted;
         self.subtitle_size = options.subtitle_size;
@@ -444,7 +456,26 @@ impl Worker {
             playbin.set_property("audio-filter", &tempo);
         }
 
-        let (video_sink, scale_caps) = video_sink(generation, &self.shared, self.frame_limit)?;
+        let custom = self
+            .sink_factory
+            .as_ref()
+            .filter(|_| !self.use_rgba)
+            .and_then(|factory| {
+                let fallback = Arc::new(AtomicBool::new(false));
+                factory(super::VideoSinkContext {
+                    generation,
+                    shared: Arc::downgrade(&self.shared),
+                    inbox: self.inbox.clone(),
+                    fallback: Arc::clone(&fallback),
+                })
+                .map(|sink| (sink, Output::Custom(fallback)))
+            });
+        let (video_sink, output) = if let Some(custom) = custom {
+            custom
+        } else {
+            let (sink, filter) = video_sink(generation, &self.shared, self.frame_limit)?;
+            (sink, Output::Rgba(filter))
+        };
         playbin.set_property("video-sink", &video_sink);
 
         let mut proxy = None;
@@ -541,7 +572,7 @@ impl Worker {
         Ok(Built {
             playbin,
             silence,
-            scale_caps,
+            output,
             bus_wake,
             proxy,
             remote_configuration,
@@ -587,7 +618,14 @@ impl Worker {
         self.reopened = true;
         let generation = player.generation;
         let source = player.source.clone();
-        let start = player.restart();
+        let mut start = player.restart();
+        if self.use_rgba && matches!(player.output, Output::Custom(_)) {
+            if player.phase != Phase::Opening {
+                start.at = player.intended_position();
+            }
+            self.shared
+                .cancel_seeks(Some(generation), SeekRejection::SourceChanged);
+        }
         player.shut();
         match self.open(generation, &source, start.subtitle_file.as_deref()) {
             Ok(built) => self.player = Some(Player::new(generation, source, built, start)),
@@ -623,12 +661,27 @@ impl Worker {
         let Some(player) = self.player.as_mut() else {
             return;
         };
+        if matches!(&player.output, Output::Custom(fallback) if fallback.load(Ordering::Acquire)) {
+            self.use_rgba = true;
+            self.reopen();
+            return;
+        }
         player.bus_wake.store(false, Ordering::Release);
         let Some(bus) = player.playbin.bus() else {
             return;
         };
         while let Some(message) = bus.pop() {
             if let Some(Event::Failed(error)) = player.on_message(&message, &self.shared) {
+                if matches!(player.output, Output::Custom(_))
+                    && matches!(
+                        error.kind,
+                        MediaErrorKind::Backend | MediaErrorKind::UnsupportedFormat
+                    )
+                {
+                    self.use_rgba = true;
+                    self.reopen();
+                    return;
+                }
                 let generation = player.generation;
                 self.fail(generation, error);
                 return;
@@ -649,6 +702,11 @@ impl Worker {
         let stalled = player.phase == Phase::Opening && player.opened_at.elapsed() > timeout;
         // A pipeline that read the source's streams and then stopped is a
         // lifecycle stall, not a damaged file: open it once more.
+        if stalled && matches!(player.output, Output::Custom(_)) {
+            self.use_rgba = true;
+            self.reopen();
+            return;
+        }
         if stalled && local && player.streams_known() && !self.reopened {
             self.reopen();
             return;
