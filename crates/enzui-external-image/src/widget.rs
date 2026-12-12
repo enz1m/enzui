@@ -129,6 +129,7 @@ impl Shown {
 
 struct Instance {
     id: u64,
+    registration: Option<crate::WindowRegistration>,
     on_screen: std::cell::Cell<bool>,
     laid_out: Option<Size>,
     drawn_refused: std::cell::Cell<bool>,
@@ -149,11 +150,22 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ExternalImage {
     fn state(&self) -> widget::tree::State {
         widget::tree::State::new(Instance {
             id: next_instance(),
+            registration: None,
             on_screen: std::cell::Cell::new(false),
             laid_out: None,
             drawn_refused: std::cell::Cell::new(false),
             redrawn_for: std::cell::Cell::new(None),
         })
+    }
+
+    fn diff(&mut self, tree: &mut Tree) {
+        tree.children.clear();
+        let instance = tree.state.downcast_mut::<Instance>();
+        if let Some(registration) = &instance.registration
+            && !matches!(&self.shown, Shown::Source(source) if registration.matches(source))
+        {
+            instance.registration = None;
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -184,13 +196,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ExternalImage {
         shell: &mut iced::advanced::Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
-        let instance = tree.state.downcast_ref::<Instance>();
+        let instance = tree.state.downcast_mut::<Instance>();
         let frame = self.shown.frame();
         let redraw = matches!(
             event,
             iced::Event::Window(iced::window::Event::RedrawRequested(_))
         );
         if let Shown::Source(source) = &self.shown {
+            instance
+                .registration
+                .get_or_insert_with(|| crate::WindowRegistration {
+                    source: Arc::downgrade(&source.shared),
+                    instance: instance.id,
+                });
             source.register(instance.id, shell.waker());
             // A published frame of the size laid out needs only the image
             // prepared again; a new size needs layout.
