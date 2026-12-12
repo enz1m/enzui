@@ -15,7 +15,7 @@
 //! them, so bounded cache size alone does not prove bounded resource retention.
 //!
 //! [`EnzVirtualGrid::self_scrolling`] publishes actual scroll offsets and requests
-//! rebuilds when they change. Programmatic scroll operations still need a stable
+//! rebuilds when the viewport leaves the realised rows. Programmatic scroll operations still need a stable
 //! [`EnzVirtualGrid::id`]. Writing the translation cell alone does not move the
 //! mounted scrollable: its next publication overwrites the cell with the actual
 //! offset. Reflow and reveal calculate a realisation offset and write that cell;
@@ -216,7 +216,7 @@ impl<'a, Message, Tile: Clone> EnzVirtualGrid<'a, Message, Tile> {
     /// Keep realization synchronized with scrolling without application messages.
     ///
     /// Retain the same [`ScrollTranslation`](crate::scroll_view::ScrollTranslation)
-    /// across views. Changed offsets request widget rebuilds, as with
+    /// across views. Scrolling reuses the realised rows, as with
     /// [`EnzVirtualList::self_scrolling`](crate::virtual_list::EnzVirtualList::self_scrolling).
     pub fn self_scrolling(mut self, cell: crate::scroll_view::ScrollTranslation) -> Self {
         self.self_scroll = Some(cell);
@@ -611,7 +611,9 @@ where
                     .on_scroll(move |scroll: iced::widget::scrollable::Scroll| f(scroll.viewport));
             }
             let inner: Element<'_, Message> = match &self_scroll {
-                Some(cell) => crate::scroll_view::publish_translation_of(sb, cell.clone()),
+                Some(cell) => {
+                    crate::scroll_view::publish_rows(sb, cell.clone(), &rows, band, viewport_h)
+                }
                 None => sb.into(),
             };
             let scrolled = if keyboard_scroll {

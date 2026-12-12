@@ -358,12 +358,10 @@ where
         self
     }
 
-    /// Publish the live offset for build-time consumers such as virtual lists.
-    ///
-    /// An update requests a widget rebuild when the offset differs from the
-    /// value used to build this view, without publishing an application message.
-    /// Operations publish immediately; their following redraw requests the
-    /// rebuild. The inner scrollable retains gesture and clamping ownership.
+    /// Publish the live offset on operations and updates without rebuilding the view.
+    /// The scrollable handles translation and redraw. Use an explicit scroll
+    /// callback if application state must change, or a self-scrolling virtual
+    /// list or grid to rebuild only as new rows are needed.
     pub fn publish_translation(mut self, cell: ScrollTranslation) -> Self {
         self.publish_translation = Some(cell);
         self
@@ -1112,8 +1110,8 @@ impl Operation for QueryScrollGeometry {
 ///
 /// Retain the same handle across views and pass a clone to
 /// [`EnzScrollView::publish_translation`] or a virtual control's
-/// `self_scrolling` method. Publication requests the rebuild needed to consume
-/// a changed offset. Fresh handles read [`Vector::ZERO`].
+/// `self_scrolling` method. Observing an offset does not trigger layout.
+/// Virtual controls request new rows as needed. Fresh handles read [`Vector::ZERO`].
 #[derive(Debug, Clone)]
 pub struct ScrollTranslation(Rc<Cell<Vector>>);
 
@@ -1263,7 +1261,7 @@ struct PublishGeometry<'a, Message, Theme = iced::Theme, Renderer = iced::Render
 struct PublishTranslation<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer> {
     child: Element<'a, Message, Theme, Renderer>,
     cell: ScrollTranslation,
-    built_translation: Vector,
+    retained_y: Option<std::ops::RangeInclusive<f32>>,
 }
 
 impl<'a, Message, Theme, Renderer> PublishTranslation<'a, Message, Theme, Renderer> {
@@ -1273,7 +1271,7 @@ impl<'a, Message, Theme, Renderer> PublishTranslation<'a, Message, Theme, Render
     ) -> Self {
         Self {
             child: child.into(),
-            built_translation: cell.get(),
+            retained_y: None,
             cell,
         }
     }
@@ -1286,7 +1284,38 @@ pub(crate) fn publish_translation_of<'a, Message>(
 where
     Message: 'a,
 {
-    Element::new(PublishTranslation::new(child, cell))
+    // The combo popup computes its own offset-dependent option mapping.
+    let y = cell.get().y;
+    let mut publisher = PublishTranslation::new(child, cell);
+    publisher.retained_y = Some(y..=y);
+    Element::new(publisher)
+}
+
+/// Keep translating the mounted rows until the viewport would expose a spacer.
+/// Compute the limits once, so scrolling needs neither the provider nor a
+/// geometry lookup. At either end there is no spacer to expose.
+pub(crate) fn publish_rows<'a, Message: 'a>(
+    child: impl Into<Element<'a, Message>>,
+    cell: ScrollTranslation,
+    geometry: &(impl enzui_core::virtual_sequence::SequenceGeometry + ?Sized),
+    rows: std::ops::Range<usize>,
+    height: f32,
+) -> Element<'a, Message> {
+    let y = cell.get().y;
+    let first = if rows.start == 0 {
+        f32::NEG_INFINITY
+    } else {
+        geometry.offset_of(rows.start)
+    };
+    let last = if rows.end == geometry.len() {
+        f32::INFINITY
+    } else {
+        geometry.offset_of(rows.end) - height
+    };
+    let mut publisher = PublishTranslation::new(child, cell);
+    // Include the build offset even when rounding a fractional row edge.
+    publisher.retained_y = Some(first.min(y)..=last.max(y));
+    Element::new(publisher)
 }
 
 fn stamp_first_translation<Message, Theme, Renderer>(
