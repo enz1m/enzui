@@ -281,8 +281,8 @@ impl<'a, Message, Item: Clone> EnzVirtualList<'a, Message, Item> {
     }
 
     /// Use a retained [`ScrollTranslation`](crate::scroll_view::ScrollTranslation)
-    /// for the realization offset, overriding [`Self::scroll_offset`]. Offset changes
-    /// request rebuilding even while the application is idle. The scrollable height
+    /// for the realization offset, overriding [`Self::scroll_offset`]. The view rebuilds
+    /// when the viewport moves beyond the realized rows. The scrollable height
     /// is fixed to [`Self::viewport_height`], which the caller must keep current.
     pub fn self_scrolling(mut self, cell: crate::scroll_view::ScrollTranslation) -> Self {
         self.self_scroll = Some(cell);
@@ -498,7 +498,9 @@ where
             });
         }
         let inner: Element<'a, Message> = match self.self_scroll {
-            Some(cell) => crate::scroll_view::publish_translation_of(sb, cell),
+            Some(cell) => {
+                crate::scroll_view::publish_rows(sb, cell, geom, realized, self.viewport_height)
+            }
             None => sb.into(),
         };
         if self.keyboard_scroll {

@@ -38,6 +38,7 @@ mod touch_scroll_and_pinch;
 mod vertical_scroll_observer;
 mod virtual_grid_bounded;
 mod virtual_keyboard_scroll;
+mod virtual_translation;
 
 #[path = "../common/corner_probe.rs"]
 pub mod corner_probe;

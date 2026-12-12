@@ -570,6 +570,29 @@ where
     }
 }
 
+impl<Message, Theme, Renderer: iced::advanced::Renderer>
+    PublishTranslation<'_, Message, Theme, Renderer>
+{
+    fn publish(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        // An operation may already have stamped this offset. Compare to the
+        // mounted content, not the previously observed translation.
+        if stamp_first_translation(&mut self.child, tree, layout, renderer, &self.cell)
+            && self
+                .retained_y
+                .as_ref()
+                .is_some_and(|range| !range.contains(&self.cell.get().y))
+        {
+            shell.invalidate_widgets();
+        }
+    }
+}
+
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for PublishTranslation<'_, Message, Theme, Renderer>
 where
@@ -607,12 +630,7 @@ where
             .as_widget_mut()
             .update_frame(tree, event, layout, cursor, renderer, shell, viewport);
         tree.refresh_frame_interest(self.child.as_widget());
-        let cell = self.cell.clone();
-        if stamp_first_translation(&mut self.child, tree, layout, renderer, &cell)
-            && cell.get() != self.built_translation
-        {
-            shell.invalidate_widgets();
-        }
+        self.publish(tree, layout, renderer, shell);
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
@@ -646,13 +664,7 @@ where
         self.child
             .as_widget_mut()
             .update(tree, event, layout, cursor, renderer, shell, viewport);
-        let cell = self.cell.clone();
-        // Operations may have stamped the cell already; only a rebuilt view consumes it.
-        if stamp_first_translation(&mut self.child, tree, layout, renderer, &cell)
-            && cell.get() != self.built_translation
-        {
-            shell.invalidate_widgets();
-        }
+        self.publish(tree, layout, renderer, shell);
     }
     fn draw(
         &self,
