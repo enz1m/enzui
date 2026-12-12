@@ -84,6 +84,38 @@ class AuditTest(unittest.TestCase):
         data["rows"].append(row(2, "Search", "entry", 1))
         self.assertTrue(captured("search", data))
 
+    def test_switcher_checks_only_the_active_frame(self):
+        from sweep import check_switcher
+
+        dock = dict(row(1, "Applications", "frame"), issues=[])
+        app = dict(row(2, "Text", parent=1), issues=[])
+        frame = dict(row(3, "Switch windows", "frame"), issues=[])
+        option = dict(row(4, "Text", "list item", 3, ["selectable"]), issues=[])
+        data = {"rows": [dock, app, frame, option]}
+        check_switcher(data)
+        self.assertEqual(app["issues"], [])
+        self.assertEqual(frame["issues"], ["expected one selected window"])
+        frame["issues"].clear()
+        option["states"].append("selected")
+        check_switcher(data)
+        self.assertEqual(frame["issues"], [])
+        option["role"] = "button"
+        check_switcher(data)
+        self.assertIn("window lacks selection semantics", option["issues"])
+
+    def test_delayed_speech_is_included_without_repeating_the_first_sample(self):
+        from pathlib import Path
+
+        from sweep import finish_speech
+
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "log"
+            log.write_text("before\nSPEECH OUTPUT: first\nSPEECH OUTPUT: second\n")
+            path = Path(root) / "sample"
+            path.write_text('{"speech":["first"]}')
+            finish_speech(path, log, len("before\n"))
+            self.assertEqual(path.read_text(), '{"speech": ["first", "second"]}')
+
 
 if __name__ == "__main__":
     unittest.main()
