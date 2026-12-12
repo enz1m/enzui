@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from audit import findings, private_display, speech
+from audit import findings, private_display, speech, stable_window
 
 
 def row(
@@ -21,6 +21,13 @@ def row(
 
 
 class AuditTest(unittest.TestCase):
+    def test_focus_samples_need_the_same_window_geometry(self):
+        client = {"address": "sample", "at": [2, 5], "size": [300, 180]}
+        self.assertTrue(stable_window((client,), (client.copy(),)))
+        for change in ({"address": "other"}, {"at": [3, 5]}, {"size": [320, 180]}):
+            self.assertFalse(stable_window((client,), (client | change,)))
+        self.assertFalse(stable_window((client,), None))
+
     def test_siblings_and_completed_cycle(self):
         rows = [row(1, "Save"), row(2, "Save"), row(3, "Save", parent=4), row(4, " ")]
         findings(rows, [1, 3], False)

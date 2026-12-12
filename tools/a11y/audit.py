@@ -88,6 +88,14 @@ def private_display():
     raise SystemExit("Input requires a Wayland socket inside the private test session")
 
 
+def stable_window(before, after):
+    return bool(
+        before
+        and after
+        and all(before[0][key] == after[0][key] for key in ("address", "at", "size"))
+    )
+
+
 def audit(args):
     import pyatspi as spi
     from gi.repository import GLib
@@ -230,12 +238,7 @@ def audit(args):
                     NotImplementedError,
                 ):
                     row["rect"] = None
-                if (
-                    before
-                    and after
-                    and before[0]["address"] == after[0]["address"]
-                    and row["rect"]
-                ):
+                if stable_window(before, after) and row["rect"]:
                     from PIL import ImageChops
 
                     x, y, w, h = row["rect"]
@@ -252,7 +255,17 @@ def audit(args):
                         diff = ImageChops.difference(
                             before[1].crop(box), after[1].crop(box)
                         )
-                        row.setdefault("paint", []).append(bool(diff.getbbox()))
+                        if diff.getbbox():
+                            row.setdefault("paint", []).append(True)
+                        else:
+                            # Focus events can precede the frame with the ring.
+                            settle(0.45)
+                            after = frame()
+                            if stable_window(before, after) and focus() == current:
+                                late = ImageChops.difference(
+                                    before[1].crop(box), after[1].crop(box)
+                                )
+                                row.setdefault("paint", []).append(bool(late.getbbox()))
                 before = after
             if len(trace) >= 9 and trace[-9:] == [current] * 9:
                 break
