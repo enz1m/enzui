@@ -1,0 +1,89 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from audit import findings, private_display, speech
+
+
+def row(
+    index, name, role="button", parent=0, states=("enabled", "focusable"), live=None
+):
+    return {
+        "id": index,
+        "name": name,
+        "role": role,
+        "parent": parent,
+        "states": states,
+        "control": True,
+        "live": live,
+    }
+
+
+class AuditTest(unittest.TestCase):
+    def test_siblings_and_completed_cycle(self):
+        rows = [row(1, "Save"), row(2, "Save"), row(3, "Save", parent=4), row(4, " ")]
+        findings(rows, [1, 3], False)
+        self.assertEqual(
+            [r["issues"] for r in rows],
+            [["duplicate sibling"], ["duplicate sibling"], [], ["unnamed"]],
+        )
+        findings(rows, [1, 3, 1], True)
+        self.assertIn("outside Tab cycle", rows[1]["issues"])
+        self.assertEqual(rows[2]["issues"], [])
+
+    def test_unchecked_collapsed_and_unselected_are_valid_states(self):
+        for role, state in [
+            ("radio button", "checkable"),
+            ("combo box", "expandable"),
+            ("page tab", "selectable"),
+        ]:
+            rows = [
+                row(1, "Choice", role, states=["enabled", "focusable", state]),
+                row(2, "Other", role),
+            ]
+            findings(rows, [], False)
+            self.assertEqual(rows[0]["issues"], [])
+            self.assertEqual(rows[1]["issues"], ["missing " + state])
+
+    def test_live_and_speech_evidence(self):
+        rows = [
+            row(1, "Copied", "alert", live="polite"),
+            row(2, "Copying", "progress bar"),
+        ]
+        findings(rows, [], False)
+        self.assertEqual([r["issues"] for r in rows], [[], ["review live"]])
+        self.assertEqual(
+            speech(["EVENT: object:state-changed:focused", "SPEECH OUTPUT: 'Save' {}"]),
+            ["'Save'"],
+        )
+
+    def test_rejects_an_outer_socket_outside_the_private_session(self):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.dict(
+                os.environ,
+                TS_ROOT=root,
+                XDG_RUNTIME_DIR=root,
+                OUTER_WAYLAND="/wayland-test",
+            ),
+            self.assertRaises(SystemExit),
+        ):
+            private_display()
+
+    def test_dormant_windows_are_not_successful_captures(self):
+        from sweep import captured
+
+        data = {
+            "rows": [dict(row(1, "Quick Search", "frame"), parent=None)],
+            "errors": [],
+            "trace": [None],
+        }
+        for name in ("search", "toast", "dock", "switcher"):
+            self.assertFalse(captured(name, data))
+        data["rows"].append(row(2, "Search", "entry", 1))
+        self.assertTrue(captured("search", data))
+
+
+if __name__ == "__main__":
+    unittest.main()
