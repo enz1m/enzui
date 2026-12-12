@@ -31,7 +31,7 @@ use crate::portal::open_uri::{
     OpenUri, OpenUriBackend, OpenUriReply, RetainedDirectory, RetainedFile,
 };
 use crate::portal::parent::ParentHandle;
-use crate::portal::print::{PrintReceipt, PrintRequest, PrintToken};
+use crate::portal::print::{PrintReceipt, PrintRequest};
 use crate::portal::runtime::{RuntimeInitError, build_runtime};
 use crate::portal::{CancelReason, PortalOutcome, PortalResponse};
 use application_identity::ConnectionConfig;
@@ -171,7 +171,6 @@ enum BackendCommand {
         id: RequestId,
         generation: u64,
         portal_owner: String,
-        prepare_path: OwnedObjectPath,
         print_path: OwnedObjectPath,
         request: PrintRequest,
     },
@@ -1143,7 +1142,6 @@ impl DbusBackend {
                     id,
                     generation,
                     portal_owner,
-                    prepare_path,
                     print_path,
                     request,
                 } => {
@@ -1170,26 +1168,14 @@ impl DbusBackend {
                     let conn = connection.clone();
                     let shared_task = Arc::clone(&shared);
                     let owner_for_task = portal_owner.clone();
-                    let initial_path = if request.token.is_some() {
-                        print_path.clone()
-                    } else {
-                        prepare_path.clone()
-                    };
-                    let prepare_for_task = prepare_path.clone();
+                    let initial_path = print_path.clone();
                     // Hold the print task until its active record exists.
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
                     let task = tokio::spawn(async move {
                         let _ = ready_rx.await;
-                        let outcome = Self::run_print(
-                            &conn,
-                            &owner_for_task,
-                            id,
-                            &prepare_for_task,
-                            &print_path,
-                            &shared_task,
-                            request,
-                        )
-                        .await;
+                        let outcome =
+                            Self::run_print_document(&conn, &owner_for_task, &print_path, &request)
+                                .await;
                         let mut s = lock_shared(&shared_task);
                         if s.active
                             .get(&id)
@@ -1639,10 +1625,7 @@ impl DbusBackend {
                 })?;
 
         let id = allocate_request_id(&self.id_counter).map_err(|_| PortalOutcome::Failed)?;
-        let prepare_n = self.token_counter.fetch_add(1, Ordering::SeqCst);
         let print_n = self.token_counter.fetch_add(1, Ordering::SeqCst);
-        let prepare_path =
-            Self::request_path(&unique_name, &format!("enzui_print_prepare_{prepare_n}"));
         let print_path = Self::request_path(&unique_name, &format!("enzui_print_{print_n}"));
 
         // Publish frontend state before sending through the reserved permit.
@@ -1652,7 +1635,6 @@ impl DbusBackend {
             id,
             generation,
             portal_owner,
-            prepare_path,
             print_path,
             request,
         });

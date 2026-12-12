@@ -229,12 +229,20 @@ impl PdfDocument {
     /// # Errors
     /// A font cannot be embedded, or an image is malformed.
     pub fn render(&self) -> Result<Vec<u8>, PdfError> {
+        self.render_with_page_count().map(|(bytes, _)| bytes)
+    }
+
+    /// Renders once and reports how many pages were laid out.
+    ///
+    /// # Errors
+    /// A font cannot be embedded, or an image is malformed.
+    pub fn render_with_page_count(&self) -> Result<(Vec<u8>, usize), PdfError> {
         crate::sans_serif_fallback::ensure_sans_serif_fallback();
         let mut font_system = iced::advanced::graphics::text::font_system()
             .write()
             .map_err(|_| PdfError::FontUnavailable("(font system poisoned)".to_owned()))?;
         let pages = layout(self, font_system.raw())?;
-        write_pdf(self, &pages, font_system.raw())
+        Ok((write_pdf(self, &pages, font_system.raw())?, pages.len()))
     }
 }
 

@@ -333,105 +333,24 @@ impl DbusBackend {
         }
     }
 
-    // Preserve the preparation token and current request path across PreparePrint and Print.
-    pub(super) async fn run_print(
-        connection: &zbus::Connection,
-        portal_owner: &str,
-        id: RequestId,
-        prepare_path: &OwnedObjectPath,
-        print_path: &OwnedObjectPath,
-        shared: &Arc<Mutex<SharedState>>,
-        request: PrintRequest,
-    ) -> PortalOutcome<PrintReceipt> {
-        let token = match request.token {
-            Some(token) => token,
-            None => match Self::run_prepare_print(connection, portal_owner, prepare_path, &request)
-                .await
-            {
-                Ok(token) => token,
-                Err(outcome) => return outcome,
-            },
+    pub(crate) async fn send_print(request: PrintRequest) -> PortalOutcome<PrintReceipt> {
+        let Ok(connection) = zbus::Connection::session().await else {
+            return PortalOutcome::Unavailable;
         };
-
-        // Replace the active path before invoking Print so Close targets the current request.
-        if let Some(active) = lock_shared(shared).active.get_mut(&id) {
-            active.request_path = print_path.clone();
-        }
-
-        Self::run_print_document(connection, portal_owner, print_path, &request, token).await
+        let Some(name) = connection.unique_name() else {
+            return PortalOutcome::Unavailable;
+        };
+        let path = Self::request_path(name.as_str(), "enzui_print");
+        Self::run_print_document(&connection, PORTAL_DEST, &path, &request).await
     }
 
-    pub(super) async fn run_prepare_print(
-        connection: &zbus::Connection,
-        portal_owner: &str,
-        request_path: &OwnedObjectPath,
-        request: &PrintRequest,
-    ) -> Result<PrintToken, PortalOutcome<PrintReceipt>> {
-        let request_proxy = zbus::Proxy::new(
-            connection,
-            portal_owner.to_owned(),
-            request_path.clone(),
-            REQUEST_IFACE,
-        )
-        .await
-        .map_err(|_| PortalOutcome::Failed)?;
-        let mut responses = request_proxy
-            .receive_signal("Response")
-            .await
-            .map_err(|_| PortalOutcome::Failed)?;
-
-        let handle_token = request_path.as_str().rsplit('/').next().unwrap_or_default();
-        let settings: HashMap<&str, Value<'_>> = HashMap::new();
-        let page_setup: HashMap<&str, Value<'_>> = HashMap::new();
-        let mut options: HashMap<&str, Value<'_>> = HashMap::new();
-        options.insert("handle_token", Value::from(handle_token));
-        options.insert("modal", Value::from(true));
-        options.insert(
-            "supported_output_file_formats",
-            Value::from(vec![request.format.portal_name()]),
-        );
-
-        connection
-            .call_method(
-                Some(portal_owner),
-                PORTAL_PATH,
-                Some(PRINT_IFACE),
-                "PreparePrint",
-                &(
-                    request.parent.as_str(),
-                    request.title.as_str(),
-                    settings,
-                    page_setup,
-                    options,
-                ),
-            )
-            .await
-            .map_err(|_| PortalOutcome::Failed)?;
-
-        use futures_util::StreamExt;
-        let signal = responses.next().await.ok_or(PortalOutcome::Failed)?;
-        let (code, results): (u32, HashMap<String, OwnedValue>) = signal
-            .body()
-            .deserialize()
-            .map_err(|_| PortalOutcome::Failed)?;
-        match PortalResponse::from_code(code) {
-            PortalResponse::Success => results
-                .get("token")
-                .and_then(|v| v.try_clone().ok())
-                .and_then(|v| u32::try_from(v).ok())
-                .map(PrintToken::from_raw)
-                .ok_or(PortalOutcome::Failed),
-            PortalResponse::Cancelled => Err(PortalOutcome::Cancelled(CancelReason::User)),
-            PortalResponse::Other | PortalResponse::Unknown(_) => Err(PortalOutcome::Failed),
-        }
-    }
-
+    // Finished documents need direct Print. PreparePrint transfers pagination
+    // and copy handling to the caller, which cannot reflow an existing file.
     pub(super) async fn run_print_document(
         connection: &zbus::Connection,
         portal_owner: &str,
         request_path: &OwnedObjectPath,
         request: &PrintRequest,
-        token: PrintToken,
     ) -> PortalOutcome<PrintReceipt> {
         let Ok(request_proxy) = zbus::Proxy::new(
             connection,
@@ -451,14 +370,16 @@ impl DbusBackend {
         let mut options: HashMap<&str, Value<'_>> = HashMap::new();
         options.insert("handle_token", Value::from(handle_token));
         options.insert("modal", Value::from(true));
-        options.insert("token", Value::from(token.get()));
+        if let Some(token) = request.token {
+            options.insert("token", Value::from(token.get()));
+        }
         options.insert(
             "supported_output_file_formats",
             Value::from(vec![request.format.portal_name()]),
         );
         let fd = ashpd::zvariant::Fd::from(request.document.as_fd());
 
-        if connection
+        let Ok(reply) = connection
             .call_method(
                 Some(portal_owner),
                 PORTAL_PATH,
@@ -467,7 +388,13 @@ impl DbusBackend {
                 &(request.parent.as_str(), request.title.as_str(), fd, options),
             )
             .await
-            .is_err()
+        else {
+            return PortalOutcome::Failed;
+        };
+        if !reply
+            .body()
+            .deserialize::<OwnedObjectPath>()
+            .is_ok_and(|handle| handle == *request_path)
         {
             return PortalOutcome::Failed;
         }
@@ -481,7 +408,12 @@ impl DbusBackend {
             Ok(value) => value,
             Err(_) => return PortalOutcome::Failed,
         };
-        PortalOutcome::from_response(PortalResponse::from_code(code), PrintReceipt { token })
+        PortalOutcome::from_response(
+            PortalResponse::from_code(code),
+            PrintReceipt {
+                token: request.token,
+            },
+        )
     }
 
     // Encode `current_folder` as NUL-terminated `ay`; send `current_name` only for SaveFile.
