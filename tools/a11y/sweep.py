@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from audit import private_display
+from audit import private_display, speech
 
 APPS = [
     "files-app",
@@ -100,6 +100,39 @@ def captured(name, data):
     )
 
 
+def check_switcher(data):
+    rows = data["rows"]
+    frame = next((r for r in reversed(rows) if r["role"] == "frame"), None)
+    if not frame or frame["name"] not in {"Applications", "Switch windows"}:
+        return
+    ids = {frame["id"]}
+    choices = []
+    for row in rows:
+        if row["parent"] in ids:
+            ids.add(row["id"])
+            if row["role"] in {"button", "list item"}:
+                choices.append(row)
+    for row in choices:
+        if row["role"] != "list item" or "selectable" not in row["states"]:
+            row["issues"].append("window lacks selection semantics")
+    if (
+        choices
+        and all("selectable" in row["states"] for row in choices)
+        and sum("selected" in row["states"] for row in choices) != 1
+    ):
+        frame["issues"].append("expected one selected window")
+
+
+def finish_speech(path, log, offset):
+    if not log or not path.is_file():
+        return
+    with log.open("rb") as stream:
+        stream.seek(offset)
+        data = json.loads(path.read_text())
+        data["speech"] = speech(stream.read().decode(errors="replace").splitlines())
+        path.write_text(json.dumps(data, ensure_ascii=False))
+
+
 def run(args):
     env = dict(os.environ, WAYLAND_DISPLAY=private_display())
     args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -130,7 +163,11 @@ def run(args):
                 cmd, check=True, stdout=subprocess.PIPE, timeout=max(90, 3 * args.tabs)
             )
             data = json.loads(result.stdout)
-            (args.out / (name + ".json")).write_bytes(result.stdout)
+            if name in {"switcher", "switched"}:
+                check_switcher(data)
+            (args.out / (name + ".json")).write_text(
+                json.dumps(data, ensure_ascii=False)
+            )
             if not captured(name, data):
                 failed.append(name)
         except (subprocess.SubprocessError, ValueError) as error:
@@ -225,6 +262,7 @@ def run(args):
             time.sleep(1)
             scan("toast", offset, *shell, tabs=0)
             time.sleep(3)
+            finish_speech(args.out / "toast.json", args.orca, offset)
         for name, key in CHORDS.items():
             offset = mark()
             keys("d:125", f"d:{key}", f"u:{key}", "u:125").wait(timeout=4)
@@ -239,6 +277,7 @@ def run(args):
         time.sleep(1.2)
         scan("switched", offset, *shell, tabs=0)
         held.wait(timeout=7)
+        finish_speech(args.out / "switched.json", args.orca, offset)
     if "lock" in args.groups:
         launch("enzui-lock", "lock", "--exclude-shell")
     if failed:
