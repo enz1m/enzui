@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Start apps with less memory: software rendering fills a clip mask only when a primitive samples it, and the GPU gradient pipeline is created on first use.
+- Parse built-in translations only when a lookup reaches them.
+
 - Keep a translucent animated child inside its scroll view when a replayed frame shows it where it was last drawn.
 
 - Publish text areas to screen readers as multi-line text, and offer no character edits on an area whose full text is too large for the accessibility tree.
