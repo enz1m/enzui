@@ -4,7 +4,7 @@ use fluent_bundle::concurrent::FluentBundle;
 use fluent_langneg::{NegotiationStrategy, negotiate_languages};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 use unic_langid::LanguageIdentifier;
 
 type Bundle = FluentBundle<Arc<FluentResource>>;
@@ -426,14 +426,15 @@ impl Localizer {
         }
         let catalog = &self.catalog.0;
         let (preferred_app, fallback_app) = selection.chain.split_at(selection.preferred_len);
-        let framework = selection
-            .framework
-            .iter()
-            .filter_map(|locale| FRAMEWORK_BUNDLES.get(locale).map(|bundle| (locale, bundle)));
+        let framework = selection.framework.iter().filter_map(|locale| {
+            FRAMEWORK_BUNDLES
+                .get(locale)
+                .map(|entry| (locale, entry.bundle(locale)))
+        });
         let bundles = app(catalog, preferred_app)
             .chain(framework)
             .chain(app(catalog, fallback_app))
-            .chain(std::iter::once((&*ENGLISH_ID, &*ENGLISH_BUNDLE)));
+            .chain(std::iter::once_with(|| (&*ENGLISH_ID, &*ENGLISH_BUNDLE)));
         for (locale, bundle) in bundles {
             let Some(message) = bundle.get_message(id) else {
                 continue;
@@ -518,24 +519,47 @@ impl Default for Localizer {
     }
 }
 
-/// The framework's own translations, one bundle per language.
-static FRAMEWORK_BUNDLES: LazyLock<BTreeMap<LanguageIdentifier, Bundle>> = LazyLock::new(|| {
-    super::FRAMEWORK_TRANSLATIONS
-        .iter()
-        .map(|&(tag, source)| {
-            let locale: LanguageIdentifier = tag
-                .parse()
-                .expect("a framework translation's tag must be a language identifier");
-            let mut bundle = make_bundle(&locale);
-            let resource = FluentResource::try_new(source.to_owned())
+struct Translation {
+    source: &'static str,
+    bundle: OnceLock<Bundle>,
+}
+
+impl Translation {
+    fn bundle(&self, locale: &LanguageIdentifier) -> &Bundle {
+        self.bundle.get_or_init(|| {
+            let mut bundle = make_bundle(locale);
+            let resource = FluentResource::try_new(self.source.to_owned())
                 .expect("a framework translation must parse");
             bundle
                 .add_resource(Arc::new(resource))
                 .expect("a framework translation must have unique entries");
-            (locale, bundle)
+            bundle
+        })
+    }
+}
+
+// Negotiation needs every language tag, but only a lookup reaching that
+// language needs its parsed messages.
+static FRAMEWORK_BUNDLES: LazyLock<BTreeMap<LanguageIdentifier, Translation>> =
+    LazyLock::new(framework_index);
+
+fn framework_index() -> BTreeMap<LanguageIdentifier, Translation> {
+    super::FRAMEWORK_TRANSLATIONS
+        .iter()
+        .map(|&(tag, source)| {
+            let locale = tag
+                .parse()
+                .expect("a framework translation's tag must be a language identifier");
+            (
+                locale,
+                Translation {
+                    source,
+                    bundle: OnceLock::new(),
+                },
+            )
         })
         .collect()
-});
+}
 
 static BRITISH_ENGLISH_ID: LazyLock<LanguageIdentifier> = LazyLock::new(|| {
     "en-GB"
@@ -555,3 +579,17 @@ static ENGLISH_BUNDLE: LazyLock<Bundle> = LazyLock::new(|| {
         .expect("the bundled English Fluent catalog must have unique entries");
     bundle
 });
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn indexing_languages_defers_parsing_until_each_first_lookup() {
+        let index = super::framework_index();
+        assert_eq!(index.len(), super::super::FRAMEWORK_TRANSLATIONS.len());
+        for (locale, translation) in &index {
+            assert!(translation.bundle.get().is_none());
+            let bundle = translation.bundle(locale);
+            assert!(std::ptr::eq(bundle, translation.bundle(locale)));
+        }
+    }
+}
