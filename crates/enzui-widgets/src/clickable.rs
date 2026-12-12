@@ -510,7 +510,13 @@ fn clickable_style(
 
     let border = if matches!(status, FocusStatus::Focused) {
         Border {
-            color: t.focus_ring,
+            // The theme accent can be identical to the focus token. Keep
+            // an already outlined current item distinct from keyboard focus.
+            color: if t.border == t.focus_ring && border_width == t.focus_ring_width {
+                t.text
+            } else {
+                t.focus_ring
+            },
             width: t.focus_ring_width,
             radius: radius.into(),
         }
@@ -543,5 +549,18 @@ impl crate::theme_lookup::FollowsThemeOpacity for ClickableTokens {
             disabled_alpha: opacity.disabled_surface(),
             ..self
         }
+    }
+}
+
+#[test]
+fn keyboard_focus_distinguishes_an_accent_outlined_card() {
+    for mut tokens in [ClickableTokens::light(), ClickableTokens::dark()] {
+        tokens.border = tokens.focus_ring;
+        let style = |status| clickable_style(status, tokens, 12.0, tokens.focus_ring_width, 1.0);
+        let rest = style(FocusStatus::Active);
+        let focus = style(FocusStatus::Focused);
+        assert_ne!(focus.border.color, rest.border.color);
+        assert_eq!(focus.border.width, rest.border.width);
+        assert_eq!(focus.border.radius, rest.border.radius);
     }
 }

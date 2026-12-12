@@ -7,8 +7,8 @@
 //! text and icon colours, leaving explicit-colour content unchanged.
 //!
 //! Hover and selection fills ease in both directions; pressed feedback is
-//! immediate. Selection wins over hover and suppresses the focus ring, while
-//! unselected focused rows show it. Reduced motion follows the theme unless
+//! immediate. Selection wins over hover while keyboard focus keeps a distinct
+//! ring on the selected fill. Reduced motion follows the theme unless
 //! explicitly overridden. Adjacent selected rows can share squared inner edges.
 //!
 //! Interactive descendants retain captured gestures. Trailing actions reserve
@@ -1274,7 +1274,7 @@ fn row_style_at(
     let bg = lerp_color(resting, active_bg.get(), p);
     let border_color = lerp_color(tokens.border_color, active_border.get(), p);
 
-    let border = if matches!(status, FocusStatus::Focused) && !selected {
+    let border = if matches!(status, FocusStatus::Focused) {
         Border {
             color: tokens.focus_ring,
             width: tokens.focus_ring_width,
@@ -1293,5 +1293,28 @@ fn row_style_at(
         text_color: tokens.text_color,
         border,
         ..Default::default()
+    }
+}
+
+#[test]
+fn keyboard_focus_keeps_a_ring_on_selected_rows() {
+    for tokens in [ListRowSurfaceTokens::light(), ListRowSurfaceTokens::dark()] {
+        let style = |status| {
+            row_style_at(
+                status,
+                true,
+                0.0,
+                0.0,
+                tokens,
+                1.0,
+                &std::cell::Cell::new(Color::TRANSPARENT),
+                &std::cell::Cell::new(Color::TRANSPARENT),
+            )
+        };
+        let rest = style(FocusStatus::Active);
+        let focus = style(FocusStatus::Focused);
+        assert_eq!(focus.background, rest.background);
+        assert_eq!(focus.border.color, tokens.focus_ring);
+        assert!(focus.border.width > rest.border.width);
     }
 }
