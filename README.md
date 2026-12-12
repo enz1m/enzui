@@ -5,6 +5,19 @@ enzUI is a Linux GUI framework for Rust, built on
 an application shell, keyboard navigation, accessibility integration and optional
 desktop services. Rendering uses wgpu with a tiny-skia software fallback.
 
+<p align="center">
+  <a href="docs/screenshots/gallery-buttons.webp"><img src="docs/screenshots/gallery-buttons.webp" width="800" alt="The enzUI widget gallery showing buttons, button kinds and their code"></a>
+  <br><sub>Widget gallery · buttons and actions</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/gallery-materials.webp"><img src="docs/screenshots/gallery-materials.webp" width="260" alt="Gallery page for surfaces, accent cards and grain materials"></a><br><sub>Materials and depth</sub></td>
+    <td align="center"><a href="docs/screenshots/gallery-charts.webp"><img src="docs/screenshots/gallery-charts.webp" width="260" alt="Gallery page with a line chart and its code"></a><br><sub>Charts</sub></td>
+    <td align="center"><a href="docs/screenshots/gallery-pickers.webp"><img src="docs/screenshots/gallery-pickers.webp" width="260" alt="Gallery page with a date picker and a colour picker"></a><br><sub>Date and colour pickers</sub></td>
+  </tr>
+</table>
+
 **Alpha 0.3 — `v0.3.0-alpha.1`.** Wayland is the primary platform; X11 has a reduced
 feature set. APIs may change. This source release is distributed through
 Git, not crates.io.
