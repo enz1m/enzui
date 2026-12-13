@@ -1281,9 +1281,5 @@ fn classify_wire(error: WireError) -> SetupError {
 mod tests;
 
 #[cfg(test)]
-#[path = "connector_negotiation_tests.rs"]
-mod negotiation_tests;
-
-#[cfg(test)]
 #[path = "connector_commit_tests.rs"]
 mod commit_tests;

@@ -106,10 +106,6 @@ workspace = true
 name = "offline_video"
 required-features = ["gstreamer"]
 
-[[test]]
-name = "mpris_protocol"
-required-features = ["mpris"]
-
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]

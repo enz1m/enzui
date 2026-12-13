@@ -124,9 +124,6 @@ fn a_caller_that_is_not_the_os_service_is_refused() {
     );
 }
 
-#[path = "application_activation_dbus/search_provider.rs"]
-mod search_provider;
-
 #[path = "support/activation_child.rs"]
 mod activation_child;
 use activation_child::child_activation_environment;

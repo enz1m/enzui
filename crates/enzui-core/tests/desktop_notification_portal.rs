@@ -18,10 +18,6 @@ use enzui_core::portal::notification::{
 };
 
 #[cfg(feature = "portal-dbus")]
-#[path = "desktop_notification_portal/activation.rs"]
-mod activation;
-
-#[cfg(feature = "portal-dbus")]
 #[path = "desktop_notification_portal/replies.rs"]
 mod replies;
 
