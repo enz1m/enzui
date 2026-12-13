@@ -618,17 +618,24 @@ fn begin(drag: iced::advanced::text::selection_drag::SelectionDrag) -> bool {
 fn portal_copy<T>(
     payload: Payload,
     actions: DragActions,
+    portal_only: bool,
     export: impl FnOnce() -> Option<(Vec<u8>, T)>,
 ) -> (Payload, Option<T>) {
     if actions.allows(DragAction::Copy)
         && let Some((key, grant)) = export()
     {
+        // A sandbox-private staging path is unusable by URI-preferring targets.
+        let payload = if portal_only {
+            Payload::new().with(TEMPORARY_FILES, b"1".to_vec())
+        } else {
+            payload
+        };
         return (
             payload.with(enzui_core::portal::file_transfer::MIME, key),
             Some(grant),
         );
     }
-    (payload, None)
+    (if portal_only { Payload::new() } else { payload }, None)
 }
 
 pub(crate) fn file_preferences(preferred: DragAction) -> Vec<MimeType> {
@@ -760,11 +767,16 @@ pub(crate) fn begin_files(
                 }
                 // Keep the grant alive through source completion, including delayed reads.
                 #[cfg(feature = "portal-dbus")]
-                let (payload, _export) = portal_copy(payload, actions, || {
-                    let export = portal?.export_blocking(paths).ok()?;
-                    Some((export.key().as_bytes().to_vec(), export))
-                });
-                if cancel.is_terminal() {
+                let (payload, _export) = portal_copy(
+                    payload,
+                    actions,
+                    prepared.as_ref().is_some_and(|files| files.portal_only),
+                    || {
+                        let export = portal?.export_blocking(paths).ok()?;
+                        Some((export.key().as_bytes().to_vec(), export))
+                    },
+                );
+                if cancel.is_terminal() || payload.is_empty() {
                     return DragOutcome::Cancelled;
                 }
                 iced::futures::executor::block_on(async {
@@ -1630,6 +1642,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn private_exports_never_offer_a_local_path() {
+        let files = crate::file_drag::PreparedFiles::owned(
+            vec![std::env::temp_dir().join("letter.txt")],
+            (),
+        )
+        .portal_only();
+        let offer = |grant| {
+            portal_copy(
+                Payload::uris(&files.paths).with(TEMPORARY_FILES, b"1".to_vec()),
+                DragActions::COPY,
+                files.portal_only,
+                || grant,
+            )
+        };
+        let (payload, grant) = offer(Some((b"transfer".to_vec(), ())));
+        assert!(grant.is_some());
+        for mime in Kind::Uris.preferences() {
+            assert!(payload.bytes_for(&mime).is_none());
+        }
+        for mime in [enzui_core::portal::file_transfer::MIME, TEMPORARY_FILES] {
+            assert!(payload.bytes_for(&MimeType::from(mime)).is_some());
+        }
+        assert!(offer(None).0.is_empty());
+    }
+
+    #[test]
     fn portal_copy_prefers_the_grant_but_moves_prefer_original_uris() {
         let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
         let uris = Kind::Uris.preferences();
@@ -1653,7 +1691,7 @@ mod tests {
             let files = Payload::uris([std::env::temp_dir().join("letter.txt")]);
             let original = files.bytes_for(&uri);
             let mut requested = false;
-            let (offer, grant) = portal_copy(files, actions, || {
+            let (offer, grant) = portal_copy(files, actions, false, || {
                 requested = true;
                 Some((b"transfer".to_vec(), ()))
             });

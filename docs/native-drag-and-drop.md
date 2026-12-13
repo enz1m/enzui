@@ -85,6 +85,10 @@ provided cancellation token between bounded I/O operations. Preparation does
 not run while building or hovering the view; it must finish while the user's
 gesture is still held, otherwise native grab admission refuses the start.
 Prepared sources are Copy only and advertise an enzUI temporary-files hint.
+With `portal-dbus`, use `PreparedFiles::owned(paths, owner).portal_only()`
+for private staging files. Stage them in a directory visible to the document
+portal, such as the app’s Flatpak cache. Only the transfer key and temporary
+marker are offered. An unsuccessful export cancels the gesture.
 A receiver can inspect `FileDrop::is_temporary()` and use
 `enzui_core::drop_files::copy_files` on its bounded blocking worker before
 calling `finish()`. Keep the returned `CopiedFiles` owner while a viewer uses
