@@ -181,3 +181,64 @@ fn an_upstream_that_cannot_go_nonblocking_refuses_the_stream() {
         "unexpected bytes on a refused tunnel: {seen:?}"
     );
 }
+
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "read the negotiated TCP segment size on the connected socket"
+)]
+fn loopback_media_uses_small_segments_and_drains_a_burst() {
+    use std::os::fd::AsRawFd;
+    let origin = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = origin.local_addr().unwrap().port();
+    let proxy =
+        PinnedProxy::start(&approved_local_url(port, TransportLimits::DEFAULT, "http")).unwrap();
+    let mut client = TcpStream::connect(proxy.address).unwrap();
+    let mut mss: libc::c_int = 0;
+    let mut len = libc::socklen_t::try_from(size_of_val(&mss)).unwrap();
+    // SAFETY: the live socket and both writable outputs outlive the call.
+    let result = unsafe {
+        libc::getsockopt(
+            client.as_raw_fd(),
+            libc::IPPROTO_TCP,
+            libc::TCP_MAXSEG,
+            (&raw mut mss).cast(),
+            &raw mut len,
+        )
+    };
+    assert_eq!(result, 0);
+    assert!((1..=1460).contains(&mss), "negotiated segment size {mss}");
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let request = format!(
+        "GET http://media.example.test:{port}/movie.mp4 HTTP/1.1\r\nRange: bytes=0-524287\r\n\r\n"
+    );
+    client
+        .write_all(authorized_request(&proxy, &request).as_bytes())
+        .unwrap();
+    let writer = thread::spawn(move || {
+        let (mut peer, _) = origin.accept().unwrap();
+        let expected = b"GET /movie.mp4 HTTP/1.1\r\nRange: bytes=0-524287\r\n\r\n";
+        let mut header = vec![0; expected.len()];
+        peer.read_exact(&mut header).unwrap();
+        assert_eq!(header, expected);
+        peer.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 524288\r\n\r\n")
+            .unwrap();
+        let mut chunk = vec![0; 65536];
+        for byte in 0..8 {
+            chunk.fill(byte);
+            peer.write_all(&chunk).unwrap();
+        }
+    });
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).unwrap();
+    writer.join().unwrap();
+    let body = response
+        .strip_prefix(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 524288\r\n\r\n")
+        .unwrap();
+    assert_eq!(body.len(), 524288);
+    for (index, chunk) in body.as_chunks::<65536>().0.iter().enumerate() {
+        assert!(chunk.iter().all(|byte| usize::from(*byte) == index));
+    }
+}

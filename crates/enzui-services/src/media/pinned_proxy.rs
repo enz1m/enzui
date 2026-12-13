@@ -116,6 +116,27 @@ pub(crate) struct PinnedProxy {
     thread: Option<JoinHandle<()>>,
 }
 
+// Loopback can negotiate nearly 64 KiB segments. Losing one under decoder
+// backpressure can leave the entire playback queue waiting for retransmission.
+// Advertise ordinary Ethernet-sized segments before the client connects.
+#[allow(unsafe_code, reason = "std does not expose TCP_MAXSEG on listeners")]
+fn limit_loopback_segments(listener: &TcpListener) {
+    use std::os::fd::AsRawFd;
+
+    let mss: libc::c_int = 1448;
+    // SAFETY: the listener and correctly sized integer stay live for the call.
+    // This is a throughput hint. Keep the system default if unsupported.
+    unsafe {
+        libc::setsockopt(
+            listener.as_raw_fd(),
+            libc::IPPROTO_TCP,
+            libc::TCP_MAXSEG,
+            (&raw const mss).cast(),
+            libc::socklen_t::try_from(size_of_val(&mss)).expect("socket option size fits"),
+        );
+    }
+}
+
 impl PinnedProxy {
     pub(crate) fn start(approved: &ApprovedStream) -> Result<Self, MediaError> {
         Self::start_with_nonblocking(approved, |_, stream| stream.set_nonblocking(true))
@@ -131,6 +152,7 @@ impl PinnedProxy {
             .map_err(|_| refused("could not mint the pinned media proxy capability"))?;
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .map_err(|_| refused("could not bind the pinned media proxy"))?;
+        limit_loopback_segments(&listener);
         listener
             .set_nonblocking(true)
             .map_err(|_| refused("could not make the pinned media proxy cancellable"))?;
