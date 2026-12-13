@@ -691,7 +691,6 @@ pub(crate) fn resolve_toolbar_icon_tokens(
 // Tests
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // Focus ring is the SHARED icon-action ring (contrast-aware ink, 2 px),
 // not raw `tokens.focus_ring` at `tokens.focus_ring_width`.

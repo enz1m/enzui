@@ -387,5 +387,4 @@ mod tests {
         let (result, _) = worker.join().expect("print close worker");
         assert_eq!(result, Some(super::super::CancelReason::ParentClosed));
     }
-
 }

@@ -264,5 +264,4 @@ mod tests {
         store.finish().unwrap();
         assert!(orphans(&root.0).unwrap().is_empty());
     }
-
 }
