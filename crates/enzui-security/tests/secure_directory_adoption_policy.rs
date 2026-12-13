@@ -55,36 +55,23 @@ fn make_dir_with_mode(path: &Path, mode: u32) {
     );
 }
 
-/// Group-writable is refused, and the refusal does not repair the mode.
 #[test]
-fn a_group_writable_root_is_refused_without_being_chmodded() {
-    let base = scratch("group-write");
-    let root = base.join("root");
-    make_dir_with_mode(&root, 0o770);
-    match ensure_private_dir(&root) {
-        Err(SecureDirRefusal::GroupOrWorldWritable { mode }) => {
-            assert_eq!(mode & 0o022, 0o020, "group write is the offending bit");
+fn writable_roots_are_refused_without_chmod() {
+    let base = scratch("writable");
+    for mode in [0o770, 0o707, 0o777] {
+        let root = base.join(format!("{mode:o}"));
+        make_dir_with_mode(&root, mode);
+        match ensure_private_dir(&root) {
+            Err(SecureDirRefusal::GroupOrWorldWritable { mode: reported }) => {
+                assert_eq!(
+                    reported & 0o022,
+                    mode & 0o022,
+                    "offending bits for {mode:o}"
+                );
+            }
+            other => panic!("a {mode:o} root must be refused as writable, got {other:?}"),
         }
-        other => panic!("a 0770 root must be refused as writable, got {other:?}"),
-    }
-    assert_eq!(
-        mode_of(&root),
-        0o770,
-        "a refusal must not silently chmod the directory it refused"
-    );
-}
-
-/// World-writable is refused too (the `/tmp`-style 0777 case).
-#[test]
-fn a_world_writable_root_is_refused() {
-    let base = scratch("world-write");
-    let root = base.join("root");
-    make_dir_with_mode(&root, 0o777);
-    match ensure_private_dir(&root) {
-        Err(SecureDirRefusal::GroupOrWorldWritable { mode }) => {
-            assert_eq!(mode & 0o022, 0o022, "group and other write are both set");
-        }
-        other => panic!("a 0777 root must be refused as writable, got {other:?}"),
+        assert_eq!(mode_of(&root), mode, "refusal must preserve mode {mode:o}");
     }
 }
 

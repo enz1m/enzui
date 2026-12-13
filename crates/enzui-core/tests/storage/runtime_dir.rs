@@ -97,18 +97,6 @@ fn assert_owned_0700(dir: &RuntimeDir, uid: u32) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Rung 1 — the happy path and the positive control.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Rung 2 — benign absences fall back to a created 0700 dir, no refusal.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Rung 3 — security refusals. These must be REFUSALS, not shrugs.
-// ---------------------------------------------------------------------------
-
 /// A `$XDG_RUNTIME_DIR` owned by another uid is refused. Built by passing an
 /// `our_uid` that differs from the fixture's real owner (no privileged chown
 /// needed). Dropping the ownership check in `verify_owned_0700` makes this rung
@@ -139,11 +127,3 @@ fn wrong_owner_is_refused() {
     // in its name, but created and owned by the real process uid).
     assert_owned_0700(&dir, real_uid);
 }
-
-// ---------------------------------------------------------------------------
-// The fallback re-verifies an existing directory rather than trusting it.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// current_uid — the uid probe. /proc/self must agree with an fstat.
-// ---------------------------------------------------------------------------

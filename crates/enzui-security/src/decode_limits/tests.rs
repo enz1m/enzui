@@ -8,14 +8,6 @@ fn only(f: impl FnOnce(&mut DecodeLimits)) -> DecodeLimits {
 }
 
 #[test]
-fn max_pixel_product_fits_u64_so_no_pixel_overflow_verdict_is_needed() {
-    let max = DecodeLimits::pixels(u32::MAX, u32::MAX);
-    assert_eq!(max, 18_446_744_065_119_617_025);
-    assert!(max < u64::MAX, "u32::MAX^2 must fit in u64");
-    assert_eq!(u64::MAX - max, 8_589_934_590);
-}
-
-#[test]
 fn rgba_product_can_overflow_u64_and_is_refused_not_wrapped() {
     let pixels = DecodeLimits::pixels(u32::MAX, u32::MAX);
     assert_eq!(

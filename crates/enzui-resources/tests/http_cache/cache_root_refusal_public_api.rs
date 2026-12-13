@@ -4,7 +4,7 @@
 //!
 //! `http_cache` is a private module; only the names in `lib.rs`'s
 //! `pub use http_cache::{...}` list exist for an application. This is the exact
-//! trap `tests/cache_key_reachable_downstream.rs` was written for: an in-crate
+//! trap `cache_key_reachable_downstream` was written for: an in-crate
 //! test can see a type an application cannot, so "the refusal is observable" has
 //! to be asserted by a compilation unit that sees the crate as an app does.
 //!

@@ -137,15 +137,12 @@ mod tests {
             Some("kwin-7f3a"),
             "an unstorable id is ignored"
         );
-    }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_window_joins_the_stored_session_under_its_key() {
-        let mut session = WindowSession::default();
-        session.record(Some("s-1".to_owned()));
-        let toplevel = session.toplevel(&PlacementKey::new("viewer").unwrap());
-        assert_eq!(toplevel.session_id.as_deref(), Some("s-1"));
-        assert_eq!(toplevel.toplevel, "viewer");
+        #[cfg(target_os = "linux")]
+        {
+            let toplevel = restarted.toplevel(&PlacementKey::new("viewer").unwrap());
+            assert_eq!(toplevel.session_id.as_deref(), Some("kwin-7f3a"));
+            assert_eq!(toplevel.toplevel, "viewer");
+        }
     }
 }
