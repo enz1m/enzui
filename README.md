@@ -24,6 +24,10 @@ Git, not crates.io.
 
 ## Try it
 
+To try an app built with enzUI without compiling the framework, follow the
+[Flatpak instructions](https://enzim.dev/docs/apps#install-with-flatpak).
+For a first project, follow the [enzUI app guide](https://enzim.dev/docs/enzui/first-app).
+
 Install the pinned Rust **1.99.1** toolchain, Git, a C toolchain, `pkg-config` and
 the desktop libraries
 listed in [platform support](docs/platform-support.md). Rust **1.95** remains
