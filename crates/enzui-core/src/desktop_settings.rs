@@ -646,9 +646,9 @@ mod portal {
 
     use futures_util::StreamExt;
     use futures_util::future::{Either, select};
-    use zbus::zvariant::{OwnedValue, Value};
+    use zbus::zvariant::Value;
 
-    use std::collections::HashMap;
+    use crate::settings_proxy::{Namespaces, SettingsProxy};
     use std::time::Duration;
 
     use super::{ButtonLayout, DesktopSettings, apply, parse_count, parse_pixels};
@@ -694,24 +694,6 @@ mod portal {
 
     /// KDE's portal namespace for the `[KDE]` group of `kdeglobals`.
     const KDE: &str = "org.kde.kdeglobals.KDE";
-
-    // The outer map is keyed by namespace.
-    pub(super) type Namespaces = HashMap<String, HashMap<String, OwnedValue>>;
-
-    #[zbus::proxy(
-        interface = "org.freedesktop.portal.Settings",
-        default_service = "org.freedesktop.portal.Desktop",
-        default_path = "/org/freedesktop/portal/desktop"
-    )]
-    pub(super) trait Settings {
-        fn read_all(&self, namespaces: &[&str]) -> zbus::Result<Namespaces>;
-
-        fn read_one(&self, namespace: &str, key: &str) -> zbus::Result<OwnedValue>;
-
-        #[zbus(signal)]
-        fn setting_changed(&self, namespace: &str, key: &str, value: Value<'_>)
-        -> zbus::Result<()>;
-    }
 
     /// The value inside any number of variant wrappers.
     fn unwrap<'a>(value: &'a Value<'a>) -> &'a Value<'a> {

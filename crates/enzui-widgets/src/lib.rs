@@ -1117,6 +1117,7 @@ pub mod adaptive_row;
 pub mod ambient_ink;
 pub mod anchored_overlay;
 pub mod animated_image;
+#[cfg(feature = "animated-svg")]
 pub mod animated_svg;
 /// `EnzAnnotationOverlay` - the reusable Canvas overlay host over a
 /// picture: draws committed annotations, captures preview/commit/cancel
@@ -1561,6 +1562,7 @@ pub use adaptive_row::{
 pub use animated_image::{
     AnimatedFrames, AnimatedImageError, EnzAnimatedImage, enz_animated_image,
 };
+#[cfg(feature = "animated-svg")]
 pub use animated_svg::{AnimatedSvg, AnimatedSvgError, EnzAnimatedSvg, enz_animated_svg};
 pub use annotation_overlay::{EnzAnnotationOverlay, enz_annotation_overlay};
 pub use app_shell::{

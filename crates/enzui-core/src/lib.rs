@@ -141,6 +141,12 @@ pub use enzui_security::secure_dir;
 pub use enzui_security::tempstage;
 pub mod drop_files;
 pub mod semantics;
+#[cfg(any(
+    feature = "desktop-settings-portal",
+    feature = "desktop-font-portal",
+    feature = "a11y-preferences-portal",
+))]
+mod settings_proxy;
 pub mod sheet;
 pub mod shortcut;
 pub mod sound_theme;

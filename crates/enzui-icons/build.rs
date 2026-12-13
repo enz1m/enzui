@@ -10,6 +10,7 @@
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 fn main() {
@@ -29,13 +30,14 @@ fn main() {
     let mut index = Vec::with_capacity(lucide.len() + enzui.len() + 1);
     append_asset("fallback", &fallback_path, &mut packed, &mut index);
     for (directory, entries) in [("lucide", &lucide), ("enzui", &enzui)] {
+        let directory = manifest_dir.join("assets").join(directory);
         for &(name, file) in entries {
-            let path = manifest_dir.join("assets").join(directory).join(file);
+            let path = directory.join(file);
             println!("cargo:rerun-if-changed={}", path.display());
             append_asset(name, &path, &mut packed, &mut index);
         }
     }
-    index.sort_by_key(|entry| entry.0.clone());
+    index.sort_by_key(|entry| entry.0);
 
     fs::write(out_dir.join("icons.pack"), packed).unwrap();
 
@@ -85,13 +87,13 @@ fn required_assets<'a>(manifest: &'a str, section: &str) -> Vec<(&'a str, &'a st
         .collect()
 }
 
-fn append_asset(
-    name: &str,
+fn append_asset<'a>(
+    name: &'a str,
     path: &Path,
     packed: &mut Vec<u8>,
-    index: &mut Vec<(String, usize, usize)>,
+    index: &mut Vec<(&'a str, usize, usize)>,
 ) {
     let start = packed.len();
-    packed.extend(fs::read(path).unwrap());
-    index.push((name.to_owned(), start, packed.len()));
+    fs::File::open(path).unwrap().read_to_end(packed).unwrap();
+    index.push((name, start, packed.len()));
 }

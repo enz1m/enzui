@@ -73,7 +73,7 @@ The repository has two runnable examples:
 | Example | Purpose | Run |
 | --- | --- | --- |
 | [App](crates/enzui-widgets/examples/app.rs) | Complete application wiring: notes, sidebar, editing, theme controls and an enzUI window frame | `cargo run --locked --example app` |
-| [Gallery](crates/enzui-widgets/examples/gallery/main.rs) | Browse the widget library and its variations | `cargo run --locked --example gallery --features enzui-widgets/emoji-picker` |
+| [Gallery](crates/enzui-widgets/examples/gallery/main.rs) | Browse the widget library and its variations | `cargo run --locked --example gallery --features enzui-widgets/emoji-picker,enzui-widgets/animated-svg` |
 
 Start with the app to learn how a window, state, messages and services fit
 together. Use the Gallery and [widget catalog](docs/widgets.md) to choose

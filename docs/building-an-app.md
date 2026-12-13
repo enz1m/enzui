@@ -16,7 +16,7 @@ The [Gallery](../crates/enzui-widgets/examples/gallery/main.rs) is the other
 runnable example. Use it to explore individual components and their variants:
 
 ```sh
-cargo run --locked --example gallery --features enzui-widgets/emoji-picker
+cargo run --locked --example gallery --features enzui-widgets/emoji-picker,enzui-widgets/animated-svg
 ```
 
 ## Set up a consumer workspace

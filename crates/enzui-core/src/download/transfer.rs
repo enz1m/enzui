@@ -504,6 +504,16 @@ pub fn run_transfer(
     control: &TransferControl,
     mut emit: impl FnMut(DownloadEvent),
 ) -> TransferOutcome {
+    transfer(transport, request, control, &mut emit)
+}
+
+// Keep the transfer state machine independent of the caller's closure type.
+fn transfer(
+    transport: &dyn DownloadTransport,
+    request: &TransferRequest<'_>,
+    control: &TransferControl,
+    emit: &mut dyn FnMut(DownloadEvent),
+) -> TransferOutcome {
     let id = request.id;
     let attempt = request.attempt;
     let dest = request.destination;
@@ -513,7 +523,7 @@ pub fn run_transfer(
         Ok(Some((file, len))) => (Some(file), len),
         Ok(None) => (None, 0),
         Err(err) => {
-            return fail(TransferError::from_io(&err), dest, id, attempt, &mut emit);
+            return fail(TransferError::from_io(&err), dest, id, attempt, emit);
         }
     };
 
@@ -524,7 +534,7 @@ pub fn run_transfer(
                 .as_ref()
                 .is_some_and(|file| !path_names_open_file(dest, file))
             {
-                return fail(destination_changed_error(), dest, id, attempt, &mut emit);
+                return fail(destination_changed_error(), dest, id, attempt, emit);
             }
             let on_disk = existing_len;
             emit(DownloadEvent::Paused {
@@ -538,7 +548,7 @@ pub fn run_transfer(
             };
         }
         TransferIntent::Cancel => {
-            return cancelled(dest, id, attempt, existing_file, &mut emit);
+            return cancelled(dest, id, attempt, existing_file, emit);
         }
         TransferIntent::Run => {}
     }
@@ -563,7 +573,7 @@ pub fn run_transfer(
                     partial_file: existing_file,
                     path_identity,
                 },
-                &mut emit,
+                emit,
             );
         }
     };
@@ -601,7 +611,7 @@ pub fn run_transfer(
                         dest,
                         id,
                         attempt,
-                        &mut emit,
+                        emit,
                     );
                 }
                 RangeDecision::Refuse { reason } => {
@@ -610,7 +620,7 @@ pub fn run_transfer(
                         dest,
                         id,
                         attempt,
-                        &mut emit,
+                        emit,
                     );
                 }
             }
@@ -625,7 +635,7 @@ pub fn run_transfer(
                     dest,
                     id,
                     attempt,
-                    &mut emit,
+                    emit,
                 );
             }
             let expected = ExpectedBody {
@@ -642,7 +652,7 @@ pub fn run_transfer(
         match open_destination(dest, start_offset, truncate, existing_file) {
             Ok(opened) => opened,
             Err(err) => {
-                return fail(err, dest, id, attempt, &mut emit);
+                return fail(err, dest, id, attempt, emit);
             }
         };
 
@@ -656,11 +666,11 @@ pub fn run_transfer(
                 // has to be durable before it is reported as one.
                 if let Err(err) = sync_destination(&file) {
                     drop(file);
-                    return fail(TransferError::from_io(&err), dest, id, attempt, &mut emit);
+                    return fail(TransferError::from_io(&err), dest, id, attempt, emit);
                 }
                 if !path_names_open_file(dest, &file) {
                     drop(file);
-                    return fail(destination_changed_error(), dest, id, attempt, &mut emit);
+                    return fail(destination_changed_error(), dest, id, attempt, emit);
                 }
                 drop(file);
                 emit(DownloadEvent::Paused {
@@ -674,7 +684,7 @@ pub fn run_transfer(
                 };
             }
             TransferIntent::Cancel => {
-                return cancelled(dest, id, attempt, Some(file), &mut emit);
+                return cancelled(dest, id, attempt, Some(file), emit);
             }
             TransferIntent::Run => {}
         }
@@ -683,7 +693,7 @@ pub fn run_transfer(
             Ok(BodyChunk::Bytes(bytes)) => {
                 if let Err(err) = file.write_all(&bytes) {
                     drop(file);
-                    return fail(TransferError::from_io(&err), dest, id, attempt, &mut emit);
+                    return fail(TransferError::from_io(&err), dest, id, attempt, emit);
                 }
                 let n = bytes.len() as u64;
                 body_bytes = body_bytes.saturating_add(n);
@@ -701,13 +711,7 @@ pub fn run_transfer(
                     && let Err(sync_err) = sync_destination(&file)
                 {
                     drop(file);
-                    return fail(
-                        TransferError::from_io(&sync_err),
-                        dest,
-                        id,
-                        attempt,
-                        &mut emit,
-                    );
+                    return fail(TransferError::from_io(&sync_err), dest, id, attempt, emit);
                 }
                 let may_remove = path_names_open_file(dest, &file);
                 return stop_on_transport_error(
@@ -722,7 +726,7 @@ pub fn run_transfer(
                         partial_file: Some(file),
                         path_identity: Some(may_remove),
                     },
-                    &mut emit,
+                    emit,
                 );
             }
         }
@@ -731,12 +735,12 @@ pub fn run_transfer(
     // Sync before reporting completion; `File::flush` does not establish on-disk durability.
     if let Err(err) = sync_destination(&file) {
         drop(file);
-        return fail(TransferError::from_io(&err), dest, id, attempt, &mut emit);
+        return fail(TransferError::from_io(&err), dest, id, attempt, emit);
     }
     // On Unix, this check requires the path to name the retained inode and accepts hard links to it; non-Unix performs only existence and descriptor checks.
     if !path_names_open_file(dest, &file) {
         drop(file);
-        return fail(destination_changed_error(), dest, id, attempt, &mut emit);
+        return fail(destination_changed_error(), dest, id, attempt, emit);
     }
 
     // An unsized response may complete only as unverified; it cannot be classified as an exact byte match.
@@ -747,11 +751,11 @@ pub fn run_transfer(
             if created_entry {
                 if let Err(err) = sync_new_directory_entry(dest) {
                     drop(file);
-                    return fail(TransferError::from_io(&err), dest, id, attempt, &mut emit);
+                    return fail(TransferError::from_io(&err), dest, id, attempt, emit);
                 }
                 if !path_names_open_file(dest, &file) {
                     drop(file);
-                    return fail(destination_changed_error(), dest, id, attempt, &mut emit);
+                    return fail(destination_changed_error(), dest, id, attempt, emit);
                 }
             }
             drop(file);
@@ -768,14 +772,14 @@ pub fn run_transfer(
             dest,
             id,
             attempt,
-            &mut emit,
+            emit,
         ),
         BodyCheck::Overlong { expected, got } => fail(
             TransferError::OverlongBody { expected, got },
             dest,
             id,
             attempt,
-            &mut emit,
+            emit,
         ),
     }
 }
@@ -908,7 +912,7 @@ fn cancelled(
     id: DownloadId,
     attempt: Attempt,
     partial: Option<fs::File>,
-    emit: &mut impl FnMut(DownloadEvent),
+    emit: &mut dyn FnMut(DownloadEvent),
 ) -> TransferOutcome {
     let removed = match partial {
         Some(ref file) => enzui_security::tempstage::remove_if_path_names_file(dest, file).is_ok(),
@@ -926,7 +930,7 @@ fn fail(
     dest: &Path,
     id: DownloadId,
     attempt: Attempt,
-    emit: &mut impl FnMut(DownloadEvent),
+    emit: &mut dyn FnMut(DownloadEvent),
 ) -> TransferOutcome {
     // Carry retryability as `FailureKind` so reducer behavior does not depend on rendered error text.
     emit(DownloadEvent::Failed {
@@ -962,7 +966,7 @@ struct StopContext<'a> {
 fn stop_on_transport_error(
     err: TransportError,
     ctx: StopContext<'_>,
-    emit: &mut impl FnMut(DownloadEvent),
+    emit: &mut dyn FnMut(DownloadEvent),
 ) -> TransferOutcome {
     let StopContext {
         dest,

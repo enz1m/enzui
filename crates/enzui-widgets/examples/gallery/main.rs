@@ -2,7 +2,7 @@
 //! dark.
 //!
 //! ```sh
-//! cargo run -p enzui-widgets --example gallery --features emoji-picker
+//! cargo run -p enzui-widgets --example gallery --features emoji-picker,animated-svg
 //! ```
 //!
 //! `ENZUI_GALLERY_PAGE=Input` opens a page, `ENZUI_GALLERY_LIGHT=1` the light
