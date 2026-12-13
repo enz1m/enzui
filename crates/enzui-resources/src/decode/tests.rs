@@ -52,22 +52,3 @@ fn crc32(bytes: &[u8]) -> u32 {
     }
     !crc
 }
-
-fn tagged_png(rgba: &[u8], profile: Vec<u8>) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = PngEncoder::new(&mut out);
-    encoder
-        .set_icc_profile(profile)
-        .expect("PNG takes a profile");
-    encoder
-        .write_image(rgba, 1, 1, ExtendedColorType::Rgba8)
-        .expect("encode PNG fixture");
-    out
-}
-
-fn first_pixel(asset: &DecodedAsset) -> [u8; 4] {
-    let Handle::Rgba { pixels, .. } = &asset.handle else {
-        panic!("decoded to RGBA");
-    };
-    [pixels[0], pixels[1], pixels[2], pixels[3]]
-}

@@ -136,7 +136,6 @@ impl StoreWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::file_tree_watch::{InMemoryDirectoryBackend, RawEventKind};
 
     struct Scratch(PathBuf);
 

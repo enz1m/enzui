@@ -1,9 +1,4 @@
 use super::*;
-use crate::calendar_semantics::{CalendarLabels, DayMarker};
-use crate::civil_date::{Date, Weekday};
-use crate::placement::{Direction, ambient_direction};
-use crate::time_of_day::TimeOfDay;
-use std::sync::{Arc, Barrier};
 
 fn localizer(resources: &[(&str, &str)], preferred: &[&str]) -> Localizer {
     let mut builder = CatalogBuilder::new();

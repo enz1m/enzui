@@ -776,16 +776,6 @@ impl Drop for MaterialPolicyOwner {
 }
 
 // Tests that own the process-wide policy store share this lock.
-#[cfg(test)]
-pub(crate) static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-#[cfg(test)]
-pub(crate) fn store_lock() -> std::sync::MutexGuard<'static, ()> {
-    STORE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// Live overrides of the built-in styles, for a tuning tool. Every widget
 /// that resolves a style through [`MaterialStyle::tokens`] picks the override
 /// up on its next view.
@@ -895,5 +885,4 @@ mod tests {
         assert!(!kept.reduced_motion);
         assert_eq!(kept.source, MaterialPolicySource::UserOverride);
     }
-
 }

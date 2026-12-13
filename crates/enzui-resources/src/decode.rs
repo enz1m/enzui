@@ -148,23 +148,7 @@ pub struct DecodedAsset {
     pub rgba_bytes: u64,
 }
 
-impl DecodedAsset {
-    /// A synthetic asset of `rgba_bytes`, for cache-accounting tests.
-    ///
-    /// Only the byte count matters to the decoded LRU, so the handle is a 1x1
-    /// placeholder; nothing in the cache path inspects the pixels.
-    #[cfg(test)]
-    pub(crate) fn synthetic_for_test(rgba_bytes: u64) -> Self {
-        Self {
-            handle: Handle::from_rgba(1, 1, vec![0u8; 4]),
-            format: StaticFormat::Png,
-            width: 1,
-            height: 1,
-            encoded_bytes: rgba_bytes,
-            rgba_bytes,
-        }
-    }
-}
+impl DecodedAsset {}
 
 /// Decode one static raster using content magic and core limits.
 ///

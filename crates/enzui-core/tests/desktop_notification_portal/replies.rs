@@ -5,13 +5,11 @@ use enzui_core::portal::notification::*;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use zbus::zvariant::{OwnedValue, Str, Value};
+use zbus::zvariant::{OwnedValue, Value};
 
 type Client = DesktopNotificationClient<DbusBackend>;
 type Posted = Arc<Mutex<Vec<(String, HashMap<String, OwnedValue>)>>>;
 const PATH: &str = "/org/freedesktop/portal/desktop";
-const INTERFACE: &str = "org.freedesktop.portal.Notification";
-
 struct Server {
     version: u32,
     categories: Vec<String>,
@@ -51,10 +49,6 @@ impl Server {
 
 fn owned<'a>(value: impl Into<Value<'a>>) -> OwnedValue {
     OwnedValue::try_from(value.into()).unwrap()
-}
-
-fn text(value: &str) -> OwnedValue {
-    OwnedValue::from(Str::from(value))
 }
 
 pub(super) async fn event(client: &mut Client) -> NotificationEvent {
@@ -135,22 +129,6 @@ pub(super) async fn outcome(client: &mut Client) -> NotificationOperationOutcome
         NotificationEvent::Operation { outcome, .. } => outcome,
         other => panic!("missing operation: {other:?}"),
     }
-}
-
-async fn emit(server: &zbus::Connection, destination: &str, id: &str, parameters: Vec<OwnedValue>) {
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        server.emit_signal(
-            Some(destination),
-            PATH,
-            INTERFACE,
-            "ActionInvoked",
-            &(id, "reply", parameters),
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
 }
 
 pub(super) fn runtime() -> tokio::runtime::Runtime {

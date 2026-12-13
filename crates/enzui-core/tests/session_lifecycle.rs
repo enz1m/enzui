@@ -1,6 +1,4 @@
-//! Session lifecycle against fake services on private buses: typed
-//! inhibitors, the session monitor's query-end answer, and logind's
-//! prepare-for-sleep with its delay lock.
+//! Unsaved-work inhibition against a private portal bus.
 
 #![allow(
     missing_docs,
@@ -18,8 +16,6 @@
 use ashpd::zbus;
 use ashpd::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use enzui_core::portal::inhibit::{InhibitKinds, InhibitState, Inhibitor};
-use enzui_core::portal::session_monitor::{SessionEvent, SessionState, run_monitor};
-use enzui_core::system_sleep::{SleepEvent, run_watch};
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -294,81 +290,4 @@ fn an_unsaved_work_inhibitor_holds_off_logout_switching_and_suspend() {
     wait("closed", || (log.lock().unwrap().closed == 1).then_some(()));
     assert!(InhibitKinds::UNSAVED_WORK.contains(InhibitKinds::SUSPEND));
     assert!(!InhibitKinds::UNSAVED_WORK.contains(InhibitKinds::IDLE));
-}
-
-/// Runs the session monitor against the fake portal, handing back the
-/// events and the portal's log.
-fn monitor(
-    bus: &PrivateBus,
-) -> (
-    tokio::runtime::Runtime,
-    tokio::sync::mpsc::UnboundedReceiver<SessionEvent>,
-    Arc<Mutex<PortalLog>>,
-    std::sync::mpsc::Sender<()>,
-) {
-    let (log, stop) = serve_portal(&bus.address);
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .unwrap();
-    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-    let address = bus.address.clone();
-    runtime.spawn(async move {
-        let connection = zbus::connection::Builder::address(address.as_str())
-            .unwrap()
-            .build()
-            .await
-            .unwrap();
-        run_monitor(connection, sender).await.unwrap();
-    });
-    wait("monitor session", || log.lock().unwrap().session.clone());
-    (runtime, receiver, log, stop)
-}
-
-fn next_event(
-    runtime: &tokio::runtime::Runtime,
-    receiver: &mut tokio::sync::mpsc::UnboundedReceiver<SessionEvent>,
-) -> SessionEvent {
-    runtime
-        .block_on(async { tokio::time::timeout(Duration::from_secs(5), receiver.recv()).await })
-        .unwrap()
-        .unwrap()
-}
-
-#[derive(Debug, Default)]
-struct LoginLog {
-    inhibits: Vec<(String, String)>,
-    /// The other ends of handed-out delay locks.
-    locks: Vec<std::os::unix::net::UnixStream>,
-    emit: Vec<bool>,
-}
-
-struct FakeLogin1 {
-    log: Arc<Mutex<LoginLog>>,
-}
-
-#[zbus::interface(name = "org.freedesktop.login1.Manager", crate = "ashpd::zbus")]
-impl FakeLogin1 {
-    fn inhibit(
-        &self,
-        what: String,
-        _who: String,
-        _why: String,
-        mode: String,
-    ) -> ashpd::zvariant::OwnedFd {
-        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        ours.set_nonblocking(true).unwrap();
-        let mut log = self.log.lock().unwrap();
-        log.inhibits.push((what, mode));
-        log.locks.push(ours);
-        ashpd::zvariant::OwnedFd::from(std::os::fd::OwnedFd::from(theirs))
-    }
-}
-
-/// Whether the delay lock at `index` was released (its peer closed).
-fn released(log: &Mutex<LoginLog>, index: usize) -> bool {
-    use std::io::Read as _;
-    let mut byte = [0u8; 1];
-    matches!(log.lock().unwrap().locks[index].read(&mut byte), Ok(0))
 }

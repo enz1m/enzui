@@ -650,22 +650,4 @@ mod lifecycle_tests {
     fn plain_lease() -> DisplayLease {
         DisplayLease::new(String::from("display handle"))
     }
-
-    struct GnomeCopyTransport;
-
-    impl ClipboardTransport for GnomeCopyTransport {
-        fn paste(&self, _preferences: &[MimeType]) -> Result<Pasted, ClipboardError> {
-            Ok(Pasted::new(
-                MimeType::new("x-special/gnome-copied-files"),
-                b"copy\nfile:///tmp/file.txt\nfile:///home/user/docs\n".to_vec(),
-            ))
-        }
-        fn offer(&self, _payload: Payload) -> Result<(), ClipboardError> {
-            Ok(())
-        }
-        fn has_focus(&self) -> Result<bool, ClipboardError> {
-            Ok(true)
-        }
-    }
-
 }

@@ -30,14 +30,6 @@ impl Drop for TmpDir {
     }
 }
 
-fn finish_complete(q: &mut DownloadQueue, id: u64) {
-    let attempt = q.get(DownloadId(id)).expect("tracked").attempt;
-    assert!(
-        q.finish(DownloadId(id), attempt, Phase::Complete),
-        "finishing {id} to Complete must succeed"
-    );
-}
-
 fn etag_a() -> Validator {
     Validator::parse_etag(r#""etag-a""#).expect("well-formed strong etag")
 }

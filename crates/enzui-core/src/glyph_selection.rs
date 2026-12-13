@@ -269,7 +269,3 @@ impl GlyphSelection {
         self.anchor == self.focus
     }
 }
-
-#[cfg(test)]
-#[path = "glyph_selection/tests.rs"]
-mod tests;

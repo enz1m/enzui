@@ -118,7 +118,6 @@ static CHILD_REAPER: LazyLock<std::sync::mpsc::Sender<std::process::Child>> = La
 #[derive(Clone)]
 enum Script {
     Success { uris: Vec<String>, delay_ms: u64 },
-    Hang,
 }
 
 #[derive(Default, Debug)]
@@ -360,7 +359,6 @@ async fn emit_scripted_response(
 ) {
     let (code, uris, delay): (u32, Vec<String>, u64) = match script {
         Script::Success { uris, delay_ms } => (0, uris.clone(), *delay_ms),
-        Script::Hang => return,
     };
     if delay > 0 {
         tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
@@ -585,35 +583,6 @@ fn activation_service_child() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     });
-}
-
-fn start_when_ready(
-    backend: &mut DbusBackend,
-    operation: PortalOperation,
-) -> Result<RequestId, BackendError> {
-    start_with_options_when_ready(
-        backend,
-        operation,
-        &ChooserOptions::new(),
-        &ParentHandle::none(),
-    )
-}
-
-fn start_with_options_when_ready(
-    backend: &mut DbusBackend,
-    operation: PortalOperation,
-    options: &ChooserOptions,
-    parent: &ParentHandle,
-) -> Result<RequestId, BackendError> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        match backend.start_with_options(operation, options, parent) {
-            Err(BackendError::Initialising) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            result => return result,
-        }
-    }
 }
 
 macro_rules! require_mock {

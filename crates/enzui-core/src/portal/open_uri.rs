@@ -1038,11 +1038,6 @@ impl PendingOpenUri {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(payload);
     }
 
-    #[cfg(test)]
-    fn cancel_ref(&self) -> &PortalCancel {
-        self.lifecycle.cancel()
-    }
-
     /// The correlated wire request ID, once started.
     #[must_use]
     pub fn request_id(&self) -> Option<RequestId> {

@@ -451,7 +451,4 @@ pub(super) mod tinted_dark_ink_calls {
     pub(crate) fn bump() {
         COUNT.with(|c| c.set(c.get() + 1));
     }
-    pub(crate) fn count() -> u64 {
-        COUNT.with(Cell::get)
-    }
 }

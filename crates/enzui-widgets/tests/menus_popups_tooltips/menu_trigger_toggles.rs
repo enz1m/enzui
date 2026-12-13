@@ -64,20 +64,3 @@ fn pressing_the_trigger_toggles_menus_and_settings_pickers() {
         );
     }
 }
-
-/// An open menu beside another control: a click on that control closes the
-/// menu and acts in the same click.
-fn menu_beside_button() -> Element<'static, Msg> {
-    iced::widget::column![
-        enz_button("Elsewhere", Msg::Pick(9)),
-        iced::widget::container(dismissible_anchored_menu(
-            enz_button("Trigger", Msg::Open),
-            Some(iced::widget::text("Popup body").into()),
-            Placement::new(Side::Bottom),
-            || Msg::Dismiss,
-        )),
-    ]
-    .spacing(20)
-    .padding(20)
-    .into()
-}

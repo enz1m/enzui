@@ -81,10 +81,10 @@ qrcode = { version = "0.13", default-features = false }
 # Adaptive glass: a custom primitive on the renderer's material shader, and
 # SVG silhouettes rasterised once for its distance field.
 iced_wgpu.workspace = true
-resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+resvg = { version = "0.48", default-features = false, features = ["text", "system-fonts"] }
 # Animated SVG: the document model, stylesheets, path math and `.svgz`,
 # all already in the graph through `resvg` (`flate2` is listed below).
-roxmltree = "0.20"
+roxmltree = "0.21"
 simplecss = "0.2"
 svgtypes = "0.15"
 kurbo = "0.11"

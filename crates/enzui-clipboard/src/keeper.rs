@@ -467,7 +467,6 @@ mod serve {
         use super::*;
         use std::io::Read as _;
         use std::sync::atomic::Ordering;
-        use std::time::Duration;
 
         #[test]
         fn sends_past_the_transfer_cap_are_closed_at_once() {
@@ -510,5 +509,4 @@ mod tests {
         let huge = Payload::new().with("application/octet-stream", vec![0; MAX_KEPT_BYTES + 1]);
         assert!(encode(&huge).is_none());
     }
-
 }

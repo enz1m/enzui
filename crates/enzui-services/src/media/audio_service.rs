@@ -250,10 +250,6 @@ enum AudioCommandKind {
     // Admission validates the rate before it reaches the worker.
     SetRate(f64),
     SetEffects(AudioEffects),
-    #[cfg(test)]
-    InspectNative(std::sync::mpsc::SyncSender<NativePlayback>),
-    #[cfg(test)]
-    ResetNativeAudio,
     Shutdown,
 }
 
@@ -270,20 +266,6 @@ impl Default for SourceControls {
             muted: false,
         }
     }
-}
-
-#[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-struct NativePlayback {
-    position: Option<Duration>,
-    rate: Option<f64>,
-    state: gst::State,
-    last_seek: Option<(f64, Duration)>,
-    effects: AudioEffects,
-    processing_gain: f64,
-    user_volume: f64,
-    user_muted: bool,
-    audio_rms: Option<f64>,
 }
 
 /// Hard capacity of the event queue.

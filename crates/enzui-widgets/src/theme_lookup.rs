@@ -204,8 +204,6 @@ pub mod pin_audit {
     use super::PinSite;
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    #[cfg(test)]
-    use std::sync::{Mutex, MutexGuard};
 
     /// One observed [`resolve_pinned`](super::resolve_pinned) invocation.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,18 +240,6 @@ pub mod pin_audit {
     /// the audit under `cargo test --release` — turning a legitimate
     /// release-profile run of the pin-audit gates into a false red.
     static ACTIVE_CAPTURES: AtomicUsize = AtomicUsize::new(0);
-
-    // Unit tests that assert the exact process-wide count share this lock. The
-    // overlap test holds it while creating real concurrent captures itself, so
-    // this prevents unrelated test-harness scheduling from hiding or inventing
-    // a count without serializing the behavior under test.
-    #[cfg(test)]
-    static UNIT_CAPTURE_TEST: Mutex<()> = Mutex::new(());
-
-    #[cfg(test)]
-    pub(super) fn lock_unit_capture_tests() -> MutexGuard<'static, ()> {
-        UNIT_CAPTURE_TEST.lock().expect("capture unit-test lock")
-    }
 
     /// Owns one increment of [`ACTIVE_CAPTURES`] and the current thread's log.
     ///
@@ -332,7 +318,6 @@ pub mod pin_audit {
             }
         });
     }
-
 }
 
 /// Resolve a component's `*Tokens`, preferring a builder-time pin and

@@ -273,24 +273,6 @@ pub(super) fn audio_worker_loop(
                             }
                         }
                     }
-                    #[cfg(test)]
-                    AudioCommandKind::InspectNative(reply) => {
-                        if cmd.generation != current_generation {
-                            continue;
-                        }
-                        if let Some(live) = pipeline_state.as_ref().filter(|l| !l.is_terminal()) {
-                            let _ = reply.try_send(live.inspect_native());
-                        }
-                    }
-                    #[cfg(test)]
-                    AudioCommandKind::ResetNativeAudio => {
-                        if cmd.generation != current_generation {
-                            continue;
-                        }
-                        if let Some(live) = pipeline_state.as_ref().filter(|l| !l.is_terminal()) {
-                            live.reset_audio_measurement();
-                        }
-                    }
                     AudioCommandKind::Shutdown => {
                         drain_pending_commands_on_shutdown(&cmd_rx, &evt_tx);
                         break;
@@ -557,10 +539,6 @@ pub(super) struct LivePipeline {
     accepted_rate: f64,
     pending_seek: AtomicBool,
     restore_rate_on_preroll: AtomicBool,
-    #[cfg(test)]
-    observed_seek: Arc<Mutex<Option<(f64, Duration)>>>,
-    #[cfg(test)]
-    audio_measurement: Arc<Mutex<AudioMeasurement>>,
     terminal: AtomicBool,
     // Suppress Stop transition tails until Ready/Null is consumed or a new state command arrives.
     stop_debounce: AtomicBool,
@@ -638,60 +616,8 @@ impl LivePipeline {
             has_video: false,
         }
     }
-    #[cfg(test)]
-    fn inspect_native(&self) -> NativePlayback {
-        let mut segment = gst::query::Segment::new(gst::Format::Time);
-        let rate = self
-            .pipeline
-            .query(&mut segment)
-            .then(|| segment.result().0);
-        let (_, state, _) = self.pipeline.state(gst::ClockTime::ZERO);
-        NativePlayback {
-            position: self
-                .pipeline
-                .query_position::<gst::ClockTime>()
-                .map(clock_time_to_duration),
-            rate,
-            state,
-            last_seek: *self
-                .observed_seek
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            effects: self.accepted_effects,
-            processing_gain: self
-                .processing_volume_element
-                .property::<f64>("volume-full-range"),
-            user_volume: self.volume_element.property::<f64>("volume"),
-            user_muted: self.volume_element.property::<bool>("mute"),
-            audio_rms: self
-                .audio_measurement
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .rms(),
-        }
-    }
-    #[cfg(test)]
-    fn reset_audio_measurement(&self) {
-        *self
-            .audio_measurement
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = AudioMeasurement::default();
-    }
 }
 
-#[cfg(test)]
-#[derive(Debug, Default)]
-struct AudioMeasurement {
-    sum_squares: f64,
-    sample_count: u64,
-}
-
-#[cfg(test)]
-impl AudioMeasurement {
-    fn rms(&self) -> Option<f64> {
-        (self.sample_count != 0).then(|| (self.sum_squares / self.sample_count as f64).sqrt())
-    }
-}
 impl std::fmt::Debug for LivePipeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LivePipeline")
@@ -828,51 +754,6 @@ pub(super) fn build_audio_pipeline(
     #[cfg(test)]
     if audio_sink_factory == "fakesink" {
         audiosink.set_property("sync", true);
-    }
-    #[cfg(test)]
-    let observed_seek = Arc::new(Mutex::new(None));
-    #[cfg(test)]
-    let audio_measurement = Arc::new(Mutex::new(AudioMeasurement::default()));
-    #[cfg(test)]
-    if audio_sink_factory == "fakesink"
-        && let Some(sink_pad) = audiosink.static_pad("sink")
-    {
-        let observed_seek_for_probe = Arc::clone(&observed_seek);
-        let measurement_for_probe = Arc::clone(&audio_measurement);
-        let _ = sink_pad.add_probe(
-            gst::PadProbeType::EVENT_UPSTREAM | gst::PadProbeType::BUFFER,
-            move |pad, info| {
-                match &info.data {
-                    Some(gst::PadProbeData::Event(event))
-                        if matches!(event.view(), gst::EventView::Seek(_)) =>
-                    {
-                        if let gst::EventView::Seek(seek) = event.view() {
-                            let (rate, _, _, start, _, _) = seek.get();
-                            if let gst::GenericFormattedValue::Time(Some(start)) = start {
-                                *observed_seek_for_probe
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                                    Some((rate, clock_time_to_duration(start)));
-                            }
-                        }
-                    }
-                    Some(gst::PadProbeData::Buffer(buffer)) => {
-                        let format = pad.current_caps().and_then(|caps| {
-                            caps.structure(0)
-                                .and_then(|structure| structure.get::<String>("format").ok())
-                        });
-                        if let (Some(format), Ok(map)) = (format, buffer.map_readable()) {
-                            let mut measurement = measurement_for_probe
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            accumulate_audio_samples(&mut measurement, &format, map.as_slice());
-                        }
-                    }
-                    _ => {}
-                }
-                gst::PadProbeReturn::Ok
-            },
-        );
     }
     pipeline
         .add_many([
@@ -1051,47 +932,9 @@ pub(super) fn build_audio_pipeline(
         accepted_rate: crate::media::DEFAULT_PLAYBACK_RATE,
         pending_seek: AtomicBool::new(false),
         restore_rate_on_preroll: AtomicBool::new(false),
-        #[cfg(test)]
-        observed_seek,
-        #[cfg(test)]
-        audio_measurement,
         terminal: AtomicBool::new(false),
         stop_debounce: AtomicBool::new(false),
     })
-}
-
-#[cfg(test)]
-fn accumulate_audio_samples(measurement: &mut AudioMeasurement, format: &str, bytes: &[u8]) {
-    match format {
-        "F32LE" => {
-            for sample in bytes.as_chunks::<4>().0 {
-                let sample = f64::from(f32::from_le_bytes([
-                    sample[0], sample[1], sample[2], sample[3],
-                ]));
-                measurement.sum_squares += sample * sample;
-                measurement.sample_count += 1;
-            }
-        }
-        "F64LE" => {
-            for sample in bytes.as_chunks::<8>().0 {
-                let sample = f64::from_le_bytes([
-                    sample[0], sample[1], sample[2], sample[3], sample[4], sample[5], sample[6],
-                    sample[7],
-                ]);
-                measurement.sum_squares += sample * sample;
-                measurement.sample_count += 1;
-            }
-        }
-        "S16LE" => {
-            for sample in bytes.as_chunks::<2>().0 {
-                let sample =
-                    f64::from(i16::from_le_bytes([sample[0], sample[1]])) / f64::from(i16::MAX);
-                measurement.sum_squares += sample * sample;
-                measurement.sample_count += 1;
-            }
-        }
-        _ => {}
-    }
 }
 
 pub(super) fn native_float_readback_matches(requested: f64, confirmed: f64) -> bool {

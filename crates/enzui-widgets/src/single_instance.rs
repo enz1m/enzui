@@ -258,10 +258,6 @@ impl SingleInstance {
 }
 
 #[cfg(test)]
-#[path = "../../enzui-core/tests/support/private_bus.rs"]
-mod private_bus;
-
-#[cfg(test)]
 mod fallback_tests {
     use super::*;
     use enzui_core::activation::dbus::ApplicationServiceError as Error;

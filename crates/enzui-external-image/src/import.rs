@@ -539,7 +539,7 @@ mod tests {
     use super::{Readiness, system_poll, wait_readable};
     use std::io::Write as _;
     use std::os::fd::{AsRawFd as _, OwnedFd};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// A pipe's read and write ends.
     fn pipe() -> (OwnedFd, std::fs::File) {
@@ -566,5 +566,4 @@ mod tests {
             Readiness::Failed(reason) if reason.contains("invalid descriptor")
         ));
     }
-
 }

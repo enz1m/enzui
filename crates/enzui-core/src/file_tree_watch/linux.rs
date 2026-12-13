@@ -46,15 +46,6 @@ pub struct LinuxInotifyBackend {
     shared: Arc<Shared>,
     reader: Option<JoinHandle<()>>,
     reader_exit: Arc<ReaderExit>,
-    #[cfg(test)]
-    release_probe: Option<Arc<Mutex<Option<ReaderRelease>>>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReaderRelease {
-    Joined,
-    Detached,
-    SelfDetached,
 }
 
 // Publish normal exit only after reader_loop releases its shared-state ownership.
@@ -105,14 +96,6 @@ struct Shared {
     wake_fd: OwnedFd,
     state: Mutex<State>,
     shutdown: AtomicBool,
-    #[cfg(test)]
-    test_reader_ready: Mutex<Option<std::sync::mpsc::Sender<()>>>,
-    #[cfg(test)]
-    test_wake_seen: Mutex<Option<std::sync::mpsc::Sender<()>>>,
-    #[cfg(test)]
-    test_exit_hold: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
-    #[cfg(test)]
-    test_polls: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -131,38 +114,6 @@ struct Subscriber {
     sink: Arc<dyn EventSink>,
     path: PathBuf,
     alive: Arc<AtomicBool>,
-}
-
-#[cfg(test)]
-pub(super) struct ReaderControl {
-    pub(super) ready: std::sync::mpsc::Receiver<()>,
-    pub(super) wake_seen: std::sync::mpsc::Receiver<()>,
-    pub(super) release_exit: std::sync::mpsc::Sender<()>,
-    release_probe: Arc<Mutex<Option<ReaderRelease>>>,
-}
-
-#[cfg(test)]
-impl ReaderControl {
-    pub(super) fn joined_reader(&self) -> bool {
-        self.release() == Some(ReaderRelease::Joined)
-    }
-
-    fn release(&self) -> Option<ReaderRelease> {
-        *self
-            .release_probe
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-#[cfg(test)]
-pub(super) struct SharedProbe(std::sync::Weak<Shared>);
-
-#[cfg(test)]
-impl SharedProbe {
-    pub(super) fn is_released(&self) -> bool {
-        self.0.upgrade().is_none()
-    }
 }
 
 struct LinuxHandle {
@@ -202,19 +153,15 @@ impl Drop for LinuxInotifyBackend {
         let Some(handle) = self.reader.take() else {
             return;
         };
-        let release = if handle.thread().id() == std::thread::current().id() {
+        if handle.thread().id() == std::thread::current().id() {
             // A sink may release the final backend owner on this reader.
             drop(handle);
-            ReaderRelease::SelfDetached
         } else if self.reader_exit.wait_for_exit(READER_JOIN_BUDGET) {
             let _ = handle.join();
-            ReaderRelease::Joined
         } else {
             // The reader owns the state it still needs after detachment.
             drop(handle);
-            ReaderRelease::Detached
-        };
-        self.record_release(release);
+        }
     }
 }
 
@@ -235,75 +182,13 @@ impl LinuxInotifyBackend {
             wake_fd,
             state: Mutex::new(State::default()),
             shutdown: AtomicBool::new(false),
-            #[cfg(test)]
-            test_reader_ready: Mutex::new(None),
-            #[cfg(test)]
-            test_wake_seen: Mutex::new(None),
-            #[cfg(test)]
-            test_exit_hold: Mutex::new(None),
-            #[cfg(test)]
-            test_polls: std::sync::atomic::AtomicUsize::new(0),
         });
         let (reader, reader_exit) = spawn_reader(&shared)?;
         Ok(Self {
             shared,
             reader: Some(reader),
             reader_exit,
-            #[cfg(test)]
-            release_probe: None,
         })
-    }
-
-    #[cfg(test)]
-    pub(super) fn new_observed() -> Result<(Self, ReaderControl), WatchRefusal> {
-        let fd = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)
-            .map_err(|e| WatchRefusal::BackendError(format!("inotify_init1: {e}")))?;
-        let wake_fd = rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)
-            .map_err(|e| WatchRefusal::BackendError(format!("eventfd: {e}")))?;
-        let (ready_tx, ready) = std::sync::mpsc::channel();
-        let (wake_seen_tx, wake_seen) = std::sync::mpsc::channel();
-        let (release_exit, exit_hold) = std::sync::mpsc::channel();
-        let shared = Arc::new(Shared {
-            fd,
-            wake_fd,
-            state: Mutex::new(State::default()),
-            shutdown: AtomicBool::new(false),
-            test_reader_ready: Mutex::new(Some(ready_tx)),
-            test_wake_seen: Mutex::new(Some(wake_seen_tx)),
-            test_exit_hold: Mutex::new(Some(exit_hold)),
-            test_polls: std::sync::atomic::AtomicUsize::new(0),
-        });
-        let (reader, reader_exit) = spawn_reader(&shared)?;
-        let release_probe = Arc::new(Mutex::new(None));
-        Ok((
-            Self {
-                shared,
-                reader: Some(reader),
-                reader_exit,
-                release_probe: Some(Arc::clone(&release_probe)),
-            },
-            ReaderControl {
-                ready,
-                wake_seen,
-                release_exit,
-                release_probe,
-            },
-        ))
-    }
-
-    #[cfg(test)]
-    fn record_release(&self, release: ReaderRelease) {
-        if let Some(probe) = &self.release_probe {
-            *probe.lock().unwrap_or_else(PoisonError::into_inner) = Some(release);
-        }
-    }
-
-    #[cfg(not(test))]
-    fn record_release(&self, _release: ReaderRelease) {}
-
-    #[cfg(test)]
-    pub(super) fn shared_probe(&self) -> SharedProbe {
-        SharedProbe(Arc::downgrade(&self.shared))
     }
 
     /// Number of live subscribers across every kernel watch.
@@ -416,21 +301,7 @@ fn spawn_reader(shared: &Arc<Shared>) -> Result<(JoinHandle<()>, Arc<ReaderExit>
 }
 
 fn shutdown_requested(shared: &Shared) -> bool {
-    if !shared.shutdown.load(Ordering::Acquire) {
-        return false;
-    }
-    #[cfg(test)]
-    {
-        let hold = shared
-            .test_exit_hold
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(rx) = hold {
-            let _ = rx.recv();
-        }
-    }
-    true
+    shared.shutdown.load(Ordering::Acquire)
 }
 
 fn reader_loop(shared: Arc<Shared>) {
@@ -440,17 +311,6 @@ fn reader_loop(shared: Arc<Shared>) {
         if shutdown_requested(&shared) {
             return;
         }
-        #[cfg(test)]
-        {
-            let ready = shared
-                .test_reader_ready
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            if let Some(tx) = ready {
-                let _ = tx.send(());
-            }
-        }
         let wake_borrow = shared.wake_fd.as_fd();
         let mut fds = [
             PollFd::new(&inotify_fd, PollFlags::IN),
@@ -458,8 +318,6 @@ fn reader_loop(shared: Arc<Shared>) {
         ];
         // An eventfd shutdown wake permits an untimed idle poll.
         let polled = poll(&mut fds, None);
-        #[cfg(test)]
-        shared.test_polls.fetch_add(1, Ordering::Relaxed);
         match polled {
             Ok(0) => continue,
             Err(rustix::io::Errno::INTR) => continue,
@@ -472,17 +330,6 @@ fn reader_loop(shared: Arc<Shared>) {
         if fds[1].revents().contains(PollFlags::IN) {
             let mut drain = 0u64.to_ne_bytes();
             let _ = rustix::io::read(&shared.wake_fd, &mut drain);
-            #[cfg(test)]
-            {
-                let seen = shared
-                    .test_wake_seen
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take();
-                if let Some(tx) = seen {
-                    let _ = tx.send(());
-                }
-            }
             continue;
         }
         if !fds[0].revents().contains(PollFlags::IN) {

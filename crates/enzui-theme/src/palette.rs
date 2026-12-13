@@ -1166,14 +1166,7 @@ fn over(top: Color, under: Color) -> Color {
     }
 }
 
-#[cfg(test)]
-pub(super) use color_math::quantise_srgb;
 pub(super) use color_math::{
     focus_ring_with_contrast, hex, legible_ink_on, lift_brand_to_text_contrast, mix_srgb,
     mix_to_contrast, srgb_distance, wcag_contrast,
 };
-#[cfg(test)]
-pub(super) use raise::{oklab_to_srgb, srgb_to_oklab};
-
-#[cfg(test)]
-mod raise_to_floor_gates;

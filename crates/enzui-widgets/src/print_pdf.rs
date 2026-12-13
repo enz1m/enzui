@@ -899,38 +899,6 @@ fn single_face(data: &[u8], index: u32) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn document(paragraphs: usize) -> PdfDocument {
-        let mut document = PdfDocument::new(PageSetup::A4);
-        document.title("Test – Ünïcode");
-        document.heading("Heading");
-        for index in 0..paragraphs {
-            document.paragraph(format!(
-                "Paragraph {index}: the quick brown fox jumps over the lazy dog, \
-                 again and again, until the line wraps onto the next one."
-            ));
-        }
-        document
-    }
-
-    /// The outline of `glyph` in a single-face TrueType file.
-    fn outline(data: &[u8], glyph: u16) -> Vec<u8> {
-        let long = read_u16(table(data, *b"head").unwrap(), 50).unwrap() == 1;
-        let loca = table(data, *b"loca").unwrap();
-        let glyph = usize::from(glyph);
-        let (start, end) = if long {
-            (
-                read_u32(loca, glyph * 4).unwrap() as usize,
-                read_u32(loca, glyph * 4 + 4).unwrap() as usize,
-            )
-        } else {
-            (
-                usize::from(read_u16(loca, glyph * 2).unwrap()) * 2,
-                usize::from(read_u16(loca, glyph * 2 + 2).unwrap()) * 2,
-            )
-        };
-        table(data, *b"glyf").unwrap()[start..end].to_vec()
-    }
-
     #[test]
     fn a_malformed_image_is_refused() {
         let mut document = PdfDocument::new(PageSetup::LETTER);

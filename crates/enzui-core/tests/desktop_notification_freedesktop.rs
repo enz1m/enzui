@@ -35,8 +35,6 @@ type Client = DesktopNotificationClient<FreedesktopNotificationBackend>;
 struct Bus {
     child: Child,
     address: String,
-    delivery: Option<PathBuf>,
-    launches: Option<PathBuf>,
     shutdown: Option<PathBuf>,
     exited: Option<PathBuf>,
     _root: ScratchDir,
@@ -44,14 +42,6 @@ struct Bus {
 impl Bus {
     fn new() -> Self {
         Self::start(None)
-    }
-
-    fn activatable() -> Self {
-        Self::start(Some(false))
-    }
-
-    fn exiting_activatable() -> Self {
-        Self::start(Some(true))
     }
 
     fn start(exit_after_activation: Option<bool>) -> Self {
@@ -103,8 +93,6 @@ impl Bus {
         let mut bus = Self {
             child,
             address,
-            delivery,
-            launches,
             shutdown,
             exited,
             _root: root,
@@ -317,10 +305,6 @@ fn runtime() -> tokio::runtime::Runtime {
         .enable_all()
         .build()
         .unwrap()
-}
-
-fn launches(path: &std::path::Path) -> usize {
-    std::fs::read_to_string(path).map_or(0, |contents| contents.lines().count())
 }
 
 #[test]

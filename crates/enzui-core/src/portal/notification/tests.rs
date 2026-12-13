@@ -38,18 +38,3 @@ fn invalid_payload_never_reaches_the_backend() {
     );
     assert!(client.backend().submitted().is_empty());
 }
-
-/// Sends `notice` and completes it, so it is the current, shown generation.
-fn shown(client: &mut DesktopNotificationClient<MockNotificationBackend>, notice: &str) {
-    let _ = client
-        .send(DesktopNotification::new(id(notice), "Title"))
-        .unwrap();
-    let operation = client.backend().submitted().back().unwrap().0;
-    client
-        .backend_mut()
-        .complete(operation, NotificationBackendOutcome::Sent);
-    assert!(matches!(
-        client.poll_event(),
-        Some(NotificationEvent::Operation { .. })
-    ));
-}

@@ -12,7 +12,7 @@
     reason = "a test crate reports by panicking and printing, and none of it is public API"
 )]
 
-use enzui_activity::{Error, Outcome, Progress, Publisher, Status, Unit, Visibility};
+use enzui_activity::{Publisher, Status, Visibility};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -35,7 +35,6 @@ struct Broker {
     directory: tempfile::TempDir,
     frames: mpsc::Receiver<Frame>,
     hold: Arc<AtomicBool>,
-    reset: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -123,7 +122,6 @@ impl Broker {
             directory,
             frames,
             hold,
-            reset,
             stopped,
             thread: Some(thread),
         }
@@ -163,18 +161,6 @@ impl Drop for Broker {
         self.stopped.store(true, Ordering::SeqCst);
         self.hold.store(false, Ordering::SeqCst);
         self.thread.take().unwrap().join().unwrap();
-    }
-}
-
-fn status(done: u64, token: &str) -> Status {
-    Status {
-        progress: Some(Progress {
-            done,
-            total: 100_000,
-            unit: Unit::Bytes,
-        }),
-        window_token: Some(token.into()),
-        ..Status::running("Copying files")
     }
 }
 

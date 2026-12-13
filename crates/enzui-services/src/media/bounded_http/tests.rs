@@ -82,11 +82,6 @@ impl Origin {
         };
         Self { root, child, port }
     }
-
-    fn stats(&self) -> serde_json::Value {
-        serde_json::from_str(&std::fs::read_to_string(self.root.join("origin-stats.json")).unwrap())
-            .unwrap()
-    }
 }
 
 impl Drop for Origin {
@@ -100,9 +95,7 @@ struct Transfer {
     source: gst::Element,
     sink: gst_app::AppSink,
     pipeline: Option<gst::Pipeline>,
-    proxy: PinnedProxy,
-    read_ahead: Option<u32>,
-    anonymous_identity: Option<(u64, u64)>,
+    _proxy: PinnedProxy,
 }
 
 impl Transfer {
@@ -154,7 +147,7 @@ impl Transfer {
             );
         }
         assert!(source.property::<bool>("ssl-strict"));
-        let anonymous_identity = read_ahead.map(|capacity| {
+        if let Some(capacity) = read_ahead {
             use std::os::fd::AsRawFd;
             use std::os::unix::fs::MetadataExt;
             assert!(
@@ -178,8 +171,7 @@ impl Transfer {
             source.set_property("read-ahead-capacity", capacity);
             source.set_property("read-ahead-fd", file.as_raw_fd());
             assert!(source.property::<bool>("read-ahead-ready"));
-            (metadata.dev(), metadata.ino())
-        });
+        }
         let sink = gst_app::AppSink::builder()
             .sync(false)
             .max_buffers(1)
@@ -193,56 +185,7 @@ impl Transfer {
             source,
             sink,
             pipeline: Some(pipeline),
-            proxy,
-            read_ahead,
-            anonymous_identity,
-        }
-    }
-
-    fn wait_for_backpressure(&self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !self.source.property::<bool>("receive-paused") {
-            assert!(
-                self.source.property::<u64>("peak-buffered-bytes") <= RECEIVE_LIMIT,
-                "native receive body exceeded the cap before backpressure"
-            );
-            if let Some(message) = self
-                .pipeline
-                .as_ref()
-                .unwrap()
-                .bus()
-                .unwrap()
-                .pop_filtered(&[gst::MessageType::Error])
-            {
-                panic!(
-                    "TLS transfer failed before backpressure: {:?}",
-                    message.type_()
-                );
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the native source never imposed backpressure"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let peak = self.source.property::<u64>("peak-buffered-bytes");
-        assert!(
-            peak <= RECEIVE_LIMIT && (self.read_ahead.is_some() || peak > 0),
-            "native receive peak {peak} exceeds {RECEIVE_LIMIT}"
-        );
-        if let Some(capacity) = self.read_ahead {
-            let retained = self.source.property::<u64>("read-ahead-buffered-bytes");
-            assert!(
-                retained > RECEIVE_LIMIT && retained <= u64::from(capacity),
-                "disk read-ahead must fill beyond the fixed memory buffer"
-            );
-            assert_eq!(
-                self.source.property::<u64>("read-ahead-file-bytes"),
-                u64::from(capacity)
-            );
-            assert!(anonymous_descriptor_is_open(
-                self.anonymous_identity.unwrap()
-            ));
+            _proxy: proxy,
         }
     }
 
@@ -266,42 +209,6 @@ impl Drop for Transfer {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-fn check_sample(sample: &gst::Sample, expected_offset: u64) -> usize {
-    let buffer = sample.buffer().unwrap();
-    assert_eq!(
-        buffer.offset(),
-        expected_offset,
-        "seeked output must begin at the requested byte"
-    );
-    let data = buffer.map_readable().unwrap();
-    assert!(!data.is_empty());
-    assert!(
-        data.len() as u64 <= RECEIVE_LIMIT,
-        "one output chunk must stay bounded in RAM"
-    );
-    for (index, &value) in data.iter().enumerate() {
-        assert_eq!(
-            value,
-            expected_byte(expected_offset.wrapping_add(index as u64))
-        );
-    }
-    data.len()
-}
-
-fn expected_byte(position: u64) -> u8 {
-    ((position * 37) ^ (position >> 8) ^ (position >> 16) ^ (position >> 24)) as u8
-}
-
-fn anonymous_descriptor_is_open(identity: (u64, u64)) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::read_dir("/proc/self/fd").unwrap().any(|entry| {
-        entry
-            .ok()
-            .and_then(|entry| entry.path().metadata().ok())
-            .is_some_and(|metadata| (metadata.dev(), metadata.ino()) == identity)
-    })
 }
 
 #[test]

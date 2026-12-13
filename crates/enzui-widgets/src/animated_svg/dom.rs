@@ -57,6 +57,7 @@ impl Document {
     pub(super) fn parse(text: &str) -> Result<Self, String> {
         let options = roxmltree::ParsingOptions {
             allow_dtd: true,
+            entity_resolver: None,
             nodes_limit: u32::try_from(MAX_ELEMENTS * 2).unwrap_or(u32::MAX),
         };
         let xml =

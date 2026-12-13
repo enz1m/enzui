@@ -605,25 +605,13 @@ pub(crate) fn detached(capacity: usize) -> (CentralConnector, DetachedQueue) {
         shared: Arc::new(Shared::new().expect("connector shared state")),
         supervisor: None,
     };
-    (connector, DetachedQueue(queue))
+    (connector, DetachedQueue { _queue: queue })
 }
 
 /// The far end of a [`detached`] connector's queue.
 #[cfg(test)]
-pub(crate) struct DetachedQueue(Receiver<Command>);
-
-#[cfg(test)]
-impl DetachedQueue {
-    /// The app events queued so far, in order.
-    pub(crate) fn drain(&self) -> Vec<InvocationEvent> {
-        self.0
-            .try_iter()
-            .filter_map(|command| match command {
-                Command::App(event) => Some(event),
-                _ => None,
-            })
-            .collect()
-    }
+pub(crate) struct DetachedQueue {
+    _queue: Receiver<Command>,
 }
 
 // A wake the setup can be interrupted through is a startup prerequisite like

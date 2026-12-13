@@ -4,12 +4,11 @@ use super::*;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 struct Origin {
     address: std::net::SocketAddr,
     stopped: Arc<AtomicBool>,
-    requests: Arc<AtomicUsize>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -19,9 +18,7 @@ impl Origin {
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let stopped = Arc::new(AtomicBool::new(false));
-        let requests = Arc::new(AtomicUsize::new(0));
         let stop = Arc::clone(&stopped);
-        let count = Arc::clone(&requests);
         let worker = std::thread::spawn(move || {
             while !stop.load(Ordering::Acquire) {
                 match listener.accept() {
@@ -33,7 +30,6 @@ impl Origin {
                             .set_write_timeout(Some(Duration::from_secs(1)))
                             .unwrap();
                         let _ = serve(&mut stream, &bytes);
-                        count.fetch_add(1, Ordering::Relaxed);
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(5));
@@ -45,7 +41,6 @@ impl Origin {
         Self {
             address,
             stopped,
-            requests,
             worker: Some(worker),
         }
     }
@@ -143,17 +138,6 @@ fn anonymous_files(directory: &Path) -> Vec<std::fs::Metadata> {
                 .then_some(metadata)
         })
         .collect()
-}
-
-fn wait_storage_closed(directory: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !anonymous_files(directory).is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "pipeline release must reclaim anonymous storage"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 #[test]

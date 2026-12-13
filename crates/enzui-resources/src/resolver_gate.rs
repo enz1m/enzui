@@ -105,17 +105,6 @@ impl ResolverGate {
             state = next;
         }
     }
-
-    /// `(active, waiting)` — occupied slots and callers queued for one.
-    #[cfg(test)]
-    pub(crate) fn counts(&self) -> (usize, usize) {
-        let state = self
-            .shared
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (state.active, state.waiting)
-    }
 }
 
 /// One occupied slot. Held by the thread running the real lookup; dropping it

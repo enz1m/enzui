@@ -110,17 +110,3 @@ fn parsed_readouts_commit_clamped_minutes_only_for_valid_input() {
         );
     }
 }
-
-fn bounded(value: i32) -> Element<'static, Msg> {
-    enz_stepper(value, Msg::Changed)
-        .min(1)
-        .max(12)
-        .step(3)
-        .into()
-}
-
-fn redraw_at(start: iced::time::Instant, millis: u64) -> iced::Event {
-    iced::Event::Window(iced::window::Event::RedrawRequested(
-        start + std::time::Duration::from_millis(millis),
-    ))
-}

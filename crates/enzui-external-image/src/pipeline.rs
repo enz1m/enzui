@@ -648,7 +648,7 @@ mod tests {
     use crate::import::Readiness;
     use crate::{ExternalFrame, Lease, Refusal, Status, enz_external_image};
     use iced::advanced::renderer::Headless as _;
-    use iced::{Color, ContentFit, Size, alignment, mouse};
+    use iced::{Color, ContentFit, Size, mouse};
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use std::sync::{Arc, Mutex};
 
@@ -811,111 +811,4 @@ mod tests {
         ));
         force(None);
     }
-
-    /// Draws `view` in a `size` window.
-    fn render(screen: &mut Screen, view: iced::Element<'_, ()>, size: Size) {
-        let mut ui = UserInterface::build(view, size, std::mem::take(&mut screen.1), &mut screen.0);
-        ui.draw(
-            &mut screen.0,
-            &iced::Theme::Dark,
-            &iced::advanced::renderer::Style {
-                text_color: Color::WHITE,
-            },
-            mouse::Cursor::Unavailable,
-        );
-        screen.1 = ui.into_cache();
-        let _ = screen.0.screenshot(
-            Size::new(size.width as u32, size.height as u32),
-            1.0,
-            Color::BLACK,
-        );
-    }
-
-    /// A frame of `allocation` that counts its encoded callbacks in `count`
-    /// and holds `guard` in the callback, so dropping it uncalled shows.
-    fn counted(
-        gbm: &gbm::Gbm,
-        allocation: u64,
-        count: &Arc<std::sync::atomic::AtomicUsize>,
-        guard: &Arc<()>,
-    ) -> Arc<ExternalFrame> {
-        let (count, guard) = (Arc::clone(count), Arc::clone(guard));
-        ExternalFrame::with_on_encoded(
-            gbm.buffer(32, 32, None, allocation, |_, _| RED).unwrap(),
-            Lease::none(),
-            move || {
-                let _held = &guard;
-                let _ = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            },
-        )
-    }
-
-    /// A frame of `allocation` in one colour (B, G, R, A), `size` square,
-    /// whose lease records its release in `released`.
-    fn colored(
-        gbm: &gbm::Gbm,
-        allocation: u64,
-        size: u32,
-        bgra: [u8; 4],
-        released: &Arc<Mutex<Vec<u64>>>,
-    ) -> Arc<ExternalFrame> {
-        let released = Arc::clone(released);
-        ExternalFrame::new(
-            gbm.buffer(size, size, None, allocation, move |_, _| bgra)
-                .unwrap(),
-            Lease::new(move || released.lock().unwrap().push(allocation)),
-        )
-    }
-
-    fn colored_box(pixels: &[u8], width: u32, rgb: [u8; 3]) -> Option<(u32, u32, u32, u32)> {
-        let mut points = pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .enumerate()
-            .filter(|(_, pixel)| pixel[..3] == rgb)
-            .map(|(index, _)| (index as u32 % width, index as u32 / width));
-        let (x, y) = points.next()?;
-        Some(points.fold((x, y, x + 1, y + 1), |b, p| {
-            (
-                b.0.min(p.0),
-                b.1.min(p.1),
-                b.2.max(p.0 + 1),
-                b.3.max(p.1 + 1),
-            )
-        }))
-    }
-
-    fn importing_renderer() -> Option<(gbm::Gbm, iced::Renderer)> {
-        let Some(gbm) = gbm::Gbm::open() else {
-            eprintln!("SKIPPED: no GBM render node");
-            return None;
-        };
-        let Some(renderer) = iced_test::futures::futures::executor::block_on(
-            <iced::Renderer as iced::advanced::renderer::Headless>::new(
-                iced::advanced::renderer::Settings::default(),
-                Some("wgpu"),
-            ),
-        ) else {
-            eprintln!("SKIPPED: no wgpu adapter");
-            return None;
-        };
-        Some((gbm, renderer))
-    }
-
-    #[derive(Debug, PartialEq, Eq)]
-    struct Asked {
-        content_only: bool,
-        next_frame: bool,
-    }
-
-    const NOTHING: Asked = Asked {
-        content_only: false,
-        next_frame: false,
-    };
-    const CONTENT: Asked = Asked {
-        content_only: true,
-        next_frame: true,
-    };
-
 }

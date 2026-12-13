@@ -13,8 +13,6 @@ use super::*;
 use crate::http_cache::HttpCacheConfig;
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use std::path::PathBuf;
-use std::sync::Condvar;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 fn png(seed: u8) -> Vec<u8> {
@@ -30,89 +28,6 @@ fn png(seed: u8) -> Vec<u8> {
     out
 }
 
-#[derive(Clone)]
-struct ImmediateTransport {
-    calls: Arc<AtomicUsize>,
-}
-
-impl Transport for ImmediateTransport {
-    fn fetch(
-        &self,
-        request: &RemoteRequest,
-        _policy: &UrlPolicy,
-        _limits: &TransportLimits,
-        cancel: &CancelSignal,
-        progress: &mut dyn FnMut(TransferProgress),
-    ) -> Result<TransportResponse, TransportError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        if let Some(cause) = cancel.cause() {
-            return Err(TransportError::Cancelled(cause));
-        }
-        let seed = request.transport_url().bytes().fold(0u8, u8::wrapping_add);
-        let body = png(seed);
-        progress(TransferProgress {
-            received: body.len() as u64,
-            total: Some(body.len() as u64),
-        });
-        Ok(TransportResponse {
-            status: 200,
-            body,
-            final_url: request.safe_url().clone(),
-            peer_class: AddressClass::Public,
-            headers: Vec::new(),
-        })
-    }
-}
-
-struct ControlledTransport {
-    calls: Arc<AtomicUsize>,
-    aborted: Arc<AtomicUsize>,
-    gate: Arc<(Mutex<bool>, Condvar)>,
-}
-
-impl Transport for ControlledTransport {
-    fn fetch(
-        &self,
-        request: &RemoteRequest,
-        _policy: &UrlPolicy,
-        _limits: &TransportLimits,
-        cancel: &CancelSignal,
-        _progress: &mut dyn FnMut(TransferProgress),
-    ) -> Result<TransportResponse, TransportError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        let (lock, cv) = &*self.gate;
-        let mut released = lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        loop {
-            if let Some(cause) = cancel.cause() {
-                self.aborted.fetch_add(1, Ordering::SeqCst);
-                return Err(TransportError::Cancelled(cause));
-            }
-            if *released {
-                break;
-            }
-            let (next, _) = cv
-                .wait_timeout(released, Duration::from_millis(5))
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            released = next;
-        }
-        let body = png(1);
-        Ok(TransportResponse {
-            status: 200,
-            body,
-            final_url: request.safe_url().clone(),
-            peer_class: AddressClass::Public,
-            headers: Vec::new(),
-        })
-    }
-}
-
-/// Build a service whose worker pool is expected to start.
-///
-/// Construction is fallible because thread creation is an OS resource request,
-/// so every test that just wants a working pool goes through here. A test that
-/// cares about the *failure* path drives `new_with_spawn_gate` directly.
 fn pool(service: Result<ImageService, ServiceError>) -> ImageService {
     service.expect("worker pool must start in the test environment")
 }
@@ -129,14 +44,6 @@ fn config() -> ServiceConfig {
         // tests against private temporary directories.
         http_cache: HttpCacheConfig::DISABLED,
         ..ServiceConfig::default()
-    }
-}
-
-fn wait_until(mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !condition() {
-        assert!(Instant::now() < deadline, "condition timed out");
-        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

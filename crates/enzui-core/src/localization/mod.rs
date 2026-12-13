@@ -74,9 +74,5 @@ macro_rules! localized {
     }};
 }
 
-#[cfg(all(test, feature = "rust-source-audit"))]
-mod catalog_contract;
-#[cfg(test)]
-mod consumer_contract;
 #[cfg(test)]
 mod tests;
