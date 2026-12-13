@@ -288,24 +288,6 @@ struct PortalSignals {
     namespace: String,
 }
 
-#[cfg(test)]
-mod signal_drop_observer {
-    use std::cell::RefCell;
-    use std::sync::mpsc::SyncSender;
-
-    thread_local! {
-        static OBSERVER: RefCell<Option<SyncSender<bool>>> = const { RefCell::new(None) };
-    }
-
-    pub(super) fn record(runtime_entered: bool) {
-        OBSERVER.with(|slot| {
-            if let Some(observer) = slot.borrow_mut().take() {
-                let _ = observer.send(runtime_entered);
-            }
-        });
-    }
-}
-
 impl PortalSignals {
     fn start(
         runtime: tokio::runtime::Runtime,
@@ -487,5 +469,23 @@ fn is_unavailable(error: &zbus::Error) -> bool {
                 || name == "org.freedesktop.DBus.Error.UnknownInterface"
                 || name == "org.freedesktop.DBus.Error.UnknownObject"
         }),
+    }
+}
+
+#[cfg(test)]
+mod signal_drop_observer {
+    use std::cell::RefCell;
+    use std::sync::mpsc::SyncSender;
+
+    thread_local! {
+        static OBSERVER: RefCell<Option<SyncSender<bool>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn record(runtime_entered: bool) {
+        OBSERVER.with(|slot| {
+            if let Some(observer) = slot.borrow_mut().take() {
+                let _ = observer.send(runtime_entered);
+            }
+        });
     }
 }
