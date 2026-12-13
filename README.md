@@ -79,6 +79,30 @@ Start with the app to learn how a window, state, messages and services fit
 together. Use the Gallery and [widget catalog](docs/widgets.md) to choose
 components for your own application.
 
+### Scrolling and inline actions
+
+Use `enzui_widgets::scrollable(content)` for the iced builder API or
+`enz_scroll_view(content)` for a page. Both draw a thin overlay thumb on edge
+hover and drag and respect the desktop preference for persistent scrollbars.
+Raw `iced::widget::scrollable` bypasses this style. For a persistent thumb on
+one page, use `enz_scroll_view(content).always_show_scrollbar(true)`.
+
+For a single field with an action, put a labelled button inside the field.
+Enter submits the same message. Neither path submits whitespace, disabled
+or read-only values. Add any further validation with `submit_action_enabled`.
+
+```rust
+use enzui_widgets::{enz_scroll_view, enz_text_field};
+
+let city = enz_text_field("City", "Search cities", &self.city, Message::CityChanged)
+    .submit_action("Add", Message::AddCity)
+    .submit_action_enabled(self.has_unique_match());
+enz_scroll_view(city).into_element()
+```
+
+A floating shell with `.titlebar_scrim(true)` fades to transparent 12 logical
+pixels below the band. Leave that gradient to the shell.
+
 ## Build and test
 
 ```sh

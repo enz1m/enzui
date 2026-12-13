@@ -106,6 +106,7 @@ where
         on_scroll: None,
         vertical_scroll_only: false,
         hide_scrollbar: false,
+        always_show_scrollbar: false,
         keyboard_scroll: true,
         wheel_chaining: false,
         publish_translation: None,
@@ -133,6 +134,7 @@ pub struct EnzScrollView<'a, Message> {
     on_scroll: Option<Box<dyn Fn(Viewport) -> Message + 'a>>,
     vertical_scroll_only: bool,
     hide_scrollbar: bool,
+    always_show_scrollbar: bool,
     keyboard_scroll: bool,
     wheel_chaining: bool,
     /// when set, the composed scrollable's live translation is published
@@ -253,6 +255,14 @@ where
     /// Scrolling by wheel/touch/keyboard still works. Default `false`.
     pub fn hide_scrollbar(mut self, hide: bool) -> Self {
         self.hide_scrollbar = hide;
+        self
+    }
+
+    /// Keep the thin thumb visible whenever content overflows. By default
+    /// it appears on edge hover or drag unless desktop settings request
+    /// persistent scrollbars. An explicitly hidden scrollbar stays hidden.
+    pub fn always_show_scrollbar(mut self, always: bool) -> Self {
+        self.always_show_scrollbar = always;
         self
     }
 
@@ -1505,6 +1515,15 @@ pub fn overlay_scrollbar_style_over(
     status: iced::widget::scrollable::Status,
     backdrop: Option<Color>,
 ) -> iced::widget::scrollable::Style {
+    scrollbar_style(theme, status, backdrop, false)
+}
+
+fn scrollbar_style(
+    theme: &iced::Theme,
+    status: iced::widget::scrollable::Status,
+    backdrop: Option<Color>,
+    persistent: bool,
+) -> iced::widget::scrollable::Style {
     use iced::widget::scrollable::{Rail, Scroller, Status, Style};
 
     let sb = crate::theme_lookup::scrollbar(theme);
@@ -1562,7 +1581,7 @@ pub fn overlay_scrollbar_style_over(
     // should paint. `Active` means the cursor is not in the region at all, so
     // neither axis reveals.
     // A desktop that turns overlay scrolling off keeps the bars visible.
-    let always = !enzui_core::desktop_settings::overlay_scrollbars();
+    let always = persistent || !enzui_core::desktop_settings::overlay_scrollbars();
     let (show_vertical, show_horizontal, alpha) = match status {
         Status::Active { .. } => (always, always, sb.alpha),
         // the per-axis flag, not the bare `Hovered`. `Hovered` alone is
@@ -1581,8 +1600,8 @@ pub fn overlay_scrollbar_style_over(
             is_horizontal_scrollbar_dragged,
             ..
         } => (
-            is_vertical_scrollbar_dragged,
-            is_horizontal_scrollbar_dragged,
+            always || is_vertical_scrollbar_dragged,
+            always || is_horizontal_scrollbar_dragged,
             sb.alpha_hover,
         ),
     };
@@ -1679,17 +1698,9 @@ where
             .smooth_scroll_policy(smooth_scroll_allowed)
             .width(w.width)
             .height(w.height);
-        // when the app named the colour it paints behind this surface,
-        // resolve the thumb ink against that rather than the palette's assumed
-        // surface, so the overlay capsule stays legible over an app-painted
-        // canvas (an app's reading backgrounds, a terminal). Otherwise the
-        // plain function pointer keeps the legacy palette-relative thumb.
-        sv = match w.backdrop {
-            Some(bg) => sv.style(move |theme: &iced::Theme, status| {
-                overlay_scrollbar_style_over(theme, status, Some(bg))
-            }),
-            None => sv.style(overlay_scrollbar_style),
-        };
+        sv = sv.style(move |theme, status| {
+            scrollbar_style(theme, status, w.backdrop, w.always_show_scrollbar)
+        });
         if let Some(id) = w.id {
             sv = sv.id(id);
         }
@@ -1727,3 +1738,22 @@ where
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[test]
+fn persistent_thumb_survives_pointer_exit() {
+    let status = iced::widget::scrollable::Status::Active {
+        is_horizontal_scrollbar_disabled: false,
+        is_vertical_scrollbar_disabled: false,
+    };
+    let hidden = iced::Background::Color(Color::TRANSPARENT);
+    for theme in [iced::Theme::Light, iced::Theme::Dark] {
+        let default = overlay_scrollbar_style(&theme, status);
+        assert_eq!(
+            default.vertical_rail.scroller.background == hidden,
+            enzui_core::desktop_settings::overlay_scrollbars()
+        );
+        let pinned = scrollbar_style(&theme, status, None, true);
+        assert_ne!(pinned.vertical_rail.scroller.background, hidden);
+        assert_ne!(pinned.horizontal_rail.scroller.background, hidden);
+    }
+}

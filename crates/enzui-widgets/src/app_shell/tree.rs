@@ -1800,7 +1800,10 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                     background: Some(iced::Background::Gradient(iced::Gradient::Linear(
                         iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
                             .add_stop(0.0, at(0.9))
-                            .add_stop(0.5, at(0.55))
+                            .add_stop(0.2, at(0.83))
+                            .add_stop(0.4, at(0.64))
+                            .add_stop(0.6, at(0.36))
+                            .add_stop(0.8, at(0.11))
                             .add_stop(1.0, at(0.0)),
                     ))),
                     ..Default::default()
@@ -1818,6 +1821,6 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
 }
 
 /// How far a floating titlebar's scrim reaches below its band, in px.
-const SCRIM_TAIL: f32 = 48.0;
+const SCRIM_TAIL: f32 = 12.0;
 
 mod build;

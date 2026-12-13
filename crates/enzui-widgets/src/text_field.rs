@@ -110,6 +110,9 @@ pub struct EnzTextField<'a, Message> {
     placeholder: Cow<'a, str>,
     value: Cow<'a, str>,
     on_input: Box<dyn Fn(String) -> Message + 'a>,
+    submit_action: Option<(String, Message)>,
+    submit_action_id: Option<iced::advanced::widget::Id>,
+    submit_action_enabled: bool,
     on_submit: Option<Message>,
     /// A submit factory run when Enter is pressed, rather than a message built
     /// on every view. [`on_submit`](Self::on_submit) wins if both are set.
@@ -199,6 +202,9 @@ pub fn enz_text_field_owned<'a, Message: Clone + 'a>(
         placeholder: placeholder.into(),
         value: value.into(),
         on_input: Box::new(on_input),
+        submit_action: None,
+        submit_action_id: None,
+        submit_action_enabled: true,
         on_submit: None,
         on_submit_lazy: None,
         on_blur: None,
@@ -510,6 +516,26 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         self
     }
 
+    /// Put a labelled button inside the trailing edge. Enter and the button
+    /// share one message and are disabled for blank, disabled or read-only
+    /// fields. Replaces any separate trailing slot and submit handler.
+    pub fn submit_action(mut self, label: impl Into<String>, message: Message) -> Self {
+        self.submit_action = Some((label.into(), message));
+        self
+    }
+
+    /// Apply additional validation to both the inline button and Enter.
+    pub fn submit_action_enabled(mut self, enabled: bool) -> Self {
+        self.submit_action_enabled = enabled;
+        self
+    }
+
+    /// Assign a stable identity to the inline button independently of the input.
+    pub fn submit_action_id(mut self, id: iced::advanced::widget::Id) -> Self {
+        self.submit_action_id = Some(id);
+        self
+    }
+
     /// Places an arbitrary element in the field's trailing (right) slot.
     /// Same rules as [`Self::leading`] — see there for why the slot is an
     /// `Element` and how AT presence is decided.
@@ -664,7 +690,23 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         })
     }
 
-    fn build_element(self) -> Element<'a, Message> {
+    fn build_element(mut self) -> Element<'a, Message> {
+        if let Some((label, message)) = self.submit_action.take() {
+            let enabled = self.enabled
+                && !self.read_only
+                && self.submit_action_enabled
+                && !self.value.trim().is_empty();
+            self.on_submit_lazy = None;
+            self.on_submit = enabled.then(|| message.clone());
+            let mut action = crate::button::enz_button(label, message)
+                .kind(crate::button::ButtonKind::Quiet)
+                .size(crate::button::ButtonSize::Sm)
+                .enabled(enabled);
+            if let Some(id) = self.submit_action_id.take() {
+                action = action.id(id);
+            }
+            self.trailing = Some(action.into_element());
+        }
         let size_tokens = self.size_tokens();
         let size = self.size;
         let radius_pin = self.radius;

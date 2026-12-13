@@ -61,6 +61,7 @@ impl Gallery {
         let described = k.flag("field.description", false);
         let error = k.flag("field.error", false);
         let enabled = k.flag("field.enabled", true);
+        let inline = k.flag("field.action", false);
         let mut field = enz_text_field(label, placeholder, &self.name, Message::Name)
             .size(FIELD_SIZES[size])
             .variant(if outlined {
@@ -69,6 +70,9 @@ impl Gallery {
                 FieldVariant::Filled
             })
             .enabled(enabled);
+        if inline {
+            field = field.submit_action("Add", Message::Clicked("Add"));
+        }
         if described {
             field = field.description("As it appears on invoices");
         }
@@ -85,6 +89,7 @@ impl Gallery {
             k.text_control("field.placeholder", "Placeholder", "Ada Lovelace"),
             k.pick_control("field.size", "Size", SIZE_NAMES, 1),
             k.pick_control("field.variant", "Variant", &["Filled", "Outlined"], 0),
+            k.flag_control("field.action", "Inline action", false),
             k.flag_control("field.description", "Description", false),
             k.flag_control("field.error", "Error", false),
             k.flag_control("field.enabled", "Enabled", true),
@@ -97,6 +102,7 @@ impl Gallery {
                 .arg("Message::Name")
                 .variant(size != 1, "size", "enzui_widgets", "TextFieldSize", SIZE_NAMES[size])
                 .variant(outlined, "variant", "enzui_widgets", "FieldVariant", "Outlined")
+                .set_if(inline, "submit_action", r#""Add", Message::Clicked("Add")"#)
                 .set_if(described, "description", quoted("As it appears on invoices"))
                 .set_if(error, "error", quoted("A name is needed"))
                 .set_if(!enabled, "enabled", "false"),
