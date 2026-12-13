@@ -54,7 +54,7 @@ fn pressing_the_trigger_toggles_menus_and_settings_pickers() {
     for (open, expected) in [(false, Msg::Open), (true, Msg::Dismiss)] {
         assert_eq!(
             click(menu(open), "Trigger"),
-            [expected.clone()],
+            std::slice::from_ref(&expected),
             "menu open={open}"
         );
         assert_eq!(
