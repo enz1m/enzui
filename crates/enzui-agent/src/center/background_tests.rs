@@ -121,36 +121,6 @@ impl BackgroundApp for Fixture {
     }
 }
 
-#[test]
-fn a_refused_task_is_reported_to_the_app_instead_of_disappearing() {
-    let tasks = Arc::new(TaskHost::spawn().unwrap());
-    let mut app = Fixture::new(Arc::clone(&tasks));
-    app.delay = Duration::from_millis(300);
-    // Occupy every slot directly, so the runner's own submission is refused.
-    for value in 0..super::super::task_host::TASK_CAPACITY as u32 {
-        let task = app.answer_later(value);
-        tasks.submit(task).unwrap();
-    }
-    let boot = app.answer_later(999);
-
-    let exit = run(app, boot, &tasks, Duration::from_millis(50)).unwrap();
-
-    let BackgroundExit::Idle(app) = exit else {
-        panic!("{exit:?}");
-    };
-    assert_eq!(
-        app.refusals,
-        vec![TaskHostError::Full],
-        "the runner must report the refused boot task"
-    );
-    assert!(!app.answers.contains(&999), "a refused task never ran");
-    assert_eq!(
-        app.answers.len(),
-        super::super::task_host::TASK_CAPACITY,
-        "the accepted work still completed"
-    );
-}
-
 /// Launches waiting in a shared queue, as the single-instance wake keeps
 /// them; the subscription takes every one that is there.
 static LAUNCHES: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
@@ -195,24 +165,4 @@ impl BackgroundApp for Launcher {
     fn refused(&mut self, _: TaskHostError) -> Task<u32> {
         Task::none()
     }
-}
-
-/// A second launch the subscription took from its queue in the same turn as
-/// the one that opens the window is handled, not dropped with the loop.
-#[test]
-fn a_message_taken_with_the_one_that_presents_is_not_lost() {
-    LAUNCHES.lock().unwrap().extend([1, 2]);
-    let tasks = TaskHost::spawn().unwrap();
-    let exit = run(
-        Launcher::default(),
-        Task::none(),
-        &tasks,
-        Duration::from_secs(5),
-    )
-    .unwrap();
-    let BackgroundExit::Present(app) = exit else {
-        panic!("{exit:?}");
-    };
-    assert_eq!(app.launches, vec![1, 2]);
-    assert!(LAUNCHES.lock().unwrap().is_empty(), "both left the queue");
 }

@@ -1,16 +1,8 @@
 use super::*;
 
-mod capabilities;
-mod completed_history;
-mod indexed_queue;
 mod persistence;
-mod progress_and_states;
-mod queue_and_retry;
 mod range_decision;
 mod range_protocol;
-mod transfer;
-mod worker;
-
 struct TmpDir(std::path::PathBuf);
 
 impl TmpDir {

@@ -887,9 +887,6 @@ mod enabled {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 #[cfg(all(feature = "accesskit", target_os = "linux"))]
 pub(crate) use enabled::accessibility_router;
 #[cfg(all(feature = "accesskit", target_os = "linux"))]

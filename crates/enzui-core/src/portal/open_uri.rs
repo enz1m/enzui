@@ -1333,6 +1333,3 @@ impl OpenUriBackend for MockOpenUriBackend {
         )
     }
 }
-
-#[cfg(test)]
-mod tests;

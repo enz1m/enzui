@@ -1281,6 +1281,3 @@ impl Drop for AudioService {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

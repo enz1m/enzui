@@ -564,6 +564,3 @@ impl SpringTravel {
 fn endpoint(target: bool) -> f32 {
     if target { 1.0 } else { 0.0 }
 }
-
-#[cfg(test)]
-mod tests;

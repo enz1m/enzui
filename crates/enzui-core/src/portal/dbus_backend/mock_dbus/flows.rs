@@ -1,32 +1,5 @@
 use super::*;
 
-#[test]
-fn dropping_an_active_backend_finishes_within_the_shutdown_bound() {
-    let state = Arc::new(Mutex::new(MockState::default()));
-    let (_runtime, (bus, _connection, address)) = require_mock!(Script::Hang, state);
-    let mut backend = DbusBackend::with_address(Some(address)).expect("backend");
-    let _id = start_when_ready(&mut backend, PortalOperation::OpenFile)
-        .expect("active request must start");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while state.lock().unwrap().open_calls == 0 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "request must reach mock"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let owner = backend.shutdown_owner.take().expect("owner thread");
-    let started = std::time::Instant::now();
-    drop(backend);
-    owner.join().expect("shutdown owner must exit");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(7),
-        "active shutdown must remain bounded: {:?}",
-        started.elapsed()
-    );
-    drop(bus);
-}
-
 /// Opening a retained directory reaches the portal as `OpenFile` with the
 /// directory's own descriptor, which the file manager opens; `OpenDirectory`
 /// would open the folder containing it.

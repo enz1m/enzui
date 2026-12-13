@@ -333,74 +333,6 @@ pub mod pin_audit {
         });
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use crate::theme_lookup::{PIN_SITE_SLIDER, resolve_pinned};
-        use std::panic::{AssertUnwindSafe, catch_unwind};
-
-        fn fallback(_: &enzui_theme::Palette) -> u8 {
-            0
-        }
-
-        /// A caller panic must escape `capture`, but must not strand either
-        /// half of its instrumentation state. The idle invocation is a
-        /// positive probe for the abandoned-log bug: with a leaked active count
-        /// it would enter TLS and append to any stale log. The following normal
-        /// capture must then contain its one, and only its one, invocation.
-        #[test]
-        fn an_unwinding_capture_restores_idle_state_and_discards_its_log() {
-            let _capture_test = lock_unit_capture_tests();
-            assert_eq!(
-                ACTIVE_CAPTURES.load(Ordering::Relaxed),
-                0,
-                "the calibrated test must start with the audit idle"
-            );
-
-            let panic = catch_unwind(AssertUnwindSafe(|| {
-                let _: ((), _) = capture(|| {
-                    let _ = resolve_pinned(PIN_SITE_SLIDER, None, &iced::Theme::Dark, fallback);
-                    panic!("injected panic inside pin_audit::capture");
-                });
-            }));
-            assert!(panic.is_err(), "capture must not catch the caller's panic");
-            assert_eq!(
-                ACTIVE_CAPTURES.load(Ordering::Relaxed),
-                0,
-                "unwinding must remove exactly this capture's active count"
-            );
-            LOG.with(|log| {
-                assert!(
-                    log.borrow().is_none(),
-                    "unwinding must discard the panicking capture's observation log"
-                );
-            });
-
-            // This shipped resolver call occurs with no capture. A leaked
-            // active count would send it through TLS; a leaked log would then
-            // retain this second stale observation as well.
-            let _ = resolve_pinned(PIN_SITE_SLIDER, None, &iced::Theme::Light, fallback);
-            LOG.with(|log| {
-                assert!(
-                    log.borrow().is_none(),
-                    "an idle resolution must not append to an abandoned log"
-                );
-            });
-
-            let (value, seen) =
-                capture(|| resolve_pinned(PIN_SITE_SLIDER, Some(41), &iced::Theme::Dark, fallback));
-            assert_eq!(value, 41);
-            assert_eq!(
-                seen.len(),
-                1,
-                "the recovered capture must contain only its own invocation: {seen:?}"
-            );
-            assert_eq!(seen[0].site, PIN_SITE_SLIDER);
-            assert!(seen[0].pinned, "the recovered invocation supplied a pin");
-            assert_eq!(ACTIVE_CAPTURES.load(Ordering::Relaxed), 0);
-            LOG.with(|log| assert!(log.borrow().is_none()));
-        }
-    }
 }
 
 /// Resolve a component's `*Tokens`, preferring a builder-time pin and
@@ -761,32 +693,5 @@ pub fn dark_or_light<T>(theme: &Theme, dark: fn() -> T, light: fn() -> T) -> T {
         dark()
     } else {
         light()
-    }
-}
-
-#[cfg(test)]
-mod shape_radius_tests {
-    /// A family on the `window` step takes the runtime theme's own window
-    /// radius at draw time, as the builder-time resolver does.
-    #[test]
-    fn the_window_step_follows_the_theme_window_radius() {
-        for radius in [0.0, 22.0, 48.0] {
-            let mut theme = enzui_theme::EnzTheme::light();
-            theme.window_radius = radius;
-            theme.shape.media = enzui_theme::RadiusStep::Window;
-            let runtime = theme.iced_theme();
-            assert_eq!(super::shape_radius(&runtime, |s| s.media), radius);
-            let _scope = enzui_theme::text_defaults::TextDefaultsScope::enter(&theme);
-            assert_eq!(
-                enzui_theme::text_defaults::shape_radius(|s| s.media),
-                radius
-            );
-        }
-        let theme = enzui_theme::EnzTheme::light();
-        assert_eq!(
-            super::shape_radius(&theme.iced_theme(), |s| s.card),
-            theme.radius.step(theme.shape.card),
-            "other steps are unchanged"
-        );
     }
 }

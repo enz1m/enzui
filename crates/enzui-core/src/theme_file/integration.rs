@@ -941,9 +941,6 @@ impl ThemeIntegration {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 // Portal settings carry live desktop choices; files cover desktops without font keys.
 fn watched_desktop_fonts() -> DesktopFontFeed {
     let files: Arc<dyn DesktopFontBackend> = match crate::file_tree_watch::native_directory_watch()

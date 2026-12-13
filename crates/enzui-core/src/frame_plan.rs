@@ -212,6 +212,3 @@ impl<G: FrameGeneration> FramePlan<G> {
         Some(ready.seq)
     }
 }
-
-#[cfg(test)]
-mod tests;

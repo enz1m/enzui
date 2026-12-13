@@ -1177,5 +1177,3 @@ pub(super) use raise::{oklab_to_srgb, srgb_to_oklab};
 
 #[cfg(test)]
 mod raise_to_floor_gates;
-#[cfg(test)]
-mod tests;

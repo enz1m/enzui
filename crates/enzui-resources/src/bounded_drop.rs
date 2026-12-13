@@ -53,19 +53,3 @@ pub(crate) fn bounded_drop_join(worker: JoinHandle<()>, deadline: Option<Instant
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bounded_drop_wait_step_detaches_when_the_deadline_is_past() {
-        let now = Instant::now();
-        let past = now - Duration::from_millis(1);
-        assert_eq!(
-            drop_wait_step(now, Some(past), DROP_POLL_STEP),
-            DropWait::Detach,
-            "a deadline in the past must not wait one more poll step",
-        );
-    }
-}

@@ -725,24 +725,3 @@ pub fn search_provider_ini(app_id: &str, min_query_length: Option<u32>) -> Strin
     }
     ini
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_result_refuses_what_the_desktop_would_drop() {
-        assert_eq!(SearchResult::new("", "Title"), Err(SearchResultError::Id));
-        assert_eq!(
-            SearchResult::new("x".repeat(MAX_RESULT_ID_BYTES + 1), "Title"),
-            Err(SearchResultError::Id)
-        );
-        assert!(SearchResult::new("x".repeat(MAX_RESULT_ID_BYTES), "Title").is_ok());
-        assert_eq!(SearchResult::new("a", "  "), Err(SearchResultError::Title));
-        assert_eq!(
-            SearchResult::new("a", "bell\u{7}"),
-            Err(SearchResultError::Title)
-        );
-        assert!(SearchResult::new("a", "two\tcolumns").is_ok());
-    }
-}

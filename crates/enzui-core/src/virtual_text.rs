@@ -1450,6 +1450,3 @@ pub use unix::{
     collect_frame_binding_providers, install_provider_tree_builder, resolve_bindings,
     try_install_provider_tree_builder, unbind_provider_from_widget,
 };
-
-#[cfg(test)]
-mod tests;

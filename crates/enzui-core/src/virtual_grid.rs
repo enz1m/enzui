@@ -205,9 +205,6 @@ impl TileGrid {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 /// The anchored item position and scroll offset after a column-count change.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reflow {

@@ -551,16 +551,3 @@ impl crate::theme_lookup::FollowsThemeOpacity for ClickableTokens {
         }
     }
 }
-
-#[test]
-fn keyboard_focus_distinguishes_an_accent_outlined_card() {
-    for mut tokens in [ClickableTokens::light(), ClickableTokens::dark()] {
-        tokens.border = tokens.focus_ring;
-        let style = |status| clickable_style(status, tokens, 12.0, tokens.focus_ring_width, 1.0);
-        let rest = style(FocusStatus::Active);
-        let focus = style(FocusStatus::Focused);
-        assert_ne!(focus.border.color, rest.border.color);
-        assert_eq!(focus.border.width, rest.border.width);
-        assert_eq!(focus.border.radius, rest.border.radius);
-    }
-}

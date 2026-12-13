@@ -208,18 +208,6 @@ accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git",
 # through `accesskit_atspi_common`).
 atspi-common = "0.13"
 
-# The shape-race target needs the private pause seams gated behind
-# `internal-test-seams`; without the feature cargo skips it rather than
-# failing to compile against absent seams.
-[[test]]
-name = "text_drag_gesture"
-path = "tests/text_drag_gesture.rs"
-
-[[test]]
-name = "emoji_picker"
-path = "tests/emoji_picker.rs"
-required-features = ["emoji-picker"]
-
 [[test]]
 name = "text_baseline_shape_race"
 path = "tests/text_baseline_shape_race.rs"

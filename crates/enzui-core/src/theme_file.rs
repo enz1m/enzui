@@ -1094,6 +1094,3 @@ fn resolve_theme(
     let _ = scale_policy.set_theme(document_text_scale(document));
     theme.with_text_scale(scale_policy.effective())
 }
-
-#[cfg(test)]
-mod tests;

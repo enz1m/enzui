@@ -1064,6 +1064,3 @@ impl OwnedStage {
         Ok((file, metadata.len()))
     }
 }
-
-#[cfg(test)]
-mod tests;

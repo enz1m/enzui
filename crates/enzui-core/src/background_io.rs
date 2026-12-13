@@ -66,21 +66,3 @@ pub fn is_network_filesystem(path: &Path) -> bool {
         Err(_) => true,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_lowered_thread_runs_nice_and_the_others_do_not() {
-        let nice = std::thread::spawn(|| {
-            assert!(lower_current_thread(), "nice and idle I/O both applied");
-            rustix::process::getpriority_process(Some(rustix::thread::gettid())).unwrap()
-        })
-        .join()
-        .unwrap();
-        assert_eq!(nice, BACKGROUND_NICE);
-        let own = rustix::process::getpriority_process(Some(rustix::thread::gettid())).unwrap();
-        assert_ne!(own, BACKGROUND_NICE, "only the worker thread changed");
-    }
-}

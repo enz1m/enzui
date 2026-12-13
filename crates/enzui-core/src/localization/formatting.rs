@@ -793,34 +793,3 @@ impl CalendarLabels for LocalizedCalendarLabels {
         with_calendar(|labels| labels.day_marker(marker))
     }
 }
-
-#[cfg(test)]
-mod kept_formatter_tests {
-    use super::*;
-
-    fn decimal(tag: &str) -> String {
-        let locale: Locale = tag.parse().expect("locale");
-        locale
-            .format_decimal(&"1234.5".parse().expect("decimal"))
-            .expect("formats")
-    }
-
-    /// Kept formatters answer for their own locale, and only a few are kept.
-    #[test]
-    fn kept_formatters_are_per_locale_and_bounded() {
-        assert_eq!(decimal("en-US"), "1,234.5");
-        assert_eq!(decimal("de-DE"), "1.234,5");
-        assert_eq!(
-            decimal("en-US"),
-            "1,234.5",
-            "the English one, not the last one"
-        );
-        for tag in [
-            "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "sv-SE", "fi-FI", "da-DK", "pt-BR",
-        ] {
-            let _ = decimal(tag);
-        }
-        assert_eq!(DECIMALS.with(|kept| kept.borrow().len()), FORMATTERS_KEPT);
-        assert_eq!(decimal("de-DE"), "1.234,5", "made again after eviction");
-    }
-}

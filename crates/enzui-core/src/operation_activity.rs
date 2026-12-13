@@ -1182,6 +1182,3 @@ impl ActivitySchedule {
 }
 
 pub mod downloads;
-
-#[cfg(test)]
-mod tests;

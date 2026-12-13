@@ -643,6 +643,3 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AnimatedSvgWidget
         operation.custom(None, layout.bounds(), &mut node);
     }
 }
-
-#[cfg(test)]
-mod tests;

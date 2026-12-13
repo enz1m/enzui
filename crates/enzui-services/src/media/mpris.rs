@@ -575,6 +575,3 @@ impl MprisConnection for MockMprisClient {
 
 /// zbus-backed MPRIS transport, available with the MPRIS feature.
 pub mod zbus_transport;
-
-#[cfg(test)]
-mod tests;

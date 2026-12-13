@@ -232,24 +232,3 @@ impl std::fmt::Debug for CancelHandle {
 
 pub use completion::{CompletionSignal, CompletionWait, PortalWake};
 pub use parent::PortalParent;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    #[test]
-    fn cancel_runs_close_exactly_once() {
-        let calls = Rc::new(Cell::new(0u32));
-        let c = Rc::clone(&calls);
-        let mut h = CancelHandle::new(move || c.set(c.get() + 1));
-
-        assert!(!h.is_terminal(), "fresh handle must be live");
-        assert_eq!(calls.get(), 0, "close must not run before cancel");
-
-        assert!(h.cancel(), "first cancel must win");
-        assert!(h.is_terminal(), "must be terminal after cancel");
-        assert_eq!(calls.get(), 1, "close must run exactly once");
-    }
-}

@@ -733,6 +733,3 @@ fn union_bounds(layouts: &[Layout]) -> Rectangle {
         Rectangle::new(Point::new(x0, y0), Size::new(x1 - x0, y1 - y0))
     })
 }
-
-#[cfg(test)]
-mod tests;

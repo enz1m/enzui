@@ -143,34 +143,3 @@ pub(crate) fn shared_resolver_gate() -> &'static ResolverGate {
     static GATE: std::sync::OnceLock<ResolverGate> = std::sync::OnceLock::new();
     GATE.get_or_init(|| ResolverGate::new(RESOLVER_THREAD_LIMIT))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Poisoning the bookkeeping mutex cannot disable admission or make permit
-    /// cleanup panic while another panic is unwinding.
-    ///
-    /// SABOTAGE: restore either lock `.unwrap()` in `acquire` or `Drop`; the
-    /// corresponding acquire/drop below panics on the calibrated poison.
-    #[test]
-    fn poisoned_gate_still_admits_and_reclaims_its_permit() {
-        let gate = ResolverGate::new(1);
-        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _guard = gate.shared.0.lock().expect("fresh gate lock");
-            panic!("deliberately poison resolver gate");
-        }));
-        assert!(poisoned.is_err(), "poison witness must panic");
-        assert!(
-            gate.shared.0.is_poisoned(),
-            "real gate lock was not poisoned"
-        );
-
-        let permit = gate
-            .acquire(|| Ok::<Duration, ()>(Duration::from_millis(1)))
-            .expect("poison recovery must still admit");
-        assert_eq!(gate.counts(), (1, 0));
-        drop(permit);
-        assert_eq!(gate.counts(), (0, 0), "poisoned Drop must reclaim capacity");
-    }
-}

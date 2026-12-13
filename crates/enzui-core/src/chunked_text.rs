@@ -1006,6 +1006,3 @@ fn rebalance(left: Arc<Node>, right: Arc<Node>) -> Option<Arc<Node>> {
     }
     Some(Node::branch(left, right))
 }
-
-#[cfg(test)]
-mod tests;

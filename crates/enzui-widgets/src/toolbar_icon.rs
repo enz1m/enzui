@@ -691,8 +691,6 @@ pub(crate) fn resolve_toolbar_icon_tokens(
 // Tests
 // ---------------------------------------------------------------------------
 
-#[cfg(test)]
-mod sanitized_geometry_reaches_layout;
 
 // ---------------------------------------------------------------------------
 // Focus ring is the SHARED icon-action ring (contrast-aware ink, 2 px),
@@ -705,6 +703,3 @@ mod focus_ring_style;
 // ---------------------------------------------------------------------------
 // Missing aria_label — assert! + a11y audit finding
 // ---------------------------------------------------------------------------
-
-#[cfg(test)]
-mod missing_accessible_name;

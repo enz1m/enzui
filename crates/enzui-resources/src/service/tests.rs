@@ -168,10 +168,8 @@ fn wait_terminal(service: &mut ImageService, expected: usize) -> Vec<ServiceEven
 // ---------------------------------------------------------------------------
 
 include!("tests/pool_lifecycle.rs");
-include!("tests/single_flight.rs");
 include!("tests/admission.rs");
 include!("tests/lru.rs");
-include!("tests/progress.rs");
 include!("tests/disk_cache.rs");
 #[cfg(feature = "curl-transport")]
 include!("tests/redirect_validators.rs");

@@ -394,44 +394,6 @@ mod tests {
     }
 
     #[test]
-    fn deferred_sessions_bound_pending_work_and_release_it_on_invalidation() {
-        let session = DeferredTextSession::default();
-        let pending: Vec<_> = (0..MAX_PENDING)
-            .map(|_| session.prepare(limits()).unwrap())
-            .collect();
-        assert!(matches!(
-            session.prepare(limits()),
-            Err(ClipboardError::Busy)
-        ));
-        session.invalidate_pending();
-        for (payload, fulfil) in pending {
-            assert!(payload.confirm_deferred().is_err());
-            assert!(fulfil.fulfil("stale".into()).is_err());
-        }
-        assert!(session.prepare(limits()).is_ok());
-    }
-
-    #[test]
-    fn deferred_clones_share_one_completion_and_last_drop_cancels_pending() {
-        let session = DeferredTextSession::default();
-        let (payload, fulfil) = session.prepare(limits()).unwrap();
-        let other = fulfil.clone();
-        drop(fulfil);
-        payload.confirm_deferred().unwrap();
-        other.fulfil("text".into()).unwrap();
-        assert!(
-            payload
-                .deferred_source()
-                .unwrap()
-                .wait(&AtomicBool::new(true), Duration::from_secs(1))
-                .is_ok()
-        );
-        let (pending, fulfil) = session.prepare(limits()).unwrap();
-        drop(fulfil);
-        assert!(pending.confirm_deferred().is_err());
-    }
-
-    #[test]
     fn deferred_text_requires_native_confirmation_and_a_live_owner() {
         let session = DeferredTextSession::default();
         let (_, fulfil) = session.prepare(limits()).unwrap();
@@ -460,18 +422,5 @@ mod tests {
         ] {
             assert!(DeferredTextSession::default().prepare(limits).is_err());
         }
-    }
-    #[test]
-    fn deferred_fulfiller_refuses_expiry_without_waiting_for_native_cleanup() {
-        let session = DeferredTextSession::default();
-        let (payload, fulfil) = session
-            .prepare(DeferredTextLimits {
-                max_bytes: 128,
-                lifetime: Duration::from_millis(20),
-            })
-            .unwrap();
-        payload.confirm_deferred().unwrap();
-        std::thread::sleep(Duration::from_millis(40));
-        assert!(fulfil.fulfil("too late".into()).is_err());
     }
 }

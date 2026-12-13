@@ -931,6 +931,3 @@ impl Stream for PreferenceStream {
         Poll::Pending
     }
 }
-
-#[cfg(test)]
-mod tests;

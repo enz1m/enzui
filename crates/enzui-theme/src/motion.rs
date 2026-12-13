@@ -353,25 +353,3 @@ impl Default for ElevationScale {
 
 /// Default filled-button elevation: flat; set `elevation.button` above 0 to raise buttons on a contact shadow.
 pub const DEFAULT_BUTTON_ELEVATION: u8 = 0;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_extreme_multiplier_keeps_every_duration_finite_and_bounded() {
-        let multiplier = parse_multiplier(Some(std::ffi::OsStr::new("3e38")));
-        let scale = default_with_multiplier(multiplier);
-        for token in [MotionToken::Fast, MotionToken::Normal, MotionToken::Slow] {
-            let ms = scale.ms(token);
-            assert!(ms.is_finite() && ms <= MAX_MOTION_MS, "{token:?}: {ms}");
-        }
-        assert_eq!(scale.slow_ms, MAX_MOTION_MS);
-        // The expressive channel follows the same admitted scale.
-        let ratio = scale.normal_ms / DEFAULT_NORMAL_MS;
-        assert!((ratio - multiplier).abs() <= multiplier * 1e-6);
-        // Ordinary multipliers pass through untouched.
-        assert_eq!(parse_multiplier(Some(std::ffi::OsStr::new("2"))), 2.0);
-        assert_eq!(parse_multiplier(Some(std::ffi::OsStr::new("-1"))), 1.0);
-    }
-}

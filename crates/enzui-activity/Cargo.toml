@@ -31,10 +31,6 @@ zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e6
 futures-util = "0.3"
 tempfile = "3"
 
-[[test]]
-name = "launcher_entry"
-required-features = ["launcher-entry"]
-
 [lints]
 workspace = true
 

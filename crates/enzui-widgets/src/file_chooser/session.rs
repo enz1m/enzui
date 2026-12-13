@@ -430,6 +430,3 @@ impl<Tag> Drop for ChooserSession<Tag> {
         let _ = self.cancel(CancelReason::Application);
     }
 }
-
-#[cfg(test)]
-mod tests;

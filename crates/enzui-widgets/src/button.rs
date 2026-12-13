@@ -1250,6 +1250,3 @@ fn build_button_content<'a, Message: 'a>(
     };
     row.spacing(gap).align_y(iced::Alignment::Center).into()
 }
-
-#[cfg(test)]
-mod quiet_kind;

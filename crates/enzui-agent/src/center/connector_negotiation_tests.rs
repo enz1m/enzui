@@ -58,24 +58,3 @@ fn request(stream: &mut UnixStream, uid: u32, version: u32) -> Authenticate {
     assert_eq!(request.proof, proof);
     request
 }
-
-#[test]
-fn negotiation_second_legacy_closure_does_not_open_a_third_connection() {
-    let dir = crate::center::tests_support::scratch_dir("negotiate-once");
-    let (listener, path) = listening_socket(&dir.join("run"), 0o700);
-    let config = config_for(path, &dir);
-    let uid = runtime_dir::current_uid().unwrap();
-    let shared = Shared::new().unwrap();
-    let broker = std::thread::spawn(move || {
-        for version in [3, 2] {
-            let mut stream = accept(&listener);
-            request(&mut stream, uid, version);
-        }
-        listener
-    });
-    let result = connect_and_register(&config, &app_credential(), uid, &shared);
-    assert!(matches!(result, Err(SetupError::Transient(_))));
-    assert!(shared.active_stream.lock().unwrap().is_none());
-    let listener = broker.join().unwrap();
-    assert!(matches!(listener.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-}

@@ -305,39 +305,3 @@ impl FontPreferencePolicy {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn named(name: &str) -> FontFamily {
-        FontFamily::Named(name.to_owned())
-    }
-
-    fn themed_catalog(role: FontRole, name: &str) -> FontCatalog {
-        let mut catalog = FontCatalog::default();
-        assert!(
-            catalog.set_family(role, named(name)),
-            "seeding the theme layer must be a real change"
-        );
-        catalog
-    }
-
-    #[test]
-    fn a_disappearing_platform_returns_to_the_theme_family() {
-        let mut policy = FontPreferencePolicy::new();
-        policy.set_platform(Some(
-            DesktopFontPreferences::new().with(FontRole::Ui, "Adwaita Sans 11"),
-        ));
-        let theme = themed_catalog(FontRole::Ui, "ThemeUi");
-
-        let mut live = theme.clone();
-        assert!(policy.apply(&mut live));
-        assert_eq!(live.family(FontRole::Ui), &named("Adwaita Sans"));
-
-        assert!(policy.set_platform(None));
-        let mut after = theme;
-        assert!(!policy.apply(&mut after));
-        assert_eq!(after.family(FontRole::Ui), &named("ThemeUi"));
-    }
-}

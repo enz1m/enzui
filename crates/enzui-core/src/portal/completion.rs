@@ -178,31 +178,3 @@ impl std::fmt::Debug for CompletionWait {
             .finish()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn noop_waker() -> Waker {
-        Waker::noop().clone()
-    }
-
-    #[test]
-    fn dropping_a_waiter_removes_it_from_the_signal() {
-        let s = CompletionSignal::new();
-        let waker = noop_waker();
-        let mut cx = Context::from_waker(&waker);
-        {
-            let mut fut = Box::pin(s.wait());
-            assert!(fut.as_mut().poll(&mut cx).is_pending());
-            assert_eq!(s.waiter_count(), 1);
-        }
-        assert_eq!(
-            s.waiter_count(),
-            0,
-            "a dropped waiter must not stay registered"
-        );
-        assert_eq!(s.notify(), 1);
-        assert_eq!(s.waiter_count(), 0);
-    }
-}

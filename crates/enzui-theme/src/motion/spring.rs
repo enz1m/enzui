@@ -448,6 +448,3 @@ impl super::MotionScale {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

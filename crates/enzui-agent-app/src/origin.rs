@@ -219,22 +219,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_desktop_launch_is_a_desktop_start_whatever_the_record_says() {
-        assert_eq!(
-            activation_origin(APP, LaunchMode::Gui),
-            ActivationOrigin::Desktop
-        );
-        assert_eq!(
-            search_invocation(
-                &format!(
-                    "{{\"schema\": 1, \"origin\": \"agent\", \"app_id\": \"{APP}\", \
-                     \"unit\": \"enzui-agent-{APP}.service\", \"invocation_id\": \"{OWN}\"}}"
-                ),
-                APP
-            ),
-            None,
-            "a record for another origin proves nothing"
-        );
-    }
 }

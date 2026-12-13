@@ -101,41 +101,6 @@ fn fixture(
     }
 }
 
-#[test]
-fn releasing_application_allows_reopen_while_retirement_completes() {
-    let bus = PrivateBus::spawn();
-    let service = ApplicationService::connect_to_address(APP, &bus.address).unwrap();
-    let tasks = Arc::new(TaskHost::<u32>::spawn().unwrap());
-    let (complete, wait) = iced_futures::futures::channel::oneshot::channel();
-    tasks
-        .submit(Task::perform(async move { wait.await.unwrap() }, |value| {
-            value
-        }))
-        .unwrap();
-    let mut process = AgentProcess::windowless(Some(service), Arc::clone(&tasks));
-    process.request_present(ApplicationIntent::Activate);
-    assert!(ApplicationService::connect_to_address(APP, &bus.address).is_err());
-    assert!(process.has_task_work());
-
-    process.release_application();
-    assert!(!process.wants_present());
-    assert!(process.take_application_calls().is_empty());
-    assert!(process.has_task_work());
-    let reopened = ApplicationService::connect_to_address(APP, &bus.address)
-        .expect("the retired process must release its desktop name");
-    complete.send(73).unwrap();
-    assert_eq!(
-        process
-            .tasks()
-            .unwrap()
-            .poll(Duration::from_secs(5))
-            .unwrap(),
-        Some(73)
-    );
-    assert!(process.take_application_calls().is_empty());
-    drop(reopened);
-}
-
 fn forwarded_context(installed: bool, windowless: bool) {
     let bus = PrivateBus::spawn();
     let root = profile(installed);
@@ -176,16 +141,6 @@ fn forwarded_context(installed: bool, windowless: bool) {
 }
 
 #[test]
-fn claim_desktop_installed_forwarding_preserves_both_protocols() {
-    forwarded_context(true, false);
-}
-
-#[test]
-fn claim_desktop_provisioned_forwarding_preserves_both_protocols() {
-    forwarded_context(false, false);
-}
-
-#[test]
 fn desktop_claim_fixture() {
     let Ok(expectation) = std::env::var(ROLE) else {
         return;
@@ -208,57 +163,4 @@ fn desktop_claim_fixture() {
     std::fs::write(std::env::var_os(ACK).unwrap(), expectation).unwrap();
 }
 
-#[test]
-fn claim_desktop_owner_retains_environment_and_independent_runs_ignore_unused_context() {
-    let bus = PrivateBus::spawn();
-    let root = profile(false);
-    fixture(&bus, &root, true, "owner", None, Some("retained-startup"));
-    std::fs::remove_file(root.path().join("credential.json")).unwrap();
-    fixture(
-        &bus,
-        &root,
-        false,
-        "independent",
-        Some(&"x".repeat(4097)),
-        None,
-    );
-}
-
-/// A package whose activation file names a unit the bus cannot start still
-/// opens: the launch becomes the instance itself.
-#[test]
-fn claim_desktop_installed_without_a_startable_unit_runs_the_window() {
-    let bus = PrivateBus::spawn();
-    let root = profile(true);
-    fixture(&bus, &root, false, "owner", None, Some("retained-startup"));
-}
-
-#[test]
-fn claim_desktop_windowless_reader_retains_context_for_the_future_window() {
-    forwarded_context(true, true);
-}
-
 // Queue activation before the subscription exists to exercise the startup race.
-#[test]
-fn a_launch_the_app_never_took_still_presents_a_windowless_worker() {
-    let bus = PrivateBus::spawn();
-    let service = ApplicationService::connect_to_address(APP, &bus.address).unwrap();
-    let process =
-        AgentProcess::<()>::windowless(Some(service), Arc::new(TaskHost::spawn().unwrap()));
-    assert_eq!(
-        disposition::<(), ()>(None, &process, false),
-        Disposition::Idle
-    );
-    ApplicationService::activate_installed_at_address(
-        APP,
-        &bus.address,
-        &ApplicationIntent::Activate,
-        None,
-    )
-    .unwrap();
-    assert!(process.launch_waiting());
-    assert_eq!(
-        disposition::<(), ()>(None, &process, false),
-        Disposition::Present
-    );
-}

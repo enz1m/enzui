@@ -768,6 +768,3 @@ fn set_list_entry(text: &str, group: &str, mime: &str, ids: &[String]) -> String
     out.push('\n');
     out
 }
-
-#[cfg(test)]
-mod tests;

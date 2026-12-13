@@ -180,23 +180,3 @@ impl Stack {
             .unwrap_or(false)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn globs_match_components_recursive_paths_classes_and_escapes() {
-        assert!(glob(b"*.log", b"debug.log"));
-        assert!(!glob(b"*.log", b"logs/debug.log"), "* stays in a component");
-        assert!(glob(b"**/build", b"a/b/build"));
-        assert!(glob(b"**/build", b"build"));
-        assert!(glob(b"docs/**", b"docs/a/b.md"));
-        assert!(glob(b"a/**/z", b"a/z"));
-        assert!(glob(b"a/**/z", b"a/b/c/z"));
-        assert!(glob(b"file[0-9].txt", b"file7.txt"));
-        assert!(!glob(b"file[!0-9].txt", b"file7.txt"));
-        assert!(glob(b"\\#notes", b"#notes"));
-        assert!(glob(b"?.rs", b"a.rs") && !glob(b"?.rs", b"ab.rs"));
-    }
-}

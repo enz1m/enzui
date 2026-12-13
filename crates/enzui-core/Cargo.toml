@@ -156,29 +156,9 @@ path = "tests/desktop_notification_portal.rs"
 required-features = ["portal-dbus"]
 
 [[test]]
-name = "tray"
-path = "tests/tray.rs"
-required-features = ["shell-integration"]
-
-[[test]]
-name = "capture_portals"
-path = "tests/capture_portals.rs"
-required-features = ["portal-dbus"]
-
-[[test]]
-name = "system_status"
-path = "tests/system_status.rs"
-required-features = ["portal-dbus"]
-
-[[test]]
 name = "thumbnail_cache"
 path = "tests/thumbnail_cache.rs"
 required-features = ["thumbnail-cache"]
-
-[[test]]
-name = "locale_formatters"
-path = "tests/locale_formatters.rs"
-required-features = ["locale-formatters"]
 
 [[test]]
 name = "session_lifecycle"

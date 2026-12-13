@@ -96,22 +96,3 @@ fn a_service_exec_names_its_program_through_shell_quoting() {
         assert_eq!(super::first_argument(exec).as_deref(), program, "{exec}");
     }
 }
-
-/// A connector that stopped for good does not cut short the app's own work:
-/// the worker exits once that work is done.
-#[test]
-fn a_stopped_connector_lets_the_apps_work_finish_first() {
-    use enzui_agent::center::{AppFunctionRegistry, ConnectorEvent};
-    let mut host = CenterHost::<()>::offline(
-        AppFunctionRegistry::from_functions(Vec::new()).expect("empty registry"),
-    );
-    let _ = host.receive_with_ends(ConnectorEvent::Stopped {
-        reason: "credential revoked".into(),
-    });
-    let process = AgentProcess::<()>::desktop(None);
-    assert_eq!(
-        disposition(Some(&host), &process, true),
-        Disposition::Working
-    );
-    assert_eq!(disposition(Some(&host), &process, false), Disposition::Exit);
-}

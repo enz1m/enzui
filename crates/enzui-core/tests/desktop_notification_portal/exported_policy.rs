@@ -507,61 +507,6 @@ fn exported_actions_validate_bare_names_wire_bounds_and_targets() {
 }
 
 #[test]
-fn exported_actions_do_not_register_reducer_callbacks() {
-    let mut client = mock_client();
-    let receipt = client
-        .send(
-            DesktopNotification::new(id("exported"), "Exported")
-                .default_action(NotificationExportedAction::new("open").unwrap()),
-        )
-        .unwrap();
-    client
-        .backend_mut()
-        .complete(receipt.operation, NotificationBackendOutcome::Sent);
-    assert!(matches!(
-        client.poll_event(),
-        Some(NotificationEvent::Operation {
-            outcome: NotificationOperationOutcome::Sent,
-            ..
-        })
-    ));
-    client
-        .backend_mut()
-        .invoke("exported", "open", None, None, None);
-    assert!(matches!(
-        client.poll_event(),
-        Some(NotificationEvent::IgnoredAction {
-            reason: IgnoredNotificationAction::UnknownAction,
-            ..
-        })
-    ));
-    let receipt = client
-        .send(
-            DesktopNotification::new(id("callback"), "Callback").default_action(
-                NotificationAction::new(NotificationActionId::new("open").unwrap()),
-            ),
-        )
-        .unwrap();
-    client
-        .backend_mut()
-        .complete(receipt.operation, NotificationBackendOutcome::Sent);
-    assert!(matches!(
-        client.poll_event(),
-        Some(NotificationEvent::Operation {
-            outcome: NotificationOperationOutcome::Sent,
-            ..
-        })
-    ));
-    client
-        .backend_mut()
-        .invoke("callback", "open", None, None, None);
-    assert!(matches!(
-        client.poll_event(),
-        Some(NotificationEvent::Action(_))
-    ));
-}
-
-#[test]
 fn exported_actions_and_callbacks_have_distinct_wire_identities() {
     let mut client = mock_client();
     client

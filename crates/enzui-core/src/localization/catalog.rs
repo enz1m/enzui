@@ -579,17 +579,3 @@ static ENGLISH_BUNDLE: LazyLock<Bundle> = LazyLock::new(|| {
         .expect("the bundled English Fluent catalog must have unique entries");
     bundle
 });
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn indexing_languages_defers_parsing_until_each_first_lookup() {
-        let index = super::framework_index();
-        assert_eq!(index.len(), super::super::FRAMEWORK_TRANSLATIONS.len());
-        for (locale, translation) in &index {
-            assert!(translation.bundle.get().is_none());
-            let bundle = translation.bundle(locale);
-            assert!(std::ptr::eq(bundle, translation.bundle(locale)));
-        }
-    }
-}

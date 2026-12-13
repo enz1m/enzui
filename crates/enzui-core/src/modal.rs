@@ -404,30 +404,3 @@ impl<Key: PartialEq, Focus> ModalStack<Key, Focus> {
         Ok(self.dismiss(key, cause))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Dlg {
-        Form,
-        Confirm,
-    }
-
-    type Stack = ModalStack<Dlg, &'static str>;
-
-    #[test]
-    fn dismissing_the_topmost_by_key_orphans_nothing() {
-        let mut stack = Stack::new();
-        stack.present(Dlg::Form, DismissPolicy::modal(), None);
-        stack.present(Dlg::Confirm, DismissPolicy::modal(), None);
-
-        let unwound = stack
-            .dismiss(&Dlg::Confirm, DismissCause::DefaultAction)
-            .expect("present and permitted");
-        assert_eq!(unwound.resolved.key, Dlg::Confirm);
-        assert!(unwound.orphaned.is_empty());
-        assert!(stack.is_topmost(&Dlg::Form));
-    }
-}

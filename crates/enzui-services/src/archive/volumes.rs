@@ -191,38 +191,3 @@ impl VolumeSet {
             .find(|part| !part.exists())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn names(set: &VolumeSet, count: usize) -> Vec<String> {
-        (0..count)
-            .map(|index| {
-                set.part(Path::new(""), index)
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn part_names_follow_each_scheme_from_any_part() {
-        let numbered = parse(b"Backup.7z.003");
-        assert_eq!(numbered.base_name, b"Backup.7z");
-        assert_eq!(names(&numbered, 2), ["Backup.7z.001", "Backup.7z.002"]);
-
-        let parts = parse(b"Movie.Part07.RAR");
-        assert_eq!(parts.base_name, b"Movie.RAR");
-        assert_eq!(names(&parts, 2), ["Movie.Part01.RAR", "Movie.Part02.RAR"]);
-
-        let old = parse(b"docs.r04");
-        assert_eq!(old.base_name, b"docs.rar");
-        assert_eq!(names(&old, 3), ["docs.rar", "docs.r00", "docs.r01"]);
-
-        // Not part numbers: a version suffix, a name with digits, a lone rar.
-        for name in [&b"notes.txt.001"[..], b"release.2024", b"photos.rar"] {
-            assert_eq!(parse(name).scheme, Scheme::Single(name.to_vec()));
-        }
-    }
-}

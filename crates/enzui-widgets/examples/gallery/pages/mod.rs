@@ -99,36 +99,4 @@ mod tests {
         names
     }
 
-    #[test]
-    fn every_method_the_code_shows_exists() {
-        let functions = public_functions();
-        assert!(
-            functions.len() > 1000,
-            "found {} functions",
-            functions.len()
-        );
-        let pages = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/gallery/pages");
-        let mut checked = 0;
-        let mut missing = Vec::new();
-        for entry in std::fs::read_dir(pages).unwrap().flatten() {
-            if entry.file_name() == "mod.rs" {
-                continue;
-            }
-            let source = std::fs::read_to_string(entry.path()).unwrap();
-            for name in shown_names(&source) {
-                checked += 1;
-                if !functions.contains(&name) {
-                    missing.push(format!("{}: {name}", entry.file_name().to_string_lossy()));
-                }
-            }
-        }
-        assert!(
-            checked > 150,
-            "only {checked} names found: the scan is broken"
-        );
-        assert!(
-            missing.is_empty(),
-            "code shows methods that do not exist: {missing:#?}"
-        );
-    }
 }

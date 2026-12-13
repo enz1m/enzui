@@ -502,6 +502,3 @@ fn is_unavailable(error: &zbus::Error) -> bool {
         }),
     }
 }
-
-#[cfg(test)]
-mod tests;

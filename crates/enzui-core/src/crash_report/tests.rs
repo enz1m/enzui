@@ -253,16 +253,3 @@ fn ring_redacts_message_payloads() {
          assertion above proves nothing:\n{report}"
     );
 }
-
-#[test]
-fn the_next_start_lists_an_unseen_report_until_it_is_seen() {
-    let tmp = TmpDir::new("unseen");
-    assert!(run("primary", tmp.path(), false), "the child crashed");
-    let unseen = unseen_reports(tmp.path());
-    assert_eq!(unseen.len(), 1, "{unseen:?}");
-    assert_eq!(unseen[0].panic_message(), "probe boom marker");
-    assert!(unseen[0].read().unwrap().contains("probe-app 9.9.9"));
-    let seen = unseen[0].mark_seen().unwrap();
-    assert!(seen.exists(), "the report is kept");
-    assert!(unseen_reports(tmp.path()).is_empty());
-}

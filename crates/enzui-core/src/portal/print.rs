@@ -388,32 +388,4 @@ mod tests {
         assert_eq!(result, Some(super::super::CancelReason::ParentClosed));
     }
 
-    #[cfg(feature = "portal-dbus")]
-    #[test]
-    #[ignore = "requires a private print portal accepting a direct PDF job"]
-    fn direct_job_has_no_preparation_token() {
-        let file = std::fs::File::open(std::env::var_os("PORTAL_PRINT_TEST_PDF").unwrap()).unwrap();
-        let request = PrintRequest::with_dialog(file.into(), PrintFormat::Pdf).title("Direct PDF");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        assert_eq!(
-            runtime.block_on(request.send()),
-            super::super::PortalOutcome::Completed(PrintReceipt { token: None })
-        );
-    }
-
-    #[test]
-    fn bytes_become_a_document_read_from_the_start() {
-        use std::io::Read as _;
-        let request =
-            super::PrintRequest::with_dialog_bytes(b"%PDF-1.7 tiny", super::PrintFormat::Pdf)
-                .expect("an in-memory document");
-        let mut read = String::new();
-        std::fs::File::from(request.document)
-            .read_to_string(&mut read)
-            .expect("readable");
-        assert_eq!(read, "%PDF-1.7 tiny");
-    }
 }

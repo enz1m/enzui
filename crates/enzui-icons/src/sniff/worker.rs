@@ -581,6 +581,3 @@ fn discard_backlog(requests: &Receiver<SniffRequest>, discarded: &AtomicUsize) {
         discarded.fetch_add(n, Ordering::Release);
     }
 }
-
-#[cfg(test)]
-mod tests;

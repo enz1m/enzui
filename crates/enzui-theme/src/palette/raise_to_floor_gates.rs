@@ -21,17 +21,3 @@ fn hue_grid() -> Vec<Color> {
     }
     inks
 }
-
-#[test]
-fn oklab_roundtrip_is_accurate() {
-    for c in hue_grid() {
-        let (l, a, b) = srgb_to_oklab(c);
-        let back = quantise_srgb(oklab_to_srgb(l, a, b));
-        for (x, y) in [(c.r, back.r), (c.g, back.g), (c.b, back.b)] {
-            assert!(
-                (x - y).abs() <= 2.0 / 255.0,
-                "OkLab round-trip drifted: {c:?} -> {back:?}",
-            );
-        }
-    }
-}

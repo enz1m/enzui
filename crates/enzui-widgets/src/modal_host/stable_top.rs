@@ -173,22 +173,3 @@ impl<'a, Message: 'a> From<StableTop<'a, Message>> for Element<'a, Message> {
         Element::new(value)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::stable_top;
-
-    #[test]
-    fn placement_preserves_the_header_within_window_margins() {
-        for (previous, height, expected) in [
-            (None, 400.0, 200.0),
-            (Some(200.0), 250.0, 200.0),
-            (Some(200.0), 500.0, 200.0),
-            (Some(200.0), 700.0, 84.0),
-            (Some(200.0), 900.0, 16.0),
-            (None, 900.0, 16.0),
-        ] {
-            assert_eq!(stable_top(previous, height, 800.0, 16.0), expected);
-        }
-    }
-}

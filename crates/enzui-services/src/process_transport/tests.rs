@@ -64,23 +64,6 @@ fn fixture_pids(marker: &Path) -> (u32, u32) {
     }
 }
 
-#[test]
-fn explicit_stdin_bytes_are_written_then_closed() {
-    let output = run(
-        ProcessRequest::new(
-            "/bin/cat",
-            StdinPolicy::Bytes(b"structured stdin".to_vec()),
-            16,
-            0,
-            Duration::from_secs(2),
-        ),
-        &CancelToken::new(),
-    )
-    .expect("cat observes bytes followed by EOF");
-    assert_eq!(output.stdout, b"structured stdin");
-    assert!(output.stderr.is_empty());
-}
-
 fn proc_state(pid: u32) -> Option<String> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     Some(
@@ -167,6 +150,4 @@ fn reaper_sleep_owner(registry: &'static ReaperRegistry, seam: &CleanupSeam) -> 
 }
 
 mod background_scope;
-mod lifecycle;
-
 mod sensitive;

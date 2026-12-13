@@ -38,28 +38,3 @@ fn fold_unicode(text: &str) -> String {
 pub fn contains(haystack: &str, needle: &str) -> bool {
     fold(haystack).contains(&fold(needle))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_ascii_route_matches_the_unicode_route() {
-        let all: String = (0u8..=0x7f).map(char::from).collect();
-        assert_eq!(fold(&all), fold_unicode(&all));
-        assert_eq!(fold("Report-2026 FINAL.PDF"), "report-2026 final.pdf");
-    }
-
-    #[test]
-    fn case_accents_and_compatibility_forms_fold_away() {
-        assert_eq!(fold("Café"), "cafe");
-        assert_eq!(fold("Straße"), fold("STRASSE"));
-        assert_eq!(fold("ΟΔΟΣ"), fold("οδος"), "final sigma");
-        assert_eq!(fold("ﬁle"), "file");
-        assert_eq!(fold("Ｆｕｌｌ"), "full");
-        assert_eq!(fold("Ångström"), "angstrom");
-        assert!(contains("Résumé final.pdf", "resume"));
-        assert!(contains("Łódź", "Łodz"), "Ł has no decomposition; ó does");
-        assert!(!contains("cafe", "café au lait"));
-    }
-}

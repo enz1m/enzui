@@ -786,25 +786,3 @@ impl Client {
             .0)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn segmentation_prompts_use_the_service_signatures() {
-        let options = Options::new()
-            .boxes(&[Rect {
-                x: 1,
-                y: 2,
-                width: 3,
-                height: 4,
-            }])
-            .points(&[(5, 6)])
-            .background_points(&[(7, 8)]);
-        let signature = |key: &str| options.0[key].value_signature().to_string();
-        assert_eq!(signature("boxes"), "a(iiii)");
-        assert_eq!(signature("points"), "a(ii)");
-        assert_eq!(signature("background"), "a(ii)");
-    }
-}

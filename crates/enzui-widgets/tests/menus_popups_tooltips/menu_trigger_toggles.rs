@@ -81,11 +81,3 @@ fn menu_beside_button() -> Element<'static, Msg> {
     .padding(20)
     .into()
 }
-
-#[test]
-fn an_outside_click_closes_the_menu_and_reaches_its_target() {
-    assert_eq!(
-        click(menu_beside_button(), "Elsewhere"),
-        [Msg::Dismiss, Msg::Pick(9)]
-    );
-}

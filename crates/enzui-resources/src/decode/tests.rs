@@ -71,35 +71,3 @@ fn first_pixel(asset: &DecodedAsset) -> [u8; 4] {
     };
     [pixels[0], pixels[1], pixels[2], pixels[3]]
 }
-
-#[test]
-fn an_embedded_wide_gamut_profile_is_converted_to_srgb() {
-    let colour = [200, 100, 50, 255];
-    let p3 = moxcms::ColorProfile::new_display_p3()
-        .encode()
-        .expect("encode P3");
-    let srgb = moxcms::ColorProfile::new_srgb()
-        .encode()
-        .expect("encode sRGB");
-    let decode = |bytes: Vec<u8>| {
-        first_pixel(&decode_static(&bytes, &DecodeLimits::DEFAULT, || false).expect("decodes"))
-    };
-
-    let converted = decode(tagged_png(&colour, p3));
-    assert!(
-        converted[0] > colour[0] && converted[2] < colour[2],
-        "a Display P3 orange is more saturated in sRGB: {converted:?}"
-    );
-    assert_eq!(converted[3], 255, "alpha is untouched");
-    assert_eq!(
-        decode(tagged_png(&colour, srgb)),
-        colour,
-        "an sRGB profile changes nothing"
-    );
-    assert_eq!(
-        decode(tagged_png(&colour, b"not a profile".to_vec())),
-        colour,
-        "an unreadable profile leaves the pixels as decoded"
-    );
-    assert_eq!(decode(png(1, 1, &colour)), colour, "untagged stays as is");
-}

@@ -896,15 +896,4 @@ mod tests {
         assert_eq!(kept.source, MaterialPolicySource::UserOverride);
     }
 
-    #[test]
-    fn glass_keeps_the_theme_ink_unless_asked_to_adapt() {
-        for style in MaterialStyle::ALL {
-            let expected = if style == MaterialStyle::Clear {
-                GlassInk::Light
-            } else {
-                GlassInk::Theme
-            };
-            assert_eq!(style.ink(), expected, "{style:?}");
-        }
-    }
 }

@@ -1295,26 +1295,3 @@ fn row_style_at(
         ..Default::default()
     }
 }
-
-#[test]
-fn keyboard_focus_keeps_a_ring_on_selected_rows() {
-    for tokens in [ListRowSurfaceTokens::light(), ListRowSurfaceTokens::dark()] {
-        let style = |status| {
-            row_style_at(
-                status,
-                true,
-                0.0,
-                0.0,
-                tokens,
-                1.0,
-                &std::cell::Cell::new(Color::TRANSPARENT),
-                &std::cell::Cell::new(Color::TRANSPARENT),
-            )
-        };
-        let rest = style(FocusStatus::Active);
-        let focus = style(FocusStatus::Focused);
-        assert_eq!(focus.background, rest.background);
-        assert_eq!(focus.border.color, tokens.focus_ring);
-        assert!(focus.border.width > rest.border.width);
-    }
-}

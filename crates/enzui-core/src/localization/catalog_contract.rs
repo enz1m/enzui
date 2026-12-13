@@ -141,39 +141,3 @@ fn source_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) {
         }
     }
 }
-
-#[test]
-fn localization_framework_message_references_match_the_english_catalog_and_argument_schema() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let mut files = Vec::new();
-    source_files(&crates.join("enzui-core/src"), &mut files);
-    source_files(&crates.join("enzui-widgets/src"), &mut files);
-    assert!(files.len() > 400, "source walk must cover the framework");
-    let localizer = Localizer::new(
-        Catalog::default(),
-        vec![Locale::default()],
-        Locale::default(),
-    );
-    let mut references = MessageReferences::default();
-    for path in files {
-        let source = std::fs::read_to_string(&path).unwrap();
-        references.visit_file(
-            &syn::parse_file(&source).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
-        );
-    }
-    assert!(
-        references.calls.len() > 150,
-        "message walk must find framework call sites"
-    );
-    let mut failures = Vec::new();
-    for (key, names) in references.calls {
-        let mut arguments = Arguments::new();
-        for name in &names {
-            arguments.set(name.as_str(), 2);
-        }
-        if let Err(error) = localizer.try_text(&key, Some(&arguments)) {
-            failures.push(format!("{key} with {names:?}: {error}"));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}

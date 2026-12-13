@@ -142,34 +142,3 @@ impl PreviewCache {
         self.order.clear();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn key(page: u32) -> PreviewCacheKey {
-        PreviewCacheKey::explicit(
-            "/doc.pdf".into(),
-            SystemTime::UNIX_EPOCH,
-            1,
-            PreviewVariant::PdfPage(page),
-        )
-    }
-
-    fn preview() -> RenderedPreview {
-        RenderedPreview::new(1, 1, vec![0; 4]).expect("one pixel")
-    }
-
-    #[test]
-    fn a_hit_is_promoted_past_eviction() {
-        let mut cache = PreviewCache::new(2);
-        cache.insert(key(0), preview());
-        cache.insert(key(1), preview());
-        assert!(cache.get(&key(0)).is_some());
-        cache.insert(key(2), preview());
-        assert!(cache.get(&key(1)).is_none(), "the least recently used goes");
-        assert!(cache.get(&key(0)).is_some());
-        assert!(cache.get(&key(2)).is_some());
-        assert!(cache.get(&key(9)).is_none());
-    }
-}

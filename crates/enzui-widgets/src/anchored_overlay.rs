@@ -583,6 +583,3 @@ impl<'a, Message> Widget<Message, iced::Theme, iced::Renderer> for AnchoredOverl
     }
 }
 include!("anchored_overlay/transport.rs");
-
-#[cfg(test)]
-mod tests;

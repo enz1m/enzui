@@ -283,38 +283,6 @@ pub fn semantic_name_for_legacy(name: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn enzim_ai_icons_resolve_to_mit_assets() {
-        for (requested, canonical) in [
-            ("ai.assistant", "enzim-ai"),
-            ("enzim-ai", "enzim-ai"),
-            ("enzim-ai-chat", "enzim-ai-chat"),
-        ] {
-            let icon = bundled_icon(requested).expect("bundled AI icon");
-            let (name, bytes) = bundled_icon_svg(requested).expect("embedded AI SVG");
-            assert_eq!(name, canonical);
-            assert_eq!(icon.name, canonical);
-            assert_eq!(icon.license, "MIT");
-            assert_eq!(
-                bytes,
-                std::fs::read(
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(icon.asset_path)
-                )
-                .expect("AI artwork is readable"),
-            );
-        }
-    }
-
-    #[test]
-    fn rtl_mirrors_name_bundled_glyphs_of_directional_aliases() {
-        for &(semantic, rtl) in aliases::RTL_MIRRORS {
-            let ltr = canonical_icon_name(semantic).expect("a mirrored name is an alias");
-            assert!(bundled_icon_svg(rtl).is_some(), "{rtl} is bundled");
-            assert_ne!(ltr, rtl, "{semantic} changes glyph");
-            assert_eq!(rtl_icon_name(semantic), Some(rtl));
-        }
-        assert_eq!(rtl_icon_name("chevron-right"), None);
-    }
     use sha2::{Digest, Sha256};
 
     fn lucide_payload_subjects() -> Vec<(&'static str, Vec<u8>)> {

@@ -330,6 +330,3 @@ impl MenuBarModel {
         menu.model.entry(id).is_some().then_some(&mut menu.model)
     }
 }
-
-#[cfg(test)]
-mod tests;

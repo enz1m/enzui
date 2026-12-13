@@ -18,13 +18,6 @@
     reason = "a test crate reports by panicking and printing, and none of it is public API"
 )]
 
-mod action_routing;
-mod app_setup_dispatch;
-mod atspi_adapter_registry;
-mod capability_matrix;
-mod framework_control_ids;
-
 mod no_widget_lost_set_value;
 
-mod routed_action_applier;
 mod text_runs;

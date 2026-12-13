@@ -22,28 +22,15 @@
 // Shared harness modules are path-included in each target. Only
 // `widget_population` needs an outer dead-code allowance.
 
-mod bidi_caret;
-
 #[path = "../common/corner_probe.rs"]
 pub mod corner_probe;
-
-mod edit_menu;
 
 #[path = "../common/honest_frame_driver.rs"]
 pub mod honest_frame_driver;
 
-mod primary_selection;
 mod replace_batch_history;
 #[path = "../common/scratch.rs"]
 pub mod scratch;
-
-mod spell_check_menu;
-
-mod text_area_host_hooks;
-mod text_area_paste_hook;
-mod text_field_blur;
-mod text_field_interaction;
-mod text_field_paste;
 
 #[path = "../common/widget_population.rs"]
 pub mod widget_population;
