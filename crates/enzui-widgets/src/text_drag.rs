@@ -614,13 +614,40 @@ fn begin(drag: iced::advanced::text::selection_drag::SelectionDrag) -> bool {
     spawned.is_ok()
 }
 
-pub(crate) fn file_preferences() -> Vec<MimeType> {
+#[cfg(feature = "portal-dbus")]
+fn portal_copy<T>(
+    payload: Payload,
+    actions: DragActions,
+    export: impl FnOnce() -> Option<(Vec<u8>, T)>,
+) -> (Payload, Option<T>) {
+    if actions.allows(DragAction::Copy)
+        && let Some((key, grant)) = export()
+    {
+        return (
+            payload.with(enzui_core::portal::file_transfer::MIME, key),
+            Some(grant),
+        );
+    }
+    (payload, None)
+}
+
+pub(crate) fn file_preferences(preferred: DragAction) -> Vec<MimeType> {
+    #[cfg(not(feature = "portal-dbus"))]
+    let _ = preferred;
     let preferences = Kind::Uris.preferences();
     #[cfg(feature = "portal-dbus")]
     if shared().file_portal.is_some() {
-        return std::iter::once(MimeType::from(enzui_core::portal::file_transfer::MIME))
-            .chain(preferences)
-            .collect();
+        return portal_preferences(preferences, preferred);
+    }
+    preferences
+}
+
+#[cfg(feature = "portal-dbus")]
+fn portal_preferences(mut preferences: Vec<MimeType>, preferred: DragAction) -> Vec<MimeType> {
+    let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
+    match preferred {
+        DragAction::Copy => preferences.insert(0, portal),
+        DragAction::Move => preferences.push(portal),
     }
     preferences
 }
@@ -731,25 +758,12 @@ pub(crate) fn begin_files(
                 if payload.is_empty() {
                     return DragOutcome::Cancelled;
                 }
-                // Read-only exports are offered only for Copy sources. URI file
-                // managers retain ownership of filesystem Move semantics.
+                // Keep the grant alive through source completion, including delayed reads.
                 #[cfg(feature = "portal-dbus")]
-                let export = if !paths.is_empty() && !actions.allows(DragAction::Move) {
-                    portal.and_then(|portal| portal.export_blocking(paths).ok())
-                } else {
-                    None
-                };
-                #[cfg(not(feature = "portal-dbus"))]
-                let _ = paths;
-                #[cfg(feature = "portal-dbus")]
-                let payload = if let Some(export) = &export {
-                    payload.with(
-                        enzui_core::portal::file_transfer::MIME,
-                        export.key().as_bytes().to_vec(),
-                    )
-                } else {
-                    payload
-                };
+                let (payload, _export) = portal_copy(payload, actions, || {
+                    let export = portal?.export_blocking(paths).ok()?;
+                    Some((export.key().as_bytes().to_vec(), export))
+                });
                 if cancel.is_terminal() {
                     return DragOutcome::Cancelled;
                 }
@@ -1608,5 +1622,47 @@ where
             translation,
             window,
         )
+    }
+}
+
+#[cfg(all(test, feature = "portal-dbus"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portal_copy_prefers_the_grant_but_moves_prefer_original_uris() {
+        let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
+        let uris = Kind::Uris.preferences();
+        let copy = portal_preferences(uris.clone(), DragAction::Copy);
+        let moving = portal_preferences(uris.clone(), DragAction::Move);
+        assert_eq!(copy.first(), Some(&portal));
+        assert!(moving.starts_with(&uris));
+        assert_eq!(moving.last(), Some(&portal));
+    }
+
+    #[test]
+    fn portal_copy_preserves_uris_and_grant_for_dual_action_drags() {
+        let uri = MimeType::from("text/uri-list");
+        let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
+        for actions in [
+            DragActions::COPY,
+            DragActions::BOTH,
+            DragActions::MOVE,
+            DragActions::NONE,
+        ] {
+            let files = Payload::uris([std::env::temp_dir().join("letter.txt")]);
+            let original = files.bytes_for(&uri);
+            let mut requested = false;
+            let (offer, grant) = portal_copy(files, actions, || {
+                requested = true;
+                Some((b"transfer".to_vec(), ()))
+            });
+            assert!(original.is_some());
+            assert_eq!(offer.bytes_for(&uri), original);
+            let copy = actions.allows(DragAction::Copy);
+            assert_eq!(requested, copy);
+            assert_eq!(grant.is_some(), copy);
+            assert_eq!(offer.bytes_for(&portal).is_some(), copy);
+        }
     }
 }

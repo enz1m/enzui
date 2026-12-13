@@ -222,7 +222,7 @@ pub fn enz_file_drop_target<'a, Message, Theme, Renderer>(
         on_drop: OnDrop::Paths(Box::new(on_drop)),
         enabled: true,
         copy_only: false,
-        preferences: crate::text_drag::file_preferences(),
+        preferences: crate::text_drag::file_preferences(DragAction::Copy),
         preferred: DragAction::Copy,
         highlight: true,
         on_hover: None,
@@ -241,7 +241,7 @@ pub fn enz_file_drop_target_with_receipt<'a, Message, Theme, Renderer>(
         on_drop: OnDrop::Receipt(Box::new(on_drop)),
         enabled: true,
         copy_only: false,
-        preferences: crate::text_drag::file_preferences(),
+        preferences: crate::text_drag::file_preferences(DragAction::Copy),
         preferred: DragAction::Copy,
         highlight: true,
         on_hover: None,
@@ -308,6 +308,10 @@ impl<'a, Message, Theme, Renderer> EnzFileDropTarget<'a, Message, Theme, Rendere
     /// Preferred operation when the source permits it; otherwise its allowed operation wins.
     #[must_use]
     pub fn preferred_action(mut self, action: DragAction) -> Self {
+        // A filesystem move needs the original location, not a read-only grant.
+        if !matches!(self.on_drop, OnDrop::Data(_)) {
+            self.preferences = crate::text_drag::file_preferences(action);
+        }
         self.preferred = action;
         self
     }

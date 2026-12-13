@@ -141,8 +141,9 @@ an ordinary text input to automatic text-drop routing.
 
 With `portal-dbus`, file targets also resolve
 `application/vnd.portal.filetransfer` keys through the document portal. File
-Copy sources export read-only regular-file descriptors when the portal is
-available; directory and Move sources retain ordinary URI interoperability.
+sources that allow Copy (including BOTH) offer read-only regular-file
+descriptors alongside URIs. Move-only sources and directories offer URIs.
+File targets preferring Move use the original URIs for filesystem operations.
 Portal keys are never logged, exports live through destination completion, and
 failed or unavailable portal requests do not silently become arbitrary paths.
 The low-level helper is `enzui_core::portal::file_transfer`.
