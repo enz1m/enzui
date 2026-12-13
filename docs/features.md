@@ -3,8 +3,7 @@
 Every Cargo feature of the enzUI crates. **Default** features are on unless
 you turn them off; **opt-in** features are for applications; **test-only**
 features exist for test targets and measurement builds and belong in
-`[dev-dependencies]`, never in what you ship. `crates/enzui-core/tests/feature_reference.rs`
-fails when a crate gains a feature this page does not list.
+`[dev-dependencies]`, never in what you ship.
 
 An application usually depends on `enzui-widgets` (with its defaults) and
 reaches the rest through its forwarding features; add another crate directly
