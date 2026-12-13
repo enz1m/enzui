@@ -50,19 +50,19 @@ fn click(view: Element<'static, Msg>, label: &str) -> Vec<Msg> {
 }
 
 #[test]
-fn a_closed_trigger_opens_its_menu() {
-    assert_eq!(click(menu(false), "Trigger"), [Msg::Open]);
-}
-
-#[test]
-fn an_open_trigger_closes_its_menu() {
-    assert_eq!(click(menu(true), "Trigger"), [Msg::Dismiss]);
-}
-
-#[test]
-fn a_settings_picker_closes_when_pressed_again() {
-    assert_eq!(click(picker(false), "Name"), [Msg::Open]);
-    assert_eq!(click(picker(true), "Name"), [Msg::Dismiss]);
+fn pressing_the_trigger_toggles_menus_and_settings_pickers() {
+    for (open, expected) in [(false, Msg::Open), (true, Msg::Dismiss)] {
+        assert_eq!(
+            click(menu(open), "Trigger"),
+            [expected.clone()],
+            "menu open={open}"
+        );
+        assert_eq!(
+            click(picker(open), "Name"),
+            [expected],
+            "picker open={open}"
+        );
+    }
 }
 
 /// An open menu beside another control: a click on that control closes the

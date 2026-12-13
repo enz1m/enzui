@@ -38,21 +38,18 @@ fn type_into(view: Element<'static, Msg>, text: &str, end: Option<Named>) -> Vec
 }
 
 #[test]
-fn typing_replaces_the_value_and_enter_commits_it() {
-    assert_eq!(
-        type_into(whole(true), "42", Some(Named::Enter)),
-        [Msg::Changed(42)]
-    );
-}
-
-#[test]
-fn escape_cancels_and_nothing_is_published() {
-    assert!(type_into(whole(true), "42", Some(Named::Escape)).is_empty());
-}
-
-#[test]
-fn an_uneditable_stepper_ignores_typing() {
-    assert!(type_into(whole(false), "42", Some(Named::Enter)).is_empty());
+fn only_enter_on_an_editable_stepper_commits_typing() {
+    for (editable, key, expected) in [
+        (true, Named::Enter, Some(42)),
+        (true, Named::Escape, None),
+        (false, Named::Enter, None),
+    ] {
+        assert_eq!(
+            type_into(whole(editable), "42", Some(key)),
+            expected.map(Msg::Changed).as_slice(),
+            "editable={editable}, key={key:?}"
+        );
+    }
 }
 
 /// Minutes shown as a clock time: the readout is not the number.
@@ -70,16 +67,14 @@ fn clock(editable: Option<bool>) -> Element<'static, Msg> {
 }
 
 #[test]
-fn a_value_text_readout_is_not_typed_over_by_default() {
-    assert!(type_into(clock(None), "600", Some(Named::Enter)).is_empty());
-}
-
-#[test]
-fn a_value_text_readout_can_opt_back_into_typing() {
-    assert_eq!(
-        type_into(clock(Some(true)), "600", Some(Named::Enter)),
-        [Msg::Changed(600)]
-    );
+fn a_value_text_readout_requires_explicit_editing() {
+    for (editable, expected) in [(None, None), (Some(true), Some(600))] {
+        assert_eq!(
+            type_into(clock(editable), "600", Some(Named::Enter)),
+            expected.map(Msg::Changed).as_slice(),
+            "editable={editable:?}"
+        );
+    }
 }
 
 /// `h:mm` read back as minutes, the inverse of the readout.
@@ -102,24 +97,18 @@ fn parsed_clock() -> Element<'static, Msg> {
 }
 
 #[test]
-fn a_parsed_readout_is_typed_as_written() {
-    assert_eq!(
-        type_into(parsed_clock(), "10:30", Some(Named::Enter)),
-        [Msg::Changed(630)]
-    );
-}
-
-#[test]
-fn a_parsed_readout_is_clamped_to_the_range() {
-    assert_eq!(
-        type_into(parsed_clock(), "23:45", Some(Named::Enter)),
-        [Msg::Changed(23 * 60)]
-    );
-}
-
-#[test]
-fn unreadable_text_keeps_the_value() {
-    assert!(type_into(parsed_clock(), "soon", Some(Named::Enter)).is_empty());
+fn parsed_readouts_commit_clamped_minutes_only_for_valid_input() {
+    for (input, expected) in [
+        ("10:30", Some(630)),
+        ("23:45", Some(23 * 60)),
+        ("soon", None),
+    ] {
+        assert_eq!(
+            type_into(parsed_clock(), input, Some(Named::Enter)),
+            expected.map(Msg::Changed).as_slice(),
+            "{input}"
+        );
+    }
 }
 
 #[test]

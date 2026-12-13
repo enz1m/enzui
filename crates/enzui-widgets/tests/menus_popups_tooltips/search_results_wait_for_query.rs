@@ -36,17 +36,17 @@ fn shown_after_focus(query: &'static str, open: Option<bool>) -> bool {
 }
 
 #[test]
-fn an_empty_query_shows_no_results() {
-    assert!(!shown_after_focus("", None));
-    assert!(!shown_after_focus("   ", None));
-}
-
-#[test]
-fn a_typed_query_shows_results() {
-    assert!(shown_after_focus("e", None));
-}
-
-#[test]
-fn results_open_presents_results_for_an_empty_query() {
-    assert!(shown_after_focus("", Some(true)));
+fn results_require_a_nonblank_query_unless_explicitly_opened() {
+    for (query, open, expected) in [
+        ("", None, false),
+        ("   ", None, false),
+        ("e", None, true),
+        ("", Some(true), true),
+    ] {
+        assert_eq!(
+            shown_after_focus(query, open),
+            expected,
+            "{query:?} {open:?}"
+        );
+    }
 }
