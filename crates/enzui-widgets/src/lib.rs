@@ -1452,6 +1452,7 @@ pub mod swipe;
 pub mod bottom_clearance;
 pub mod page_swipe;
 pub mod phone;
+pub mod nav_slide;
 pub mod pinch;
 pub mod switch;
 pub mod syntax;

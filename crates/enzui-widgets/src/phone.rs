@@ -201,6 +201,7 @@ pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> 
     if keyboard_up() {
         return Space::new().height(Length::Fixed(0.0)).into();
     }
+    let current = items.iter().position(|i| i.selected);
     let mut bar = row![].width(Length::Fill);
     for item in items {
         let selected = item.selected;
@@ -218,9 +219,8 @@ pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> 
                 .padding([5, 0])
                 .style(move |theme: &iced::Theme| {
                     let p = palette(theme);
+                    // (the selected pill is drawn under it by the bar, sliding: enz_nav_slide)
                     container::Style {
-                        background: selected.then(|| Background::Color(Color { a: 0.18, ..p.accent })),
-                        border: Border { radius: 16.0.into(), ..Default::default() },
                         text_color: Some(if selected { p.accent } else { p.text_muted }),
                         ..Default::default()
                     }
@@ -261,6 +261,16 @@ pub fn enz_bottom_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -> 
                 .style(|_, _| button::Style { background: None, ..Default::default() }),
         );
     }
+    // the selected section's pill: 60 × 32 around the icon, at the top of its button (under the
+    // button's 7 px padding)
+    let bar = crate::nav_slide::enz_nav_slide(
+        "enz-bottom-nav",
+        bar,
+        current,
+        |b| iced::Rectangle { x: b.center_x() - 30.0, y: b.y + 7.0, width: 60.0, height: 32.0 },
+        16.0,
+        |theme| Color { a: 0.18, ..palette(theme).accent },
+    );
     container(bar)
         .padding(Padding { top: 2.0, right: 6.0, bottom: GESTURE_INSET, left: 6.0 })
         .width(Length::Fill)
@@ -296,6 +306,7 @@ pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -
     if keyboard_up() {
         return Space::new().height(Length::Fixed(0.0)).into();
     }
+    let current = items.iter().position(|i| i.selected);
     let mut bar = row![].width(Length::Fill).height(Length::Fill).spacing(2).align_y(Alignment::Center);
     for item in items {
         let selected = item.selected;
@@ -341,9 +352,8 @@ pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -
             .height(Length::Fill)
             .style(move |theme: &iced::Theme, status| {
                 let p = palette(theme);
-                let wash = if selected {
-                    Some(Color { a: 0.16, ..p.text })
-                } else if matches!(status, button::Status::Pressed) {
+                // (the selected one's lighter pill is drawn under the buttons, sliding: enz_nav_slide)
+                let wash = if matches!(status, button::Status::Pressed) && !selected {
                     Some(Color { a: 0.08, ..p.text })
                 } else {
                     None
@@ -356,6 +366,10 @@ pub fn enz_floating_nav<'a, Message: Clone + 'a>(items: Vec<NavItem<Message>>) -
             }),
         );
     }
+    let bar = crate::nav_slide::enz_nav_slide("enz-floating-nav", bar, current, |b| b, (FLOAT_NAV_HEIGHT - 8.0) / 2.0, |theme| Color {
+        a: 0.16,
+        ..palette(theme).text
+    });
     let pill = crate::glass::enz_glass(container(bar).padding(4).height(Length::Fixed(FLOAT_NAV_HEIGHT)).width(Length::Fill))
         // frosted glass (blurred and darkened, a glass rim): the labels stay legible over any page
         .style(enzui_theme::MaterialStyle::FlatFrosted)
