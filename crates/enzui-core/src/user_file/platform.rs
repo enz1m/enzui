@@ -1231,7 +1231,7 @@ mod document_portal_tests {
         let runtime = tempfile::tempdir().unwrap();
         let mount = runtime.path().join("doc");
         symlink("../../flatpak/doc", &mount).unwrap();
-        let grant = "by-app/org.enzimos.Mail/Xizx0jRY8eg3PHf_UmPr3A/map.txt";
+        let grant = "by-app/dev.enzim.Mail/Xizx0jRY8eg3PHf_UmPr3A/map.txt";
         let chooser_path = mount.join(grant);
         let canonical = Path::new(FLATPAK_DOCUMENTS).join(grant);
         assert!(matches!(

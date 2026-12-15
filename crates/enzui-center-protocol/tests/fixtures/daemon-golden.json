@@ -1,5 +1,5 @@
 {
-  "credential": "{\"version\":1,\"kind\":\"app\",\"id\":\"io.github.enzui.Golden\",\"display_name\":\"Golden\",\"secret\":\"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\"}",
+  "credential": "{\"version\":1,\"kind\":\"app\",\"id\":\"dev.enzim.Golden\",\"display_name\":\"Golden\",\"secret\":\"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\"}",
   "frames": [
     {
       "hex": "000000587b2276657273696f6e223a322c226e6f6e6365223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d",
@@ -100,7 +100,7 @@
       "agent_commit_report_history_v1"
     ],
     "client_nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    "credential_id": "io.github.enzui.Golden",
+    "credential_id": "dev.enzim.Golden",
     "role": "app",
     "secret": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
     "server_nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
