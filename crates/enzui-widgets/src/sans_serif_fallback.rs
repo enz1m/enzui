@@ -120,38 +120,35 @@ fn canonical_family_name(db: &fontdb::Database, family: &str) -> Option<String> 
 /// Each call constructs a probe font system and can shape multiple candidates.
 pub fn resolve_sans_serif_family(db: &fontdb::Database) -> Option<String> {
     let mut probe = FontSystem::new_with_locale_and_db("en-US".to_owned(), db.clone());
+    let mut seen = std::collections::HashSet::new();
+    let mut first = None;
 
-    let mut candidates: Vec<String> = Vec::new();
     for pref in SANS_SERIF_PREFERENCES {
-        if family_has_upright_proportional_face(db, pref)
-            && let Some(canonical) = canonical_family_name(db, pref)
-            && !candidates
-                .iter()
-                .any(|c| c.eq_ignore_ascii_case(&canonical))
+        if let Some(name) = canonical_family_name(db, pref)
+            .filter(|_| family_has_upright_proportional_face(db, pref))
+            && seen.insert(name.to_ascii_lowercase())
         {
-            candidates.push(canonical);
-        }
-    }
-    let mut lex = std::collections::BTreeSet::new();
-    for face in db.faces() {
-        if !face.monospaced
-            && face.style == fontdb::Style::Normal
-            && let Some((name, _)) = face.families.first()
-        {
-            lex.insert(name.clone());
-        }
-    }
-    for name in lex {
-        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
-            candidates.push(name);
+            first.get_or_insert_with(|| name.clone());
+            if family_renders_span_proportionally(&mut probe, &name) {
+                return Some(name);
+            }
         }
     }
 
-    candidates
-        .iter()
-        .find(|name| family_renders_span_proportionally(&mut probe, name))
-        .or_else(|| candidates.first())
-        .cloned()
+    let lex: std::collections::BTreeSet<&str> = db
+        .faces()
+        .filter(|face| !face.monospaced && face.style == fontdb::Style::Normal)
+        .filter_map(|face| face.families.first().map(|(name, _)| name.as_str()))
+        .collect();
+    for name in lex {
+        if seen.insert(name.to_ascii_lowercase()) {
+            first.get_or_insert_with(|| name.to_owned());
+            if family_renders_span_proportionally(&mut probe, name) {
+                return Some(name.to_owned());
+            }
+        }
+    }
+    first
 }
 
 /// Check whether the process sans-serif generic resolves at weights 400, 500, 600 and 700.
