@@ -1,10 +1,10 @@
-//! Typed errors of `org.enzimos.AI1`.
+//! Typed errors of `dev.enzim.AI1`.
 use crate::values::Results;
 use std::time::Duration;
 
 /// A failed or refused AI request.
 ///
-/// Matches the `org.enzimos.AI1.Error.*` names one to one. Names added by a
+/// Matches the `dev.enzim.AI1.Error.*` names one to one. Names added by a
 /// later service version arrive as [`Error::Unknown`]; treat them like
 /// [`Error::Internal`].
 #[derive(Debug)]
@@ -45,13 +45,13 @@ pub enum Error {
     },
     /// An error name this client version does not know.
     Unknown {
-        /// The error name without the `org.enzimos.AI1.Error.` prefix.
+        /// The error name without the `dev.enzim.AI1.Error.` prefix.
         name: String,
         /// The diagnostic message.
         message: String,
     },
     /// The AI service is not running or not reachable from this process
-    /// (a Flatpak without `--talk-name=org.enzimos.AI1`).
+    /// (a Flatpak without `--talk-name=dev.enzim.AI1`).
     Unavailable,
     /// The service replied with something this client cannot read.
     Protocol(String),
@@ -62,7 +62,7 @@ pub enum Error {
 }
 
 /// The D-Bus error name prefix.
-pub const ERROR_PREFIX: &str = "org.enzimos.AI1.Error.";
+pub const ERROR_PREFIX: &str = "dev.enzim.AI1.Error.";
 
 impl Error {
     /// Builds an error from a name (with or without the prefix), a message
@@ -102,7 +102,7 @@ impl Error {
         }
     }
 
-    /// The `org.enzimos.AI1.Error.*` short name, if this is a service error.
+    /// The `dev.enzim.AI1.Error.*` short name, if this is a service error.
     pub fn name(&self) -> Option<&str> {
         Some(match self {
             Self::NotInstalled { .. } => "NotInstalled",

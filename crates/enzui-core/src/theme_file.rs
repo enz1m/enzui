@@ -24,7 +24,7 @@ pub const THEME_DIR: &str = "enzui";
 pub const THEME_FILE: &str = "theme.toml";
 
 /// Settings portal namespace for the shared theme.
-pub const PORTAL_NAMESPACE: &str = "org.enzimos.theme";
+pub const PORTAL_NAMESPACE: &str = "dev.enzim.theme";
 /// Settings portal key containing the validated theme document as TOML.
 pub const PORTAL_KEY: &str = "document";
 

@@ -41,7 +41,7 @@ an app read a theme out of its working directory.
 
 In a Flatpak using the `desktop-settings-portal` feature, the desktop can
 provide the shared theme through `org.freedesktop.portal.Settings` as
-`org.enzimos.theme` / `document`. enzUI reads this document asynchronously
+`dev.enzim.theme` / `document`. enzUI reads this document asynchronously
 and follows `SettingChanged`. The portal carries validated theme tokens and
 mode. It does not need a filesystem grant. Any theme files in the sandbox
 layer over the desktop document, including the per-application file.

@@ -97,7 +97,7 @@ async fn setup(
         .await
         .unwrap();
     let mut client = DesktopNotificationClient::new(
-        AppId::new("org.enzui.PortalReplies").unwrap(),
+        AppId::new("dev.enzim.PortalReplies").unwrap(),
         DbusBackend::with_address(Some(bus.address.clone())).unwrap(),
     );
     loop {

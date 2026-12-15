@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zbus::zvariant::{OwnedValue, Value};
 
-const APP: &str = "org.enzui.ExportedPolicy";
+const APP: &str = "dev.enzim.ExportedPolicy";
 const SERVICE: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 type Client = DesktopNotificationClient<DbusBackend>;
@@ -394,7 +394,7 @@ fn exported_portal_sandbox_identity_skips_host_registry_and_rejects_mismatch() {
             ));
         }
         let mut mismatched = DesktopNotificationClient::new(
-            AppId::new("org.enzui.Wrong").unwrap(),
+            AppId::new("dev.enzim.Wrong").unwrap(),
             DbusBackend::for_application_with_address(
                 AppId::new(APP).unwrap(),
                 PortalIdentity::Sandbox,

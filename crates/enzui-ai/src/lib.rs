@@ -1,4 +1,4 @@
-//! Client for the enzimOS local AI services, `org.enzimos.AI1`.
+//! Client for the enzimOS local AI services, `dev.enzim.AI1`.
 //!
 //! Models run on the device; nothing is sent online and nothing is stored.
 //! Inputs travel as sealed memfds or already-open files, never paths.
@@ -37,9 +37,9 @@ pub use types::{
 pub use values::Results;
 
 /// The introspection XML of the public interfaces.
-pub const INTERFACE_XML: &str = include_str!("../interfaces/org.enzimos.AI1.xml");
+pub const INTERFACE_XML: &str = include_str!("../interfaces/dev.enzim.AI1.xml");
 /// The introspection XML of the Settings control interface.
-pub const CONTROL_INTERFACE_XML: &str = include_str!("../interfaces/org.enzimos.AI1.Control.xml");
+pub const CONTROL_INTERFACE_XML: &str = include_str!("../interfaces/dev.enzim.AI1.Control.xml");
 
 /// Recognizes text in an image with default options over the session bus.
 ///

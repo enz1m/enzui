@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zbus::zvariant::{OwnedValue, Value};
 
-const APP_ID: &str = "org.enzui.ActivationFixture";
-const APP_PATH: &str = "/org/enzui/ActivationFixture";
+const APP_ID: &str = "dev.enzim.ActivationFixture";
+const APP_PATH: &str = "/dev/enzim/ActivationFixture";
 
 #[path = "support/private_bus.rs"]
 mod private_bus;

@@ -1,6 +1,6 @@
 use super::super::*;
 
-const APP: &str = "org.enzui.ClaimContextFixture";
+const APP: &str = "dev.enzim.ClaimContextFixture";
 const ROLE: &str = "ENZUI_CLAIM_CONTEXT_FIXTURE";
 const ACK: &str = "ENZUI_CLAIM_CONTEXT_ACK";
 

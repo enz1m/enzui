@@ -10,7 +10,7 @@ use crate::media::{
 use std::time::Duration;
 
 /// Object-path prefix of the `mpris:trackid` this player exports in `Metadata`.
-pub const TRACK_ID_PREFIX: &str = "/org/enzui/track/";
+pub const TRACK_ID_PREFIX: &str = "/dev/enzim/track/";
 
 /// The reserved MPRIS path meaning "no track", which the specification forbids
 /// as a `SetPosition` argument. [`track_id`] never produces it, so it is stale.

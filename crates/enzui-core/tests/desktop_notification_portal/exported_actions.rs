@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::zvariant::OwnedValue;
 
-const APP: &str = "org.enzui.ExportedNotificationTest";
+const APP: &str = "dev.enzim.ExportedNotificationTest";
 
 fn exported_notice(id: &str) -> DesktopNotification {
     DesktopNotification::new(NotificationId::new(id).unwrap(), "Message")

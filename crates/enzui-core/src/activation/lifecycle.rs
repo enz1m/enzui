@@ -44,7 +44,7 @@ use crate::portal::CompletionSignal;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The D-Bus interface served beside `org.freedesktop.Application`.
-pub const LIFECYCLE_INTERFACE: &str = "org.enzui.ApplicationLifecycle1";
+pub const LIFECYCLE_INTERFACE: &str = "dev.enzim.ApplicationLifecycle1";
 
 /// The most consequences one query returns; a longer list ends with a
 /// "more" entry counting the rest.
@@ -500,7 +500,7 @@ impl LifecycleObject {
     }
 }
 
-#[zbus::interface(name = "org.enzui.ApplicationLifecycle1", spawn = false)]
+#[zbus::interface(name = "dev.enzim.ApplicationLifecycle1", spawn = false)]
 impl LifecycleObject {
     #[zbus(name = "QueryStop")]
     async fn query_stop(
