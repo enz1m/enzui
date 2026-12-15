@@ -11,16 +11,16 @@ from pathlib import Path
 from audit import private_display, speech
 
 APPS = [
-    "files-app",
-    "text-app",
-    "terminal-emulator",
-    "mail-app",
-    "music-app",
-    "enz-photos",
-    "calendar-app",
-    "enz-calculator",
-    "store-app",
-    "task-manager-app",
+    "enzim-files",
+    "enzim-text",
+    "enzim-terminal",
+    "enzim-mail",
+    "enzim-music",
+    "enzim-photos",
+    "enzim-calendar",
+    "enzim-calculator",
+    "enzim-store",
+    "enzim-task-manager",
 ]
 PAGES = [
     "appearance",
