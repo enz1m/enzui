@@ -239,7 +239,7 @@ mod v3_tests {
     use serde_json::{Value, json};
     use std::io::Cursor;
 
-    const BROKER: &str = "00504b612b3258aa5110eea88480de461224790107e1d356193c28c8c2e798be";
+    const BROKER: &str = "79de196f73790f215eced688caec1b5d257226f53db2036dc5a0c21f1b13f46b";
 
     struct Exchange {
         incoming: Cursor<Vec<u8>>,
@@ -279,7 +279,7 @@ mod v3_tests {
             stream,
             &[7; 32],
             WireRole::App,
-            "org.enzui.Example",
+            "dev.enzim.Example",
             1000,
             &"11".repeat(32),
         )
@@ -303,7 +303,7 @@ mod v3_tests {
                 &mut stream,
                 &[7; 32],
                 WireRole::App,
-                "org.enzui.Example",
+                "dev.enzim.Example",
                 1000,
                 "invalid"
             ),

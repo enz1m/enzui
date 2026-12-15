@@ -109,7 +109,7 @@ file, token precedence, desktop fonts and live updates are documented in
 
 ## Keep the application identity consistent
 
-The example uses `org.enzui.AppExample` for its package identity and `app` for
+The example uses `dev.enzim.AppExample` for its package identity and `app` for
 the executable name. The same identity reaches the native window, desktop entry,
 icon and AppStream metadata. Choose an id for a domain you control in a real app.
 

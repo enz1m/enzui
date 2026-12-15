@@ -222,7 +222,7 @@ impl Window {
         let toplevel = xdg_surface.get_toplevel(qh, ());
 
         toplevel.set_title(self.title.clone());
-        toplevel.set_app_id(format!("dev.enzui.clipboard.peer.{}", self.title));
+        toplevel.set_app_id(format!("dev.enzim.clipboard.peer.{}", self.title));
         surface.commit();
 
         *open = Some(Open {

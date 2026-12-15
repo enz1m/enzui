@@ -115,7 +115,7 @@ install -Dm755 target/release/examples/app "$DESTDIR/usr/bin/app"
 target/release/examples/app --write-package-files "$DESTDIR" /usr
 ```
 
-The example's application id is `org.enzui.AppExample`. Its notes remain
+The example's application id is `dev.enzim.AppExample`. Its notes remain
 session-only; exporting package files does not add document persistence.
 
 Distribution packaging tools refresh the desktop database and icon cache
@@ -141,12 +141,12 @@ appstreamcli validate --no-net "$DESTDIR/usr/share/metainfo/org.example.Notes.me
 
 ## 7. Flatpak
 
-[`docs/packaging/org.enzui.AppExample.yml`](packaging/org.enzui.AppExample.yml)
+[`docs/packaging/dev.enzim.AppExample.yml`](packaging/dev.enzim.AppExample.yml)
 is a local-build manifest for the complete `app` example:
 
 ```sh
-flatpak-builder --user --install --force-clean build-dir docs/packaging/org.enzui.AppExample.yml
-flatpak run org.enzui.AppExample
+flatpak-builder --user --install --force-clean build-dir docs/packaging/dev.enzim.AppExample.yml
+flatpak run dev.enzim.AppExample
 ```
 
 Install the listed Flatpak runtime, SDK and Rust extension first. The SDK must

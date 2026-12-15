@@ -1,12 +1,12 @@
 # Flatpak manifest for the complete app example, built from this
 # repository. Build and run it with:
 #
-#   flatpak-builder --user --install --force-clean build-dir docs/packaging/org.enzui.AppExample.yml
-#   flatpak run org.enzui.AppExample
+#   flatpak-builder --user --install --force-clean build-dir docs/packaging/dev.enzim.AppExample.yml
+#   flatpak run dev.enzim.AppExample
 #
 # See docs/packaging.md. The cargo network access below is for local
 # builds; Flathub builds offline from generated cargo sources instead.
-id: org.enzui.AppExample
+id: dev.enzim.AppExample
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk

@@ -249,14 +249,14 @@ impl App {
 
 fn package() -> AppPackage {
     AppPackage::new(
-        "org.enzui.AppExample",
+        "dev.enzim.AppExample",
         "Notes example",
         "A complete enzUI application",
         "app",
     )
     .expect("valid application identity")
     .description(["A session-only notes app demonstrating the enzUI application shell."])
-    .developer("org.enzui", "The enzUI contributors")
+    .developer("dev.enzim", "The enzUI contributors")
     .categories(["Development"])
     .project_license("MIT")
     .icon_svg(include_str!("app.svg"))

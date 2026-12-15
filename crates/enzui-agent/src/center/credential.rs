@@ -144,12 +144,12 @@ mod tests {
         write_mode_600(
             &path,
             format!(
-                "{{\"version\":1,\"kind\":\"app\",\"id\":\"org.enzui.Example\",\"display_name\":\"Example\",\"secret\":\"{secret_hex}\"}}"
+                "{{\"version\":1,\"kind\":\"app\",\"id\":\"dev.enzim.Example\",\"display_name\":\"Example\",\"secret\":\"{secret_hex}\"}}"
             )
             .as_bytes(),
         );
         let credential = load_app_credential(&path).expect("load");
-        assert_eq!(credential.id, "org.enzui.Example");
+        assert_eq!(credential.id, "dev.enzim.Example");
         assert_eq!(credential.display_name, "Example");
         assert_eq!(credential.secret.expose_secret(), &[7u8; 32]);
         assert!(

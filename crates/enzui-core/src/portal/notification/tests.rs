@@ -6,7 +6,7 @@ fn id(value: &str) -> NotificationId {
 
 fn client() -> DesktopNotificationClient<MockNotificationBackend> {
     DesktopNotificationClient::new(
-        AppId::new("org.enzui.Test").unwrap(),
+        AppId::new("dev.enzim.Test").unwrap(),
         MockNotificationBackend::new(),
     )
 }
