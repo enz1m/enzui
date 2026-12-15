@@ -16,7 +16,7 @@ paths. For focus-pixel sampling install Pillow and grim, set
 ENZUI_HYPR_CONTROL_BIN and pass the actual output scale.
 
 ```sh
-python3 audit.py --app enzui-settings --tabs 90 --vkey "$VKEY" --orca "$LOG" > page.json
+python3 audit.py --app enzimos-settings --tabs 90 --vkey "$VKEY" --orca "$LOG" > page.json
 python3 sweep.py apps settings --bin "$BIN" --vkey "$VKEY" --out "$OUT" --orca "$LOG" --scale 1.25 --pixels
 python3 sweep.py shell --bin "$BIN" --vkey "$VKEY" --out "$OUT" --orca "$LOG"
 python3 -m unittest

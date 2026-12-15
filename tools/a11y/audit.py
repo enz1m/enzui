@@ -165,7 +165,7 @@ def audit(args):
     desktop = spi.Registry.getDesktop(0)
     settle(0.1)
     for app in desktop:
-        if args.exclude_shell and app.name == "enzui-shell":
+        if args.exclude_shell and app.name == "enzimos-shell":
             continue
         if app.name != "orca" and (not args.app or args.app == app.name):
             visit(app, None)

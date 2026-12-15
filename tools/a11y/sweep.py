@@ -218,14 +218,14 @@ def run(args):
                 "privacy-security/disk-unlock" if page == "privacy-security" else page
             )
             launch(
-                "enzui-settings",
+                "enzimos-settings",
                 "settings-" + page,
                 "--app",
-                "enzui-settings",
+                "enzimos-settings",
                 page=route,
             )
     if "shell" in args.groups:
-        shell = ["--app", "enzui-shell"]
+        shell = ["--app", "enzimos-shell"]
         scan("bar", mark(), *shell, tabs=0)
         offset = mark()
         keys("d:125", "d:56", "d:32", "u:32", "u:56", "u:125").wait(timeout=4)
@@ -279,7 +279,7 @@ def run(args):
         held.wait(timeout=7)
         finish_speech(args.out / "switched.json", args.orca, offset)
     if "lock" in args.groups:
-        launch("enzui-lock", "lock", "--exclude-shell")
+        launch("enzimos-lock", "lock", "--exclude-shell")
     if failed:
         sys.exit("Incomplete captures: " + ", ".join(failed))
 
