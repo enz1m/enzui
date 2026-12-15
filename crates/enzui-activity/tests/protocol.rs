@@ -91,7 +91,7 @@ impl Broker {
                     let reply = if value["op"] == "publish" {
                         assert_eq!(
                             value,
-                            json!({"op":"publish", "version":1, "app_id":"io.github.enzui.Files"})
+                            json!({"op":"publish", "version":1, "app_id":"dev.enzim.Files"})
                         );
                         json!({"op":"ready", "version":1, "lease_ms":90000, "heartbeat_ms":30000, "rate_per_second":4, "burst":8})
                     } else {
@@ -129,7 +129,7 @@ impl Broker {
 
     fn publisher(&self) -> Publisher {
         Publisher::at_socket(
-            "io.github.enzui.Files",
+            "dev.enzim.Files",
             self.directory.path().join("service.sock"),
         )
         .unwrap()

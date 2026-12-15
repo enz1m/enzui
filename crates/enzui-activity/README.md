@@ -9,7 +9,7 @@ notification coalesces wakeups without retaining a progress-message backlog.
 ```rust,no_run
 use enzui_activity::{Outcome, Publisher, Status};
 
-let publisher = Publisher::new("io.github.enzui.Files").ok();
+let publisher = Publisher::new("dev.enzim.Files").ok();
 let job = publisher.as_ref()
     .and_then(|publisher| publisher.start(Status::running("Copying files")).ok());
 // Perform the operation regardless of publisher or job admission.
