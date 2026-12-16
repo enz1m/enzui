@@ -730,7 +730,7 @@ impl TextStore {
 
     /// Applies sorted, non-overlapping replacements in the current generation’s coordinates.
     ///
-    /// Validation completes before mutation, so an invalid batch is atomic. Replacements are applied from the end and unchanged source chunks remain shared.
+    /// Validation completes before mutation, so an invalid batch is atomic. Unchanged source chunks remain shared.
     ///
     /// # Errors
     ///
@@ -739,7 +739,7 @@ impl TextStore {
         &mut self,
         replacements: impl IntoIterator<Item = (Range<usize>, String)>,
     ) -> Result<(), EditError> {
-        let replacements: Vec<_> = replacements.into_iter().collect();
+        let mut replacements: Vec<_> = replacements.into_iter().collect();
         let mut previous_end = 0;
         for (index, (range, _)) in replacements.iter().enumerate() {
             if range.start > range.end
@@ -757,11 +757,23 @@ impl TextStore {
         }
 
         let original = self.current.clone();
+        const BULK_REPLACE_MIN_SPANS: usize = 1_024;
+        let elide_equal = |range: &Range<usize>, inserted: &str| {
+            range.len() == inserted.len() && original.range_eq(range.clone(), inserted)
+        };
+        let prefiltered = replacements.len() >= BULK_REPLACE_MIN_SPANS;
+        if prefiltered {
+            replacements.retain(|(range, inserted)| !elide_equal(range, inserted));
+            if replacements.len() >= BULK_REPLACE_MIN_SPANS {
+                self.current.root = replace_many_bulk(&original, replacements);
+                return Ok(());
+            }
+        }
         let mut root = self.current.root.clone();
         let mut changed = false;
         for (range, inserted) in replacements.into_iter().rev() {
             // Compare no-op replacements against the immutable pre-batch generation because every range uses its coordinates.
-            if range.len() == inserted.len() && original.range_eq(range.clone(), &inserted) {
+            if !prefiltered && elide_equal(&range, &inserted) {
                 continue;
             }
             changed = true;
@@ -813,12 +825,74 @@ fn collect_pieces(node: &Node, pieces: &mut Vec<Piece>) {
     }
 }
 
+// The validated spans use old-document offsets, so unchanged pieces can be consumed in order.
+fn replace_many_bulk(
+    original: &TextSnapshot,
+    replacements: Vec<(Range<usize>, String)>,
+) -> Option<Arc<Node>> {
+    let mut input = Vec::new();
+    if let Some(root) = &original.root {
+        collect_pieces(root, &mut input);
+    }
+    let mut output = Vec::with_capacity(input.len());
+    let mut cursor = PieceCursor {
+        pieces: input.into_iter().peekable(),
+        offset: 0,
+        used: 0,
+    };
+    for (range, inserted) in replacements {
+        cursor.advance_to(range.start, Some(&mut output));
+        cursor.advance_to(range.end, None);
+        if let Some(inserted) = build_source(Arc::new(inserted)) {
+            collect_pieces(&inserted, &mut output);
+        }
+    }
+    cursor.advance_to(original.len(), Some(&mut output));
+    compact_pieces(output)
+}
+
+struct PieceCursor {
+    pieces: std::iter::Peekable<std::vec::IntoIter<Piece>>,
+    offset: usize,
+    used: usize,
+}
+
+impl PieceCursor {
+    fn advance_to(&mut self, end: usize, mut output: Option<&mut Vec<Piece>>) {
+        while self.offset < end {
+            let piece = self
+                .pieces
+                .peek()
+                .expect("validated offset has a source piece");
+            let remaining = piece.summary.bytes - self.used;
+            let count = remaining.min(end - self.offset);
+            if let Some(pieces) = output.as_mut() {
+                if self.used == 0 && count == remaining {
+                    pieces.push(piece.clone());
+                } else {
+                    let start = piece.range.start + self.used;
+                    pieces.push(Piece::new(Arc::clone(&piece.source), start..start + count));
+                }
+            }
+            self.offset += count;
+            self.used += count;
+            if count == remaining {
+                self.pieces.next();
+                self.used = 0;
+            }
+        }
+    }
+}
+
 // Coalesce short fragments and detach survivors that would pin disproportionately large source allocations.
 fn compact(root: Option<Arc<Node>>) -> Option<Arc<Node>> {
     let root = root?;
     let mut pieces = Vec::new();
     collect_pieces(&root, &mut pieces);
+    compact_pieces(pieces)
+}
 
+fn compact_pieces(pieces: Vec<Piece>) -> Option<Arc<Node>> {
     let mut merged: Vec<Piece> = Vec::with_capacity(pieces.len());
     for piece in pieces {
         if let Some(last) = merged.last_mut()

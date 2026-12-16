@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Speed up Replace All in large editable documents with many matches.
 - Start apps with less memory: software rendering fills a clip mask only when a primitive samples it, and the GPU gradient pipeline is created on first use.
 - Parse built-in translations only when a lookup reaches them.
 - Stop waking windows that no longer show an external frame source.
