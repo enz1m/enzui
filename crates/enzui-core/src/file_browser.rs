@@ -1,6 +1,6 @@
 //! Headless file-browser listing, classification, filtering, and sorting.
 //!
-//! The model performs no I/O: callers supply entries and enforce filesystem policy. Defaults are folders first, ascending name order in the `LC_COLLATE` language with digit runs by value, and hidden files excluded. Name queries match without case or accents ([`crate::text_fold`]), and [`FileBrowserModel::visible`] filters and sorts the full listing on each call.
+//! The model performs no I/O: callers supply entries and enforce filesystem policy. Defaults are folders first, ascending name order in the `LC_COLLATE` language with digit runs by value, and hidden files excluded. Name queries match without case or accents ([`crate::text_fold`]), and [`FileBrowserModel::visible`] reuses the current projection until its inputs change.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -295,6 +295,7 @@ pub struct FileBrowserModel {
     /// The visible rows' indices in display order, made on first use after
     /// any change to what decides them.
     visible: std::sync::OnceLock<std::sync::Arc<[usize]>>,
+    queryless: std::sync::OnceLock<std::sync::Arc<[usize]>>,
 }
 
 impl Default for FileBrowserModel {
@@ -323,6 +324,7 @@ impl FileBrowserModel {
             folders_first: true,
             collator: None,
             visible: std::sync::OnceLock::new(),
+            queryless: std::sync::OnceLock::new(),
         };
         model.set_collation_locale(&collation);
         model
@@ -330,7 +332,7 @@ impl FileBrowserModel {
 
     /// Sorts names in `locale`'s order, digit runs by value.
     pub fn set_collation_locale(&mut self, locale: &crate::localization::Locale) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         self.collator = locale
             .collator(crate::localization::Collation::NATURAL)
             .ok()
@@ -361,7 +363,7 @@ impl FileBrowserModel {
 
     /// Replaces the listing with entries whose types were resolved by the caller.
     pub fn set_classified_entries(&mut self, entries: Vec<FileEntry>) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         self.entries = entries.into();
     }
 
@@ -377,7 +379,7 @@ impl FileBrowserModel {
 
     /// Show or hide dotfiles.
     pub fn set_show_hidden(&mut self, show: bool) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         self.show_hidden = show;
     }
 
@@ -388,7 +390,7 @@ impl FileBrowserModel {
 
     /// Set the purpose filter.
     pub fn set_filter(&mut self, filter: EntryFilter) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         self.filter = filter;
     }
 
@@ -401,7 +403,7 @@ impl FileBrowserModel {
     ///
     /// The query is stored verbatim for redisplay and normalized only during [`Self::visible`].
     pub fn set_query(&mut self, query: impl Into<String>) {
-        self.visible = std::sync::OnceLock::new();
+        self.visible.take();
         self.query = query.into();
     }
 
@@ -422,20 +424,20 @@ impl FileBrowserModel {
 
     /// Group directories ahead of files, or do not.
     pub fn set_folders_first(&mut self, folders_first: bool) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         self.folders_first = folders_first;
     }
 
     /// Sets the sort key and direction without toggling when the key is already active.
     pub fn set_sort(&mut self, key: SortKey, direction: SortDirection) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         self.sort_key = key;
         self.direction = direction;
     }
 
     /// Toggles direction for the active key, or selects a different key in ascending order.
     pub fn toggle_sort(&mut self, key: SortKey) {
-        self.visible = std::sync::OnceLock::new();
+        self.invalidate_order();
         if self.sort_key == key {
             self.direction = self.direction.flipped();
         } else {
@@ -452,11 +454,34 @@ impl FileBrowserModel {
             .collect()
     }
 
-    /// The visible rows' indices in display order, kept until a setter
-    /// changes what decides them, so a view rebuilt every frame neither
-    /// refolds names nor sorts again.
+    fn invalidate_order(&mut self) {
+        self.visible.take();
+        self.queryless.take();
+    }
+
     fn visible_order(&self) -> &[usize] {
-        self.visible.get_or_init(|| self.sorted_order().into())
+        if self.query.is_empty() {
+            return self.queryless.get_or_init(|| self.sorted_order().into());
+        }
+
+        self.visible.get_or_init(|| {
+            let Some(order) = self.queryless.get() else {
+                return self.sorted_order().into();
+            };
+            // Preserve the stable display order without sorting the matching subset again.
+            let mut matching = vec![false; self.entries.len()];
+            let mut count = 0;
+            for (index, _) in self.passing() {
+                matching[index] = true;
+                count += 1;
+            }
+            if count == order.len() {
+                return std::sync::Arc::clone(order);
+            }
+            let mut visible = Vec::with_capacity(count);
+            visible.extend(order.iter().copied().filter(|&index| matching[index]));
+            visible.into()
+        })
     }
 
     fn sorted_order(&self) -> Vec<usize> {
