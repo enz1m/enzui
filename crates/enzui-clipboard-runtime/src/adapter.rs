@@ -190,8 +190,8 @@ fn refusal(refused: RefusedVerdict) -> Error {
 
 #[cfg(feature = "image")]
 fn encode_image(image: &iced_core::clipboard::Image) -> Result<Vec<u8>, Error> {
-    let buffer: image::RgbaImage =
-        image::ImageBuffer::from_raw(image.size.width, image.size.height, image.rgba.to_vec())
+    let buffer: image::ImageBuffer<image::Rgba<u8>, &[u8]> =
+        image::ImageBuffer::from_raw(image.size.width, image.size.height, image.rgba.as_ref())
             .ok_or(Error::ConversionFailure)?;
 
     let mut encoded = Vec::new();
