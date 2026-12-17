@@ -1,4 +1,4 @@
-//! The connection to `org.enzimos.AI1` and the request lifecycle.
+//! The connection to `dev.enzim.AI1` and the request lifecycle.
 use crate::error::{Error, Result};
 use crate::input::{Audio, Image, PixelFormat};
 use crate::types::{self, Capabilities, Rect};
@@ -11,11 +11,11 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, MessageStream, message::Type as MessageType};
 
 /// Well-known bus name.
-pub const BUS_NAME: &str = "org.enzimos.AI1";
+pub const BUS_NAME: &str = "dev.enzim.AI1";
 /// Main object path.
-pub const OBJECT_PATH: &str = "/org/enzimos/AI1";
-pub(crate) const REQUEST_PREFIX: &str = "/org/enzimos/AI1/request";
-pub(crate) const REQUEST_INTERFACE: &str = "org.enzimos.AI1.Request";
+pub const OBJECT_PATH: &str = "/dev/enzim/AI1";
+pub(crate) const REQUEST_PREFIX: &str = "/dev/enzim/AI1/request";
+pub(crate) const REQUEST_INTERFACE: &str = "dev.enzim.AI1.Request";
 /// Environment variable naming a launcher-issued trusted channel descriptor.
 pub const CHANNEL_FD_ENV: &str = "ENZIMOS_AI_CHANNEL_FD";
 
@@ -101,6 +101,28 @@ impl Options {
     #[must_use]
     pub fn region(self, rect: Rect) -> Self {
         self.set("region", (rect.x, rect.y, rect.width, rect.height))
+    }
+
+    /// Segmentation prompts: each box selects the object it frames.
+    #[must_use]
+    pub fn boxes(self, boxes: &[Rect]) -> Self {
+        let boxes: Vec<(i32, i32, i32, i32)> = boxes
+            .iter()
+            .map(|r| (r.x, r.y, r.width, r.height))
+            .collect();
+        self.set("boxes", boxes)
+    }
+
+    /// Segmentation prompts: points on the object to select.
+    #[must_use]
+    pub fn points(self, points: &[(i32, i32)]) -> Self {
+        self.set("points", points.to_vec())
+    }
+
+    /// Segmentation prompts: points that are not part of the object.
+    #[must_use]
+    pub fn background_points(self, points: &[(i32, i32)]) -> Self {
+        self.set("background", points.to_vec())
     }
 
     /// Background removal output: `"cutout"`, `"mask"` or `"both"`.
@@ -437,7 +459,7 @@ impl Client {
             .call_method(
                 self.destination(),
                 OBJECT_PATH,
-                Some("org.enzimos.AI1.Capabilities"),
+                Some("dev.enzim.AI1.Capabilities"),
                 "GetCapabilities",
                 &(HashMap::<String, OwnedValue>::new(),),
             )
@@ -458,7 +480,7 @@ impl Client {
             .call_method(
                 self.destination(),
                 OBJECT_PATH,
-                Some("org.enzimos.AI1.Capabilities"),
+                Some("dev.enzim.AI1.Capabilities"),
                 "KeepWarm",
                 &(capability, seconds),
             )
@@ -525,7 +547,7 @@ impl Client {
         let fd = zbus::zvariant::Fd::from(image.fd.as_fd());
         Ok(self
             .submit(
-                "org.enzimos.AI1.OCR",
+                "dev.enzim.AI1.OCR",
                 "Recognize",
                 &(fd, options.0),
                 types::ocr_page,
@@ -549,7 +571,7 @@ impl Client {
         }
         Ok(self
             .submit(
-                "org.enzimos.AI1.Embeddings",
+                "dev.enzim.AI1.Embeddings",
                 "EmbedText",
                 &(texts, options.0),
                 types::embeddings,
@@ -571,7 +593,7 @@ impl Client {
         let options = options.with_token().0;
         Ok(self
             .submit(
-                "org.enzimos.AI1.Text",
+                "dev.enzim.AI1.Text",
                 "Transform",
                 &(text, kind.as_str(), options.0),
                 crate::text::parse,
@@ -593,7 +615,7 @@ impl Client {
         let options = options.with_token().0;
         let (pending, reply) = self
             .submit(
-                "org.enzimos.AI1.Speech",
+                "dev.enzim.AI1.Speech",
                 "Synthesize",
                 &(text, options.0),
                 types::speech_done,
@@ -616,7 +638,7 @@ impl Client {
             .call_method(
                 self.destination(),
                 OBJECT_PATH,
-                Some("org.enzimos.AI1.Speech"),
+                Some("dev.enzim.AI1.Speech"),
                 "ListVoices",
                 &(HashMap::<String, OwnedValue>::new(),),
             )
@@ -647,7 +669,7 @@ impl Client {
         let fd = zbus::zvariant::Fd::from(audio.fd.as_fd());
         Ok(self
             .submit(
-                "org.enzimos.AI1.Transcription",
+                "dev.enzim.AI1.Transcription",
                 "Transcribe",
                 &(fd, options.0),
                 types::transcript,
@@ -670,7 +692,7 @@ impl Client {
         let options = options.with_token().0;
         Ok(self
             .submit(
-                "org.enzimos.AI1.Translation",
+                "dev.enzim.AI1.Translation",
                 "Translate",
                 &(texts, target, options.0),
                 types::translation,
@@ -692,7 +714,7 @@ impl Client {
         let fd = zbus::zvariant::Fd::from(image.fd.as_fd());
         Ok(self
             .submit(
-                "org.enzimos.AI1.Vision",
+                "dev.enzim.AI1.Vision",
                 "Detect",
                 &(fd, options.0),
                 types::detections,
@@ -710,7 +732,7 @@ impl Client {
         let fd = zbus::zvariant::Fd::from(image.fd.as_fd());
         Ok(self
             .submit(
-                "org.enzimos.AI1.Vision",
+                "dev.enzim.AI1.Vision",
                 "Labels",
                 &(fd, options.0),
                 types::labels,
@@ -732,10 +754,33 @@ impl Client {
         let fd = zbus::zvariant::Fd::from(image.fd.as_fd());
         Ok(self
             .submit(
-                "org.enzimos.AI1.Image",
+                "dev.enzim.AI1.Image",
                 "RemoveBackground",
                 &(fd, options.0),
                 types::cutout,
+            )
+            .await?
+            .0)
+    }
+
+    /// Selects objects in an image by box or point prompts
+    /// ([`Options::boxes`], [`Options::points`]).
+    ///
+    /// # Errors
+    /// Fails when the request is refused up front.
+    pub async fn segment(
+        &self,
+        image: Image,
+        options: Options,
+    ) -> Result<Pending<types::Selection>> {
+        let (options, _) = options.with_image(&image).with_token();
+        let fd = zbus::zvariant::Fd::from(image.fd.as_fd());
+        Ok(self
+            .submit(
+                "dev.enzim.AI1.Image",
+                "Segment",
+                &(fd, options.0),
+                types::selection,
             )
             .await?
             .0)

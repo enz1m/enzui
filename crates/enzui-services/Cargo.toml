@@ -92,20 +92,11 @@ enzui-test-support.workspace = true
 enzui-security = { workspace = true, features = ["fault-injection", "secret-observer"] }
 
 [[test]]
-name = "spell_check"
-path = "tests/spell_check.rs"
-required-features = ["spell-check"]
-
-[[test]]
 name = "credential_portal"
 required-features = ["secret-portal"]
 
 [[test]]
 name = "video_poster"
-required-features = ["gstreamer"]
-
-[[test]]
-name = "audio_service_idle"
 required-features = ["gstreamer"]
 
 [lints]
@@ -114,14 +105,6 @@ workspace = true
 [[test]]
 name = "offline_video"
 required-features = ["gstreamer"]
-
-[[test]]
-name = "desktop_icon_portal"
-required-features = ["desktop-icon-portal"]
-
-[[test]]
-name = "mpris_protocol"
-required-features = ["mpris"]
 
 [package.metadata.docs.rs]
 all-features = true

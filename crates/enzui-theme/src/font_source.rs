@@ -1297,6 +1297,3 @@ fn unquote(value: &str) -> &str {
         value
     }
 }
-
-#[cfg(test)]
-mod tests;

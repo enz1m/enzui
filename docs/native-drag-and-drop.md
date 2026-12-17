@@ -85,6 +85,10 @@ provided cancellation token between bounded I/O operations. Preparation does
 not run while building or hovering the view; it must finish while the user's
 gesture is still held, otherwise native grab admission refuses the start.
 Prepared sources are Copy only and advertise an enzUI temporary-files hint.
+With `portal-dbus`, use `PreparedFiles::owned(paths, owner).portal_only()`
+for private staging files. Stage them in a directory visible to the document
+portal, such as the app’s Flatpak cache. Only the transfer key and temporary
+marker are offered. An unsuccessful export cancels the gesture.
 A receiver can inspect `FileDrop::is_temporary()` and use
 `enzui_core::drop_files::copy_files` on its bounded blocking worker before
 calling `finish()`. Keep the returned `CopiedFiles` owner while a viewer uses
@@ -141,8 +145,9 @@ an ordinary text input to automatic text-drop routing.
 
 With `portal-dbus`, file targets also resolve
 `application/vnd.portal.filetransfer` keys through the document portal. File
-Copy sources export read-only regular-file descriptors when the portal is
-available; directory and Move sources retain ordinary URI interoperability.
+sources that allow Copy (including BOTH) offer read-only regular-file
+descriptors alongside URIs. Move-only sources and directories offer URIs.
+File targets preferring Move use the original URIs for filesystem operations.
 Portal keys are never logged, exports live through destination completion, and
 failed or unavailable portal requests do not silently become arbitrary paths.
 The low-level helper is `enzui_core::portal::file_transfer`.

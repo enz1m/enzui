@@ -1,4 +1,4 @@
-//! The Settings control interface, `org.enzimos.AI1.Control`.
+//! The Settings control interface, `dev.enzim.AI1.Control`.
 //!
 //! Only available on a trusted channel ([`Client::trusted`]) whose role is
 //! `settings` (all methods) or `shell` (read-only methods).
@@ -12,9 +12,9 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{MatchRule, MessageStream, message::Type as MessageType};
 
 /// Interface name.
-pub const INTERFACE: &str = "org.enzimos.AI1.Control";
+pub const INTERFACE: &str = "dev.enzim.AI1.Control";
 /// Job interface name.
-pub const JOB_INTERFACE: &str = "org.enzimos.AI1.Control.Job";
+pub const JOB_INTERFACE: &str = "dev.enzim.AI1.Control.Job";
 
 /// Service ids, including the Assistant (`chat`) and Voice Typing
 /// (`dictation`) routes.

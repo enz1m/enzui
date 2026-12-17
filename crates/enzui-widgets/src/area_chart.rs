@@ -217,42 +217,6 @@ impl ChromeLabels {
                 .iter()
                 .all(|(t, label)| key.y_tick_formatter.format(*t, self.y_step) == *label)
     }
-
-    #[cfg(test)]
-    pub(crate) fn from_key(plot: Size, key: AreaChartKey) -> Self {
-        let ckey = cartesian_key(key);
-        let geom = crate::chart_geometry::plot_geometry_with(
-            plot,
-            ckey.x_domain,
-            ckey.y_domain,
-            ckey.axis_layout(),
-        );
-        let x_ticks = crate::chart_geometry::fit_x_ticks(
-            ckey.x_domain,
-            geom.inner_w,
-            ckey.label_size,
-            ckey.label_font,
-        );
-        let x_step = crate::chart_geometry::tick_step(&x_ticks);
-        let x_ticks = x_ticks
-            .into_iter()
-            .filter(|t| geom.x_scale.map(*t).is_finite())
-            .map(|t| (t, (ckey.x_tick_formatter)(t, x_step)))
-            .collect();
-        let y_ticks = crate::chart_geometry::y_axis_ticks(ckey.y_domain, geom.y_scale);
-        let y_step = y_ticks.step;
-        let y_ticks = y_ticks
-            .values
-            .into_iter()
-            .map(|t| (t, ckey.y_tick_formatter.format(t, y_step)))
-            .collect();
-        Self {
-            x_step,
-            x_ticks,
-            y_step,
-            y_ticks,
-        }
-    }
 }
 
 /// How an area chart's edge joins its samples.

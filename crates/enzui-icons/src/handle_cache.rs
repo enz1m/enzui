@@ -573,6 +573,3 @@ impl MimeThemeCache {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

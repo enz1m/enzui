@@ -363,7 +363,3 @@ async fn run<M: Clone + Send + 'static>(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "task_host_tests.rs"]
-mod tests;

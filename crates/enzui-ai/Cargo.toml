@@ -9,7 +9,7 @@ keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
 publish = false
-description = "Client for the enzimOS local AI services (org.enzimos.AI1): OCR, embeddings, speech, transcription, translation, vision and background removal."
+description = "Client for the enzimOS local AI services (dev.enzim.AI1): OCR, embeddings, speech, transcription, translation, vision and background removal."
 
 [dependencies]
 zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716", version = "5", default-features = false, features = ["tokio", "p2p"] }

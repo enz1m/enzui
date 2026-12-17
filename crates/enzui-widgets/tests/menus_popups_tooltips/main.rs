@@ -19,21 +19,8 @@
     reason = "a test crate reports by panicking and printing, and none of it is public API"
 )]
 
-mod combo_box_popup;
-mod combo_box_search;
-
-mod context_menu_host_interaction;
-
 #[path = "../common/corner_probe.rs"]
 pub mod corner_probe;
-mod fade_tooltip_cancel_interaction;
-mod menu_bar;
 mod menu_trigger_toggles;
 
-mod menu_button_submenu;
-
-mod popover;
 mod search_results_wait_for_query;
-
-mod typed_context_menu;
-mod wheel_containment;

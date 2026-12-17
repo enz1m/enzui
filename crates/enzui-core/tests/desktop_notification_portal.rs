@@ -18,10 +18,6 @@ use enzui_core::portal::notification::{
 };
 
 #[cfg(feature = "portal-dbus")]
-#[path = "desktop_notification_portal/activation.rs"]
-mod activation;
-
-#[cfg(feature = "portal-dbus")]
 #[path = "desktop_notification_portal/replies.rs"]
 mod replies;
 
@@ -73,7 +69,7 @@ enum BusStartupError {
 fn invalid_payload_is_rejected_before_private_dbus_submission() {
     let backend = enzui_core::portal::notification::UnavailableNotificationBackend;
     let mut client =
-        DesktopNotificationClient::new(AppId::new("org.enzui.Invalid").unwrap(), backend);
+        DesktopNotificationClient::new(AppId::new("dev.enzim.Invalid").unwrap(), backend);
     let error = client
         .send(DesktopNotification::new(
             NotificationId::new("invalid").unwrap(),

@@ -106,6 +106,7 @@ where
         on_scroll: None,
         vertical_scroll_only: false,
         hide_scrollbar: false,
+        always_show_scrollbar: false,
         keyboard_scroll: true,
         wheel_chaining: false,
         publish_translation: None,
@@ -133,6 +134,7 @@ pub struct EnzScrollView<'a, Message> {
     on_scroll: Option<Box<dyn Fn(Viewport) -> Message + 'a>>,
     vertical_scroll_only: bool,
     hide_scrollbar: bool,
+    always_show_scrollbar: bool,
     keyboard_scroll: bool,
     wheel_chaining: bool,
     /// when set, the composed scrollable's live translation is published
@@ -256,6 +258,14 @@ where
         self
     }
 
+    /// Keep the thin thumb visible whenever content overflows. By default
+    /// it appears on edge hover or drag unless desktop settings request
+    /// persistent scrollbars. An explicitly hidden scrollbar stays hidden.
+    pub fn always_show_scrollbar(mut self, always: bool) -> Self {
+        self.always_show_scrollbar = always;
+        self
+    }
+
     /// Override scrollbar geometry tokens for this scroll surface.
     ///
     /// iced does not provide `&Theme` during layout, so dimensional theme
@@ -358,12 +368,10 @@ where
         self
     }
 
-    /// Publish the live offset for build-time consumers such as virtual lists.
-    ///
-    /// An update requests a widget rebuild when the offset differs from the
-    /// value used to build this view, without publishing an application message.
-    /// Operations publish immediately; their following redraw requests the
-    /// rebuild. The inner scrollable retains gesture and clamping ownership.
+    /// Publish the live offset on operations and updates without rebuilding the view.
+    /// The scrollable handles translation and redraw. Use an explicit scroll
+    /// callback if application state must change, or a self-scrolling virtual
+    /// list or grid to rebuild only as new rows are needed.
     pub fn publish_translation(mut self, cell: ScrollTranslation) -> Self {
         self.publish_translation = Some(cell);
         self
@@ -1112,8 +1120,8 @@ impl Operation for QueryScrollGeometry {
 ///
 /// Retain the same handle across views and pass a clone to
 /// [`EnzScrollView::publish_translation`] or a virtual control's
-/// `self_scrolling` method. Publication requests the rebuild needed to consume
-/// a changed offset. Fresh handles read [`Vector::ZERO`].
+/// `self_scrolling` method. Observing an offset does not trigger layout.
+/// Virtual controls request new rows as needed. Fresh handles read [`Vector::ZERO`].
 #[derive(Debug, Clone)]
 pub struct ScrollTranslation(Rc<Cell<Vector>>);
 
@@ -1263,7 +1271,7 @@ struct PublishGeometry<'a, Message, Theme = iced::Theme, Renderer = iced::Render
 struct PublishTranslation<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer> {
     child: Element<'a, Message, Theme, Renderer>,
     cell: ScrollTranslation,
-    built_translation: Vector,
+    retained_y: Option<std::ops::RangeInclusive<f32>>,
 }
 
 impl<'a, Message, Theme, Renderer> PublishTranslation<'a, Message, Theme, Renderer> {
@@ -1273,7 +1281,7 @@ impl<'a, Message, Theme, Renderer> PublishTranslation<'a, Message, Theme, Render
     ) -> Self {
         Self {
             child: child.into(),
-            built_translation: cell.get(),
+            retained_y: None,
             cell,
         }
     }
@@ -1286,7 +1294,38 @@ pub(crate) fn publish_translation_of<'a, Message>(
 where
     Message: 'a,
 {
-    Element::new(PublishTranslation::new(child, cell))
+    // The combo popup computes its own offset-dependent option mapping.
+    let y = cell.get().y;
+    let mut publisher = PublishTranslation::new(child, cell);
+    publisher.retained_y = Some(y..=y);
+    Element::new(publisher)
+}
+
+/// Keep translating the mounted rows until the viewport would expose a spacer.
+/// Compute the limits once, so scrolling needs neither the provider nor a
+/// geometry lookup. At either end there is no spacer to expose.
+pub(crate) fn publish_rows<'a, Message: 'a>(
+    child: impl Into<Element<'a, Message>>,
+    cell: ScrollTranslation,
+    geometry: &(impl enzui_core::virtual_sequence::SequenceGeometry + ?Sized),
+    rows: std::ops::Range<usize>,
+    height: f32,
+) -> Element<'a, Message> {
+    let y = cell.get().y;
+    let first = if rows.start == 0 {
+        f32::NEG_INFINITY
+    } else {
+        geometry.offset_of(rows.start)
+    };
+    let last = if rows.end == geometry.len() {
+        f32::INFINITY
+    } else {
+        geometry.offset_of(rows.end) - height
+    };
+    let mut publisher = PublishTranslation::new(child, cell);
+    // Include the build offset even when rounding a fractional row edge.
+    publisher.retained_y = Some(first.min(y)..=last.max(y));
+    Element::new(publisher)
 }
 
 fn stamp_first_translation<Message, Theme, Renderer>(
@@ -1476,6 +1515,15 @@ pub fn overlay_scrollbar_style_over(
     status: iced::widget::scrollable::Status,
     backdrop: Option<Color>,
 ) -> iced::widget::scrollable::Style {
+    scrollbar_style(theme, status, backdrop, false)
+}
+
+fn scrollbar_style(
+    theme: &iced::Theme,
+    status: iced::widget::scrollable::Status,
+    backdrop: Option<Color>,
+    persistent: bool,
+) -> iced::widget::scrollable::Style {
     use iced::widget::scrollable::{Rail, Scroller, Status, Style};
 
     let sb = crate::theme_lookup::scrollbar(theme);
@@ -1533,7 +1581,7 @@ pub fn overlay_scrollbar_style_over(
     // should paint. `Active` means the cursor is not in the region at all, so
     // neither axis reveals.
     // A desktop that turns overlay scrolling off keeps the bars visible.
-    let always = !enzui_core::desktop_settings::overlay_scrollbars();
+    let always = persistent || !enzui_core::desktop_settings::overlay_scrollbars();
     let (show_vertical, show_horizontal, alpha) = match status {
         Status::Active { .. } => (always, always, sb.alpha),
         // the per-axis flag, not the bare `Hovered`. `Hovered` alone is
@@ -1552,8 +1600,8 @@ pub fn overlay_scrollbar_style_over(
             is_horizontal_scrollbar_dragged,
             ..
         } => (
-            is_vertical_scrollbar_dragged,
-            is_horizontal_scrollbar_dragged,
+            always || is_vertical_scrollbar_dragged,
+            always || is_horizontal_scrollbar_dragged,
             sb.alpha_hover,
         ),
     };
@@ -1659,17 +1707,9 @@ where
             .smooth_scroll_policy(smooth_scroll_allowed)
             .width(w.width)
             .height(w.height);
-        // when the app named the colour it paints behind this surface,
-        // resolve the thumb ink against that rather than the palette's assumed
-        // surface, so the overlay capsule stays legible over an app-painted
-        // canvas (an app's reading backgrounds, a terminal). Otherwise the
-        // plain function pointer keeps the legacy palette-relative thumb.
-        sv = match w.backdrop {
-            Some(bg) => sv.style(move |theme: &iced::Theme, status| {
-                overlay_scrollbar_style_over(theme, status, Some(bg))
-            }),
-            None => sv.style(overlay_scrollbar_style),
-        };
+        sv = sv.style(move |theme, status| {
+            scrollbar_style(theme, status, w.backdrop, w.always_show_scrollbar)
+        });
         if let Some(id) = w.id {
             sv = sv.id(id);
         }
@@ -1711,3 +1751,22 @@ where
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[test]
+fn persistent_thumb_survives_pointer_exit() {
+    let status = iced::widget::scrollable::Status::Active {
+        is_horizontal_scrollbar_disabled: false,
+        is_vertical_scrollbar_disabled: false,
+    };
+    let hidden = iced::Background::Color(Color::TRANSPARENT);
+    for theme in [iced::Theme::Light, iced::Theme::Dark] {
+        let default = overlay_scrollbar_style(&theme, status);
+        assert_eq!(
+            default.vertical_rail.scroller.background == hidden,
+            enzui_core::desktop_settings::overlay_scrollbars()
+        );
+        let pinned = scrollbar_style(&theme, status, None, true);
+        assert_ne!(pinned.vertical_rail.scroller.background, hidden);
+        assert_ne!(pinned.horizontal_rail.scroller.background, hidden);
+    }
+}

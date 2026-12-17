@@ -3,8 +3,7 @@
 Every Cargo feature of the enzUI crates. **Default** features are on unless
 you turn them off; **opt-in** features are for applications; **test-only**
 features exist for test targets and measurement builds and belong in
-`[dev-dependencies]`, never in what you ship. `crates/enzui-core/tests/feature_reference.rs`
-fails when a crate gains a feature this page does not list.
+`[dev-dependencies]`, never in what you ship.
 
 An application usually depends on `enzui-widgets` (with its defaults) and
 reaches the rest through its forwarding features; add another crate directly
@@ -20,6 +19,7 @@ only for what it alone offers.
 | `portal-dbus` | opt-in | the XDG desktop portal backend (file chooser, open URI, screen cast, notifications) through `enzui-core/portal-dbus`; starts a Tokio runtime when used |
 | `application-dbus` | opt-in | single-instance launching and D-Bus activation (`ApplicationService`) through `enzui-core/application-dbus` |
 | `shell-integration` | opt-in | the tray icon and launcher badge through `enzui-core/shell-integration` |
+| `animated-svg` | opt-in | `animated_svg` and `enz_animated_svg` for SMIL and CSS animation. Static icons and images work with the defaults. |
 | `emoji-picker` | opt-in | `emoji_picker`: the emoji chooser and the emoji names and shortcodes it searches |
 | `locale-formatters` | opt-in | `enzui-core/locale-formatters`: currency, percent, relative-time and duration formatting |
 | `internal-test-seams` | test-only | pause seams the `text_baseline_shape_race` target uses |

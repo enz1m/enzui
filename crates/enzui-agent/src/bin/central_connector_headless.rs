@@ -6,7 +6,7 @@
 //! background thread, honouring central cancellation and clean shutdown.
 //!
 //! ```text
-//! enzui-center enroll app --id org.enzui.Example --name Example --output app.cred
+//! enzui-center enroll app --id dev.enzim.Example --name Example --output app.cred
 //! cargo run -p enzui-agent --features central-connector \
 //!     --bin enzui-agent-connector -- \
 //!     --socket "$XDG_RUNTIME_DIR/enzui/center.sock" --credential app.cred
@@ -30,7 +30,7 @@
 //! Flags (an `ENZUI_CENTER_*` environment variable is a fallback for each):
 //! - `--socket <PATH>`      the daemon socket (`ENZUI_CENTER_SOCKET`).
 //! - `--credential <PATH>`  the app credential file (`ENZUI_CENTER_CREDENTIAL`).
-//! - `--app-id <ID>`        the app id, default `org.enzui.Example`
+//! - `--app-id <ID>`        the app id, default `dev.enzim.Example`
 //!   (`ENZUI_CENTER_APP_ID`); it must equal the credential id.
 //! - `--help` / `-h`        print usage and the function schemas.
 //!
@@ -77,7 +77,7 @@ USAGE:
 FLAGS:
     --socket <PATH>      Daemon Unix socket path      [env: ENZUI_CENTER_SOCKET]
     --credential <PATH>  Version-1 app credential file [env: ENZUI_CENTER_CREDENTIAL]
-    --app-id <ID>        App id (default org.enzui.Example) [env: ENZUI_CENTER_APP_ID]
+    --app-id <ID>        App id (default dev.enzim.Example) [env: ENZUI_CENTER_APP_ID]
     --export-agent-manifest  Export the default app package catalog without connecting
     -h, --help           Print this help and the function schemas
 
@@ -201,7 +201,7 @@ fn parse_args<I: Iterator<Item = String>>(mut args: I) -> Result<Args, ArgError>
         .ok_or(ArgError::MissingRequired("--credential"))?;
     let app_id = app_id
         .or_else(|| std::env::var("ENZUI_CENTER_APP_ID").ok())
-        .unwrap_or_else(|| "org.enzui.Example".to_owned());
+        .unwrap_or_else(|| "dev.enzim.Example".to_owned());
 
     Ok(Args {
         socket,
@@ -351,7 +351,7 @@ fn main() -> ExitCode {
         use std::io::Write;
         let bytes = match enzui_agent::center::installed::manifest(
             &build_registry(),
-            app_metadata("org.enzui.Example".into()),
+            app_metadata("dev.enzim.Example".into()),
         ) {
             Ok(bytes) => bytes,
             Err(error) => {

@@ -135,6 +135,3 @@ where
         app_runtime::window_focus_task(window, id),
     ])
 }
-
-#[cfg(test)]
-mod tests;

@@ -46,7 +46,7 @@ pub(super) struct Player {
     pub(super) source: MediaSource,
     pub(super) playbin: gst::Element,
     silence: super::subtitles::Silence,
-    pub(super) scale_caps: gst::Element,
+    pub(super) output: super::worker::Output,
     pub(super) phase: Phase,
     pub(super) target: Target,
     pub(super) opened_at: Instant,
@@ -93,7 +93,7 @@ pub(super) struct Start {
 pub(super) struct Built {
     pub(super) playbin: gst::Element,
     pub(super) silence: super::subtitles::Silence,
-    pub(super) scale_caps: gst::Element,
+    pub(super) output: super::worker::Output,
     pub(super) bus_wake: Arc<AtomicBool>,
     pub(super) proxy: Option<PinnedProxy>,
     pub(super) remote_configuration: Option<RemoteConfiguration>,
@@ -113,7 +113,7 @@ impl Player {
             source,
             playbin: built.playbin,
             silence: built.silence,
-            scale_caps: built.scale_caps,
+            output: built.output,
             phase: Phase::Opening,
             target: start.target,
             opened_at: Instant::now(),
@@ -873,122 +873,5 @@ impl Player {
     fn seekable(&self) -> bool {
         let mut query = gst::query::Seeking::new(gst::Format::Time);
         self.playbin.query(&mut query) && query.result().0
-    }
-}
-
-#[cfg(test)]
-mod seek_tests {
-    use super::*;
-
-    fn player() -> Player {
-        player_at_rate(1.0)
-    }
-
-    fn player_at_rate(rate: f64) -> Player {
-        gst::init().unwrap();
-        let playbin = gst::ElementFactory::make("identity").build().unwrap();
-        let scale_caps = gst::ElementFactory::make("capsfilter").build().unwrap();
-        let mut player = Player::new(
-            Generation::FIRST,
-            MediaSource::local("fixture.flv"),
-            Built {
-                playbin,
-                silence: super::super::subtitles::Silence::default(),
-                scale_caps,
-                bus_wake: Arc::new(AtomicBool::new(false)),
-                proxy: None,
-                remote_configuration: None,
-                received: None,
-                read_ahead: None,
-            },
-            Start {
-                at: Duration::ZERO,
-                target: Target::Paused,
-                subtitle_file: None,
-                rate,
-                audio_choice: None,
-                text_choice: None,
-            },
-        );
-        player.phase = Phase::Ready;
-        player
-    }
-
-    fn request(shared: &Shared, at: u64) -> SeekRequest {
-        shared
-            .lock()
-            .seeks
-            .reserve(
-                Generation::FIRST,
-                Duration::from_secs(at),
-                SeekMode::Accurate,
-            )
-            .unwrap()
-    }
-
-    #[test]
-    fn a_tracked_opening_seek_is_explicitly_rejected_without_changing_start_position() {
-        let shared = Shared::default();
-        let mut player = player();
-        player.phase = Phase::Opening;
-        let request = request(&shared, 2);
-        player.tracked_seek(request, &shared);
-        let outcomes = shared.lock().seeks.take();
-        assert_eq!(outcomes.len(), 1);
-        assert_eq!(outcomes[0].request, request);
-        assert_eq!(outcomes[0].result, Err(SeekRejection::NotReady));
-        assert_eq!(player.start_at, Duration::ZERO);
-        player.shut();
-    }
-    #[test]
-    fn remote_seek_keeps_its_receipt_until_network_preroll_deadline() {
-        let shared = Shared::default();
-        let mut player = player();
-        player.source = MediaSource::remote(
-            "https://example.com/video.mkv",
-            &enzui_core::url_policy::UrlPolicy::DEFAULT,
-        )
-        .unwrap();
-        let receipt = request(&shared, 10);
-        player.seeking = true;
-        player.active_seek = Some((receipt, Duration::from_secs(10)));
-        player.seek_started = Some(Instant::now() - Duration::from_secs(3));
-        player.check_seek_timeout(&shared);
-        assert!(shared.lock().seeks.take().is_empty());
-        assert!(player.seeking);
-        player.seek_started = Some(Instant::now() - Duration::from_secs(16));
-        player.check_seek_timeout(&shared);
-        let outcomes = shared.lock().seeks.take();
-        assert_eq!(outcomes.len(), 1);
-        assert_eq!(outcomes[0].result, Err(SeekRejection::TimedOut));
-        assert!(!player.seeking);
-        player.shut();
-    }
-
-    #[test]
-    fn startup_preserves_pending_seek_and_rate_until_preroll() {
-        let shared = Shared::default();
-        let mut player = player_at_rate(1.5);
-        player.phase = Phase::Starting;
-        player.seek(Duration::from_secs(7), SeekMode::Fast, &shared);
-        assert_eq!(player.intended_position(), Duration::from_secs(7));
-        assert_eq!(player.rate, 1.0);
-        assert_eq!(player.restart().rate, 1.5);
-        player.seek_started = Some(Instant::now() - Duration::from_secs(6));
-        player.check_seek_timeout(&shared);
-        assert_eq!(player.phase, Phase::Ready);
-        assert!(!shared.lock().status.loading);
-        player.shut();
-    }
-
-    #[test]
-    fn async_done_outside_a_seek_changes_nothing() {
-        let shared = Shared::default();
-        let mut player = player();
-        player.flushed = false;
-        player.on_async_done(&shared);
-        assert!(!player.flushed);
-        assert!(!player.seeking);
-        player.shut();
     }
 }

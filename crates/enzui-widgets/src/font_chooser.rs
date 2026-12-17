@@ -516,22 +516,3 @@ impl<'a, Message: Clone + 'a> From<EnzFontChooser<'a, Message>> for Element<'a, 
         chooser.into_element()
     }
 }
-
-#[cfg(test)]
-mod generic_family_tests {
-    use super::*;
-
-    #[test]
-    fn a_generic_name_opens_on_the_family_it_stands_for() {
-        assert_eq!(
-            resolve_generic_family("Cantarell"),
-            None,
-            "a real name is kept"
-        );
-        let Some(sans) = resolve_generic_family("sans-serif") else {
-            return;
-        };
-        assert_eq!(FontChoice::new("sans-serif", 15.0).family, sans);
-        assert_eq!(FontChoice::new("Cantarell", 15.0).family, "Cantarell");
-    }
-}

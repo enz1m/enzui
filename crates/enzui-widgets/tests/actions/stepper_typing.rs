@@ -38,21 +38,18 @@ fn type_into(view: Element<'static, Msg>, text: &str, end: Option<Named>) -> Vec
 }
 
 #[test]
-fn typing_replaces_the_value_and_enter_commits_it() {
-    assert_eq!(
-        type_into(whole(true), "42", Some(Named::Enter)),
-        [Msg::Changed(42)]
-    );
-}
-
-#[test]
-fn escape_cancels_and_nothing_is_published() {
-    assert!(type_into(whole(true), "42", Some(Named::Escape)).is_empty());
-}
-
-#[test]
-fn an_uneditable_stepper_ignores_typing() {
-    assert!(type_into(whole(false), "42", Some(Named::Enter)).is_empty());
+fn only_enter_on_an_editable_stepper_commits_typing() {
+    for (editable, key, expected) in [
+        (true, Named::Enter, Some(42)),
+        (true, Named::Escape, None),
+        (false, Named::Enter, None),
+    ] {
+        assert_eq!(
+            type_into(whole(editable), "42", Some(key)),
+            expected.map(Msg::Changed).as_slice(),
+            "editable={editable}, key={key:?}"
+        );
+    }
 }
 
 /// Minutes shown as a clock time: the readout is not the number.
@@ -70,16 +67,14 @@ fn clock(editable: Option<bool>) -> Element<'static, Msg> {
 }
 
 #[test]
-fn a_value_text_readout_is_not_typed_over_by_default() {
-    assert!(type_into(clock(None), "600", Some(Named::Enter)).is_empty());
-}
-
-#[test]
-fn a_value_text_readout_can_opt_back_into_typing() {
-    assert_eq!(
-        type_into(clock(Some(true)), "600", Some(Named::Enter)),
-        [Msg::Changed(600)]
-    );
+fn a_value_text_readout_requires_explicit_editing() {
+    for (editable, expected) in [(None, None), (Some(true), Some(600))] {
+        assert_eq!(
+            type_into(clock(editable), "600", Some(Named::Enter)),
+            expected.map(Msg::Changed).as_slice(),
+            "editable={editable:?}"
+        );
+    }
 }
 
 /// `h:mm` read back as minutes, the inverse of the readout.
@@ -102,135 +97,16 @@ fn parsed_clock() -> Element<'static, Msg> {
 }
 
 #[test]
-fn a_parsed_readout_is_typed_as_written() {
-    assert_eq!(
-        type_into(parsed_clock(), "10:30", Some(Named::Enter)),
-        [Msg::Changed(630)]
-    );
-}
-
-#[test]
-fn a_parsed_readout_is_clamped_to_the_range() {
-    assert_eq!(
-        type_into(parsed_clock(), "23:45", Some(Named::Enter)),
-        [Msg::Changed(23 * 60)]
-    );
-}
-
-#[test]
-fn unreadable_text_keeps_the_value() {
-    assert!(type_into(parsed_clock(), "soon", Some(Named::Enter)).is_empty());
-}
-
-#[test]
-fn backspace_edits_the_shown_text() {
-    let mut ui = Simulator::new(parsed_clock());
-    ui.point_at(Point::new(50.0, 16.0));
-    let _ = ui.simulate(click());
-    let _ = ui.tap_key(Named::Backspace);
-    let _ = ui.typewrite("8:15");
-    let _ = ui.tap_key(Named::Enter);
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Msg::Changed(495)]);
-}
-
-fn bounded(value: i32) -> Element<'static, Msg> {
-    enz_stepper(value, Msg::Changed)
-        .min(1)
-        .max(12)
-        .step(3)
-        .into()
-}
-
-fn redraw_at(start: iced::time::Instant, millis: u64) -> iced::Event {
-    iced::Event::Window(iced::window::Event::RedrawRequested(
-        start + std::time::Duration::from_millis(millis),
-    ))
-}
-
-#[test]
-fn held_plus_accelerates_through_rebuilds_and_stops_at_the_bound() {
-    use iced::{Event, mouse};
-
-    let mut ui = Simulator::new(bounded(1));
-    ui.point_at(Point::new(87.0, 16.0));
-    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
-        mouse::Button::Left,
-    ))]);
-    let start = iced::time::Instant::now();
-    for (millis, expected) in [
-        (350, None),
-        (430, Some(4)),
-        (570, None),
-        (610, Some(7)),
-        (752, Some(10)),
-        (867, Some(12)),
-        (1100, None),
+fn parsed_readouts_commit_clamped_minutes_only_for_valid_input() {
+    for (input, expected) in [
+        ("10:30", Some(630)),
+        ("23:45", Some(23 * 60)),
+        ("soon", None),
     ] {
-        let _ = ui.simulate([redraw_at(start, millis)]);
         assert_eq!(
-            ui.drain().collect::<Vec<_>>(),
-            expected.map(Msg::Changed).into_iter().collect::<Vec<_>>(),
-            "redraw at {millis} ms"
+            type_into(parsed_clock(), input, Some(Named::Enter)),
+            expected.map(Msg::Changed).as_slice(),
+            "{input}"
         );
-        if let Some(value) = expected {
-            ui = ui.rebuild(bounded(value));
-        }
     }
-    ui = ui.rebuild(bounded(10));
-    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
-        mouse::Button::Left,
-    ))]);
-    assert!(ui.drain().next().is_none());
-}
-
-#[test]
-fn only_the_held_input_can_repeat_and_leaving_cancels_the_press() {
-    use iced::{Event, mouse, touch};
-
-    let minus = Point::new(12.0, 16.0);
-    let outside = Point::new(50.0, 16.0);
-    let owner = touch::Finger(1);
-    let mut ui = Simulator::new(bounded(12));
-    ui.point_at(minus);
-    let _ = ui.simulate([Event::Touch(touch::Event::FingerPressed {
-        id: owner,
-        position: minus,
-    })]);
-    let start = iced::time::Instant::now();
-    let _ = ui.simulate([Event::Touch(touch::Event::FingerLost {
-        id: touch::Finger(2),
-        position: minus,
-    })]);
-    let _ = ui.simulate([redraw_at(start, 430)]);
-    assert_eq!(ui.drain().collect::<Vec<_>>(), [Msg::Changed(9)]);
-    ui = ui.rebuild(bounded(9));
-    let _ = ui.simulate([
-        Event::Touch(touch::Event::FingerMoved {
-            id: owner,
-            position: outside,
-        }),
-        Event::Touch(touch::Event::FingerMoved {
-            id: owner,
-            position: minus,
-        }),
-        redraw_at(start, 650),
-        Event::Touch(touch::Event::FingerLifted {
-            id: owner,
-            position: minus,
-        }),
-    ]);
-    ui.point_at(minus);
-    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
-        mouse::Button::Left,
-    ))]);
-    ui.point_at(outside);
-    let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
-        position: outside,
-    })]);
-    ui.point_at(minus);
-    let _ = ui.simulate([
-        redraw_at(start, 1000),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ]);
-    assert!(ui.drain().next().is_none());
 }

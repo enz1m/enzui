@@ -7,7 +7,7 @@ fn durable_activation_due_claim_wins_while_schedule_publish_is_blocked() {
     let gate = Arc::new(BlockGate::default());
     gate.block();
     let scheduler = DurableActivationScheduler::new(
-        DesktopApplicationId::new("org.enzui.Calendar").expect("fixture app id"),
+        DesktopApplicationId::new("dev.enzim.Calendar").expect("fixture app id"),
         fixture.state.clone(),
         BlockingFacility::new(Arc::clone(&platform)).with_publish_gate(Arc::clone(&gate)),
     );
@@ -27,7 +27,7 @@ fn durable_activation_due_claim_wins_while_schedule_publish_is_blocked() {
     gate.wait_entered();
 
     let claimer = DurableActivationScheduler::new(
-        DesktopApplicationId::new("org.enzui.Calendar").expect("fixture app id"),
+        DesktopApplicationId::new("dev.enzim.Calendar").expect("fixture app id"),
         fixture.state.clone(),
         BlockingFacility::new(Arc::clone(&platform)),
     );

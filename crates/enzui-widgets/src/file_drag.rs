@@ -59,15 +59,28 @@ pub fn enz_data_drag_source<'a, Message>(
 /// finishes. A temporary directory can own named attachment exports here.
 pub struct PreparedFiles {
     pub(crate) paths: Vec<PathBuf>,
+    #[cfg(feature = "portal-dbus")]
+    pub(crate) portal_only: bool,
     _owner: Box<dyn Send>,
 }
 
 impl PreparedFiles {
+    /// Offer only a read-only portal transfer for these private files.
+    /// The drag is cancelled if the portal cannot export them.
+    #[cfg(feature = "portal-dbus")]
+    #[must_use]
+    pub fn portal_only(mut self) -> Self {
+        self.portal_only = true;
+        self
+    }
+
     /// Retain `owner` for the complete native source lifetime.
     #[must_use]
     pub fn owned(paths: Vec<PathBuf>, owner: impl Send + 'static) -> Self {
         Self {
             paths,
+            #[cfg(feature = "portal-dbus")]
+            portal_only: false,
             _owner: Box::new(owner),
         }
     }

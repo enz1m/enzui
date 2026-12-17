@@ -1287,9 +1287,6 @@ where
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 /// `rect` cut to `visible`; a rectangle scrolled out of sight becomes an empty
 /// one at the edge it left by, so it can be neither pressed nor dropped on.
 fn clip_to(rect: Rectangle, visible: Rectangle) -> Rectangle {

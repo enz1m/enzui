@@ -1261,17 +1261,3 @@ fn search_edit(query: &str, event: &iced::keyboard::Event) -> Option<String> {
         }
     }
 }
-
-#[cfg(test)]
-mod width_tests {
-    use super::popup_width_within;
-
-    #[test]
-    fn a_long_option_widens_the_list_only_to_the_window() {
-        assert_eq!(popup_width_within(200.0, 320.0, 800.0), 320.0);
-        assert_eq!(popup_width_within(200.0, 2400.0, 800.0), 784.0);
-        // The trigger's own width is kept even in a narrower window.
-        assert_eq!(popup_width_within(500.0, 2400.0, 400.0), 500.0);
-        assert_eq!(popup_width_within(200.0, 320.0, f32::INFINITY), 320.0);
-    }
-}

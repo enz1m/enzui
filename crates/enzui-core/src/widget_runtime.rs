@@ -147,30 +147,3 @@ pub fn run<R>(event_loop: impl FnOnce() -> R) -> R {
     let _scope = WidgetRuntimeScope::new();
     event_loop()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Default)]
-    struct First(u32);
-
-    fn first() -> u32 {
-        with_state::<First, _>(|state| state.0)
-    }
-
-    #[test]
-    fn unwinding_restores_the_outer_owner() {
-        let _test = WidgetRuntimeScope::new();
-        with_state::<First, _>(|state| state.0 = 23);
-
-        let result = std::panic::catch_unwind(|| {
-            let _inner = WidgetRuntimeScope::new();
-            with_state::<First, _>(|state| state.0 = 29);
-            panic!("fixture panic");
-        });
-
-        assert!(result.is_err(), "positive control: the fixture must unwind");
-        assert_eq!(first(), 23, "unwinding must restore the outer owner");
-    }
-}

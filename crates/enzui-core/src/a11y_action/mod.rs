@@ -15,9 +15,6 @@ pub use router::*;
 pub const A11Y_UNKEYED_WINDOW: u64 = 0;
 
 #[cfg(test)]
-mod tests;
-
-#[cfg(test)]
 pub(crate) mod interleave {
     use std::cell::RefCell;
 

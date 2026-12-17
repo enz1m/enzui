@@ -386,6 +386,38 @@ struct SourceShared {
     windows: Mutex<Vec<(u64, iced::advanced::shell::Waker)>>,
 }
 
+struct WindowRegistration {
+    source: std::sync::Weak<SourceShared>,
+    instance: u64,
+}
+
+impl WindowRegistration {
+    fn matches(&self, source: &ExternalFrameSource) -> bool {
+        std::ptr::eq(self.source.as_ptr(), Arc::as_ptr(&source.shared))
+    }
+}
+
+fn take_waker(
+    windows: &mut Vec<(u64, iced::advanced::shell::Waker)>,
+    instance: u64,
+) -> Option<iced::advanced::shell::Waker> {
+    let at = windows.iter().position(|(id, _)| *id == instance)?;
+    Some(windows.remove(at).1)
+}
+
+impl Drop for WindowRegistration {
+    fn drop(&mut self) {
+        if let Some(source) = self.source.upgrade() {
+            // A waker destructor can call back into this source.
+            let _removed = source
+                .windows
+                .lock()
+                .ok()
+                .and_then(|mut windows| take_waker(&mut windows, self.instance));
+        }
+    }
+}
+
 impl std::fmt::Debug for ExternalFrameSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ExternalFrameSource")
@@ -503,12 +535,12 @@ impl ExternalFrameSource {
         self.shared.taken.load(std::sync::atomic::Ordering::Acquire) != self.published()
     }
 
-    /// Wakes `waker` on each publish for the widget `instance`.
     fn register(&self, instance: u64, waker: &iced::advanced::shell::Waker) {
-        if let Ok(mut windows) = self.shared.windows.lock() {
-            windows.retain(|(widget, _)| *widget != instance);
+        let _replaced = self.shared.windows.lock().ok().and_then(|mut windows| {
+            let old = take_waker(&mut windows, instance);
             windows.push((instance, waker.clone()));
-        }
+            old
+        });
     }
 }
 

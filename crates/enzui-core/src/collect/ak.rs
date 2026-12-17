@@ -409,6 +409,10 @@ impl SemanticsCollector {
                     ));
                 }
                 nodes.extend(runs);
+            } else if cn.semantics.multiline {
+                // Without its full text in the tree, a character edit would
+                // splice the bounded value prefix and drop the rest.
+                node.remove_action(accesskit::Action::SetValue);
             }
             if !node_children.is_empty() {
                 node.set_children(node_children);

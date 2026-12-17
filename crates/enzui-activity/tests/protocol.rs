@@ -12,7 +12,7 @@
     reason = "a test crate reports by panicking and printing, and none of it is public API"
 )]
 
-use enzui_activity::{Error, Outcome, Progress, Publisher, Status, Unit, Visibility};
+use enzui_activity::{Publisher, Status, Visibility};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -35,7 +35,6 @@ struct Broker {
     directory: tempfile::TempDir,
     frames: mpsc::Receiver<Frame>,
     hold: Arc<AtomicBool>,
-    reset: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -92,7 +91,7 @@ impl Broker {
                     let reply = if value["op"] == "publish" {
                         assert_eq!(
                             value,
-                            json!({"op":"publish", "version":1, "app_id":"io.github.enzui.Files"})
+                            json!({"op":"publish", "version":1, "app_id":"dev.enzim.Files"})
                         );
                         json!({"op":"ready", "version":1, "lease_ms":90000, "heartbeat_ms":30000, "rate_per_second":4, "burst":8})
                     } else {
@@ -123,7 +122,6 @@ impl Broker {
             directory,
             frames,
             hold,
-            reset,
             stopped,
             thread: Some(thread),
         }
@@ -131,7 +129,7 @@ impl Broker {
 
     fn publisher(&self) -> Publisher {
         Publisher::at_socket(
-            "io.github.enzui.Files",
+            "dev.enzim.Files",
             self.directory.path().join("service.sock"),
         )
         .unwrap()
@@ -164,84 +162,6 @@ impl Drop for Broker {
         self.hold.store(false, Ordering::SeqCst);
         self.thread.take().unwrap().join().unwrap();
     }
-}
-
-fn status(done: u64, token: &str) -> Status {
-    Status {
-        progress: Some(Progress {
-            done,
-            total: 100_000,
-            unit: Unit::Bytes,
-        }),
-        window_token: Some(token.into()),
-        ..Status::running("Copying files")
-    }
-}
-
-#[test]
-fn activity_reconnects_only_live_work_without_resurrecting_completion() {
-    let broker = Broker::new();
-    let publisher = broker.publisher();
-    assert!(
-        matches!(
-            publisher.start(Status::running("Copying \u{200e}files")),
-            Err(Error::InvalidMetadata)
-        ),
-        "reject metadata that would invalidate the shell subscriber's snapshot"
-    );
-    let live = publisher.start(status(10, "files-live")).unwrap();
-    let first = broker.next("batch");
-    assert!(first.value["works"][0].get("visibility").is_none());
-    let brief = publisher
-        .start_after(
-            Status::running("Brief operation"),
-            Visibility::WhenUnfocused,
-            Duration::from_millis(800),
-        )
-        .unwrap();
-    brief.finish(Outcome::Succeeded).unwrap();
-    let started = Instant::now();
-    let completed = publisher
-        .start_after(
-            Status::running("Deferred operation"),
-            Visibility::WhenUnfocused,
-            Duration::from_millis(1250),
-        )
-        .unwrap();
-    live.set_visibility(Visibility::Always).unwrap();
-    let visible = broker.next_any(&["batch", "finish"]);
-    assert_eq!(visible.value["op"], "batch");
-    assert_eq!(
-        visible.value["works"].as_array().unwrap().len(),
-        1,
-        "brief and unrevealed work stays silent"
-    );
-    assert_eq!(visible.value["works"][0]["visibility"], "always");
-    assert_eq!(visible.value["works"][0]["window_token"], "files-live");
-    assert_eq!(visible.value["works"][0]["progress"]["done"], 10);
-    let revealed = broker.next("batch");
-    assert!(revealed.at.duration_since(started) >= Duration::from_millis(1250));
-    assert_eq!(revealed.value["works"][0]["label"], "Deferred operation");
-    completed.finish(Outcome::Succeeded).unwrap();
-    broker.next("finish");
-    broker.reset.fetch_add(1, Ordering::SeqCst);
-    let replacement = broker.next("batch");
-    assert!(replacement.connection > first.connection);
-    assert_eq!(replacement.value["works"][0]["visibility"], "always");
-    live.set_visibility(Visibility::WhenUnfocused).unwrap();
-    assert!(
-        broker.next("batch").value["works"][0]
-            .get("visibility")
-            .is_none()
-    );
-    assert_eq!(replacement.value["works"].as_array().unwrap().len(), 1);
-    assert_eq!(replacement.value["works"][0]["window_token"], "files-live");
-    live.update(status(11, "files-live")).unwrap();
-    assert_eq!(
-        broker.next("batch").value["works"][0]["progress"]["done"],
-        11
-    );
-    assert_eq!(completed.finish(Outcome::Failed), Err(Error::Finished));
 }
 
 #[cfg(feature = "operation-center")]

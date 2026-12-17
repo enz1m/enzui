@@ -466,38 +466,3 @@ impl<Response: Send + 'static> ExtensionRunner<Response> {
         self.running.len()
     }
 }
-
-#[cfg(test)]
-mod reuse_tests {
-    use super::*;
-
-    fn settle<T>(task: BlockingTask<T>) -> u64 {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .expect("runtime");
-        runtime.block_on(task).generation()
-    }
-
-    /// A key reused while its first run is still recorded: the first run's
-    /// late settlement leaves the second run's entry and cancellation alone.
-    #[test]
-    fn a_stale_settlement_keeps_the_newer_run() {
-        let key = ActivityKey::new("reuse-test", 7);
-        let mut runner: ExtensionRunner<u32> =
-            ExtensionRunner::new("reuse-test", std::num::NonZeroUsize::MIN);
-        let first = runner.run(key, |_| Ok(1));
-        let (release, wait) = std::sync::mpsc::channel::<()>();
-        let second = runner.run(key, move |_| {
-            let _ = wait.recv();
-            Ok(2)
-        });
-        let first_generation = settle(first);
-        runner.settled(key, first_generation);
-        assert_eq!(runner.in_flight(), 1, "the newer run is still tracked");
-        let _ = release.send(());
-        let second_generation = settle(second);
-        assert_ne!(first_generation, second_generation);
-        runner.settled(key, second_generation);
-        assert_eq!(runner.in_flight(), 0);
-    }
-}

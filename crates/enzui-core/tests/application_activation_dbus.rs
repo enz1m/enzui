@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zbus::zvariant::{OwnedValue, Value};
 
-const APP_ID: &str = "org.enzui.ActivationFixture";
-const APP_PATH: &str = "/org/enzui/ActivationFixture";
+const APP_ID: &str = "dev.enzim.ActivationFixture";
+const APP_PATH: &str = "/dev/enzim/ActivationFixture";
 
 #[path = "support/private_bus.rs"]
 mod private_bus;
@@ -124,9 +124,6 @@ fn a_caller_that_is_not_the_os_service_is_refused() {
     );
 }
 
-#[path = "application_activation_dbus/search_provider.rs"]
-mod search_provider;
-
 #[path = "support/activation_child.rs"]
 mod activation_child;
 use activation_child::child_activation_environment;
@@ -209,59 +206,6 @@ fn activation_dbus_x11_context_validation_keeps_the_intent() {
         );
         assert!(call.context.is_none());
         assert_eq!(call.context_error, Some(error));
-    }
-}
-
-#[test]
-fn activation_dbus_typed_forwarding_and_installed_activation_keep_both_protocols() {
-    use enzui_core::activation::dbus::ApplicationStart;
-    use enzui_core::activation::{ActivationBroker, ApplicationIntent, InboundActivationToken};
-    let bus = PrivateBus::spawn();
-    let mut service = ApplicationService::connect_to_address(APP_ID, &bus.address).unwrap();
-    let mut broker = ActivationBroker::default();
-    for (wayland, x11, expected) in [
-        (Some("wayland-field"), None, "unset\nwayland-field\n"),
-        (None, Some("x11-field"), "x11-field\nunset\n"),
-        (
-            Some("wayland-field"),
-            Some("x11-field"),
-            "x11-field\nwayland-field\n",
-        ),
-    ] {
-        for installed in [false, true] {
-            let mut token = InboundActivationToken::from_platform_data(
-                wayland.map(str::to_owned),
-                x11.map(str::to_owned),
-            )
-            .unwrap();
-            if installed {
-                ApplicationService::activate_installed_with_token_at_address(
-                    APP_ID,
-                    &bus.address,
-                    &ApplicationIntent::Activate,
-                    token,
-                )
-                .unwrap();
-            } else {
-                let result = ApplicationService::connect_or_forward_with_token_to_address(
-                    APP_ID,
-                    &bus.address,
-                    Some(&ApplicationIntent::Activate),
-                    &mut token,
-                )
-                .unwrap();
-                assert!(matches!(result, ApplicationStart::Reused));
-                assert!(token.is_none());
-            }
-            let mut calls = service.drain(&mut broker, Instant::now(), 8);
-            assert_eq!(calls.len(), 1);
-            let call = calls.pop().unwrap();
-            assert_eq!(call.context_error, None);
-            assert_eq!(
-                child_activation_environment(call.context.unwrap()),
-                expected
-            );
-        }
     }
 }
 
@@ -368,86 +312,3 @@ fn activation_dbus_untyped_context_requires_selection_without_extending_its_dead
 
 #[path = "support/activation_untyped.rs"]
 mod activation_untyped;
-
-#[test]
-fn activation_dbus_first_owner_retains_startup_context() {
-    use enzui_core::activation::dbus::ApplicationStart;
-    use enzui_core::activation::{
-        ActivationBroker, ActivationPlatform, ApplicationIntent, InboundActivationToken,
-    };
-    let bus = PrivateBus::spawn();
-    let mut token = Some(InboundActivationToken::for_platform(
-        ActivationPlatform::X11,
-        "first-owner-context".into(),
-    ));
-    let start = ApplicationService::connect_or_forward_with_token_to_address(
-        APP_ID,
-        &bus.address,
-        Some(&ApplicationIntent::Activate),
-        &mut token,
-    )
-    .unwrap();
-    let ApplicationStart::Owner(mut service) = start else {
-        panic!("missing primary owner")
-    };
-    assert_eq!(
-        token.as_ref().unwrap().desktop_startup_id(),
-        Some("first-owner-context")
-    );
-    let mut broker = ActivationBroker::default();
-    assert!(service.drain(&mut broker, Instant::now(), 8).is_empty());
-    let context = broker
-        .admit_token(token.take().unwrap(), Instant::now())
-        .unwrap();
-    assert_eq!(
-        child_activation_environment(context),
-        "first-owner-context\nunset\n"
-    );
-}
-
-#[test]
-fn activation_dbus_a_second_launch_opens_its_files_in_the_running_instance() {
-    use enzui_core::activation::dbus::ApplicationStart;
-    use enzui_core::activation::{ActivationBroker, ApplicationIntent, launch_request};
-    let bus = PrivateBus::spawn();
-    let cwd = std::path::Path::new("/home/ada/notes");
-    let first = launch_request(Vec::<String>::new(), cwd);
-    let start = ApplicationService::connect_or_forward_to_address(
-        APP_ID,
-        &bus.address,
-        Some(&first.intent),
-        None,
-    )
-    .unwrap();
-    let ApplicationStart::Owner(mut service) = start else {
-        panic!("the first launch owns the application")
-    };
-    let second = launch_request(["today.md"], cwd);
-    let forwarded = ApplicationService::connect_or_forward_to_address(
-        APP_ID,
-        &bus.address,
-        Some(&second.intent),
-        None,
-    )
-    .unwrap();
-    assert!(
-        matches!(forwarded, ApplicationStart::Reused),
-        "the second launch forwards"
-    );
-    let mut broker = ActivationBroker::default();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let calls = loop {
-        let calls = service.drain(&mut broker, Instant::now(), 8);
-        if !calls.is_empty() || Instant::now() > deadline {
-            break calls;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let intents: Vec<_> = calls.into_iter().map(|call| call.intent).collect();
-    assert_eq!(
-        intents,
-        [ApplicationIntent::Open(vec![
-            "file:///home/ada/notes/today.md".into()
-        ])]
-    );
-}

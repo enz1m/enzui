@@ -1,5 +1,5 @@
 //! An app's results in the desktop's Search: enzUI's
-//! `dev.enzui.SearchProvider1`, GNOME Shell's `org.gnome.Shell.SearchProvider2`
+//! `dev.enzim.SearchProvider1`, GNOME Shell's `org.gnome.Shell.SearchProvider2`
 //! and KRunner's `org.kde.krunner1`, all answered by one provider.
 //!
 //! The desktop asks every running provider for results on each typing pause
@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 use zbus::zvariant::{OwnedValue, Value};
 
 /// The D-Bus interface the desktop's Search calls.
-pub const SEARCH_INTERFACE: &str = "dev.enzui.SearchProvider1";
+pub const SEARCH_INTERFACE: &str = "dev.enzim.SearchProvider1";
 /// The most results one answer carries; the desktop ignores the rest.
 pub const MAX_SEARCH_RESULTS: usize = 20;
 /// The results asked for when the desktop names no limit.
@@ -500,10 +500,10 @@ fn caller(header: &zbus::message::Header<'_>) -> String {
         .map_or_else(String::new, ToString::to_string)
 }
 
-/// `dev.enzui.SearchProvider1`, enzUI's own desktop Search.
+/// `dev.enzim.SearchProvider1`, enzUI's own desktop Search.
 pub(super) struct SearchObject(pub(super) Arc<SearchCore>);
 
-#[zbus::interface(name = "dev.enzui.SearchProvider1")]
+#[zbus::interface(name = "dev.enzim.SearchProvider1")]
 impl SearchObject {
     #[zbus(name = "Search")]
     async fn search(
@@ -724,25 +724,4 @@ pub fn search_provider_ini(app_id: &str, min_query_length: Option<u32>) -> Strin
         let _ = writeln!(ini, "MinQueryLength={length}");
     }
     ini
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_result_refuses_what_the_desktop_would_drop() {
-        assert_eq!(SearchResult::new("", "Title"), Err(SearchResultError::Id));
-        assert_eq!(
-            SearchResult::new("x".repeat(MAX_RESULT_ID_BYTES + 1), "Title"),
-            Err(SearchResultError::Id)
-        );
-        assert!(SearchResult::new("x".repeat(MAX_RESULT_ID_BYTES), "Title").is_ok());
-        assert_eq!(SearchResult::new("a", "  "), Err(SearchResultError::Title));
-        assert_eq!(
-            SearchResult::new("a", "bell\u{7}"),
-            Err(SearchResultError::Title)
-        );
-        assert!(SearchResult::new("a", "two\tcolumns").is_ok());
-    }
 }

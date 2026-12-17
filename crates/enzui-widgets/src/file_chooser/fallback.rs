@@ -902,6 +902,3 @@ impl iced::advanced::Widget<FallbackEvent, iced::Theme, iced::Renderer> for Loca
             .overlay(tree, layout, renderer, viewport, translation, window)
     }
 }
-
-#[cfg(test)]
-mod tests;

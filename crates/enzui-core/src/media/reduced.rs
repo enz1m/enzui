@@ -50,6 +50,7 @@ impl Reduced {
 
     pub(super) fn apply_event(&mut self, kind: &MediaEventKind) {
         match kind {
+            MediaEventKind::SourceAdvanced { .. } => {}
             MediaEventKind::SourceReady {
                 capabilities,
                 duration,

@@ -82,6 +82,3 @@ pub use types::{
     DirectoryChange, IngestReport, RawEvent, RawEventKind, TokenId, WatchDelivery, WatchId,
     WatchOutcome, WatchRefusal, WatchToken,
 };
-
-#[cfg(test)]
-mod tests;

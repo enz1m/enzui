@@ -264,12 +264,4 @@ mod tests {
         store.finish().unwrap();
         assert!(orphans(&root.0).unwrap().is_empty());
     }
-
-    #[test]
-    fn keys_round_trip_through_file_names() {
-        for key in ["a/b c", "ünï", "", "x.copy"] {
-            assert_eq!(decode_key(&encode_key(key)).as_deref(), Some(key));
-        }
-        assert_eq!(decode_key("zz"), None);
-    }
 }

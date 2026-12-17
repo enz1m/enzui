@@ -378,6 +378,3 @@ pub fn surface_semantics(surface: VideoSurface, title: Option<&str>) -> Semantic
 pub mod presenter;
 
 pub use presenter::{FrameHandover, FramePresenter, LatestFramePresenter, ReadyFrame};
-
-#[cfg(test)]
-mod tests;

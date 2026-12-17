@@ -642,7 +642,9 @@ impl ThemeIntegration {
                 shared.watch_error = diagnostic;
             }
             ThemeEvent::Desktop(settings) => {
-                shared.runtime.set_desktop_document(settings.shared_theme.clone());
+                shared
+                    .runtime
+                    .set_desktop_document(settings.shared_theme.clone());
                 let _ = text_scale::publish(shared.runtime.text_scale());
                 let _ = shared.runtime.set_platform_accent(settings.accent);
                 let high_contrast = settings.high_contrast();
@@ -954,9 +956,6 @@ impl ThemeIntegration {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 // Portal settings carry live desktop choices; files cover desktops without font keys.
 fn watched_desktop_fonts() -> DesktopFontFeed {

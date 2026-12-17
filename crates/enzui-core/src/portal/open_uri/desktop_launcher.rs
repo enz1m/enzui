@@ -488,6 +488,3 @@ fn show_items(file_uri: &str, startup_id: &str) -> bool {
 fn show_items(_file_uri: &str, _startup_id: &str) -> bool {
     false
 }
-
-#[cfg(test)]
-mod tests;

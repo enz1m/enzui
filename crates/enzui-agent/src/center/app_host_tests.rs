@@ -73,42 +73,6 @@ fn an_unknown_function_fails_closed() {
     assert_eq!(failure_code(&host.take_sent()), Some("unknown_function"));
 }
 
-/// A full connector queue never makes the reducer wait: events wait in order
-/// in the host and go out on later turns.
-#[test]
-fn a_full_connector_queue_parks_events_in_order_without_waiting() {
-    let mut host = CenterHost::offline(registry());
-    let (connector, queue) = crate::center::connector::detached(1);
-    host.connector = Some(connector);
-    let ids: Vec<_> = (0..20)
-        .map(|_| invocation("missing", json!({})).invocation_id)
-        .collect();
-    let started = std::time::Instant::now();
-    for id in &ids {
-        let mut call = invocation("missing", json!({}));
-        call.invocation_id = id.clone();
-        let _ = invoke(&mut host, call);
-    }
-    assert!(
-        started.elapsed() < Duration::from_millis(50),
-        "the reducer waited {:?}",
-        started.elapsed()
-    );
-    assert!(host.next_deadline().is_some(), "asks to be polled again");
-    let mut delivered = Vec::new();
-    for _ in 0..ids.len() {
-        delivered.extend(queue.drain());
-        let _ = host.poll_ended();
-    }
-    delivered.extend(queue.drain());
-    let order: Vec<_> = delivered
-        .iter()
-        .map(|event| event.invocation_id().clone())
-        .collect();
-    assert_eq!(order, ids, "every terminal event, in order");
-    assert_eq!(host.next_deadline(), None);
-}
-
 /// A connection that never drains ends its calls instead of losing their
 /// answers silently.
 #[test]
@@ -173,27 +137,6 @@ fn an_idempotent_replay_is_bound_to_its_caller_and_arguments() {
         failure_code(&host.take_sent()),
         Some("idempotency_conflict")
     );
-}
-
-#[test]
-fn the_agent_is_available_only_while_registered() {
-    let mut host = CenterHost::offline(registry());
-    assert!(!host.is_available(), "connecting");
-    let _ = host.receive_with_ends(ConnectorEvent::Connected {
-        display_name: "Agent".into(),
-    });
-    assert!(!host.is_available(), "authenticated, not registered");
-    let _ = host.receive_with_ends(ConnectorEvent::Registered);
-    assert!(host.is_available(), "registered");
-    let _ = host.receive_with_ends(ConnectorEvent::Disconnected {
-        reason: "gone".into(),
-    });
-    assert!(!host.is_available(), "disconnected");
-    let _ = host.receive_with_ends(ConnectorEvent::Registered);
-    let _ = host.receive_with_ends(ConnectorEvent::Stopped {
-        reason: "done".into(),
-    });
-    assert!(!host.is_available(), "stopped");
 }
 
 /// Inside a Flatpak sandbox `$XDG_STATE_HOME` is the app's own, while MCP

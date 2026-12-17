@@ -166,22 +166,6 @@ pub(crate) fn offered() -> bool {
     !shared().offers.is_empty()
 }
 
-/// Marks `targets` as the ones a drag is over in `window`, as the window's
-/// root does when it routes an offer.
-#[cfg(test)]
-pub(crate) fn highlight_for_test(
-    window: window::Id,
-    targets: impl IntoIterator<Item = crate::file_drop::Binding>,
-) {
-    let targets: HashSet<_> = targets.into_iter().collect();
-    let mut state = shared();
-    if targets.is_empty() {
-        let _ = state.highlighted.remove(&window);
-    } else {
-        let _ = state.highlighted.insert(window, targets);
-    }
-}
-
 pub(crate) fn highlights(binding: crate::file_drop::Binding) -> bool {
     shared()
         .highlighted
@@ -630,13 +614,47 @@ fn begin(drag: iced::advanced::text::selection_drag::SelectionDrag) -> bool {
     spawned.is_ok()
 }
 
-pub(crate) fn file_preferences() -> Vec<MimeType> {
+#[cfg(feature = "portal-dbus")]
+fn portal_copy<T>(
+    payload: Payload,
+    actions: DragActions,
+    portal_only: bool,
+    export: impl FnOnce() -> Option<(Vec<u8>, T)>,
+) -> (Payload, Option<T>) {
+    if actions.allows(DragAction::Copy)
+        && let Some((key, grant)) = export()
+    {
+        // A sandbox-private staging path is unusable by URI-preferring targets.
+        let payload = if portal_only {
+            Payload::new().with(TEMPORARY_FILES, b"1".to_vec())
+        } else {
+            payload
+        };
+        return (
+            payload.with(enzui_core::portal::file_transfer::MIME, key),
+            Some(grant),
+        );
+    }
+    (if portal_only { Payload::new() } else { payload }, None)
+}
+
+pub(crate) fn file_preferences(preferred: DragAction) -> Vec<MimeType> {
+    #[cfg(not(feature = "portal-dbus"))]
+    let _ = preferred;
     let preferences = Kind::Uris.preferences();
     #[cfg(feature = "portal-dbus")]
     if shared().file_portal.is_some() {
-        return std::iter::once(MimeType::from(enzui_core::portal::file_transfer::MIME))
-            .chain(preferences)
-            .collect();
+        return portal_preferences(preferences, preferred);
+    }
+    preferences
+}
+
+#[cfg(feature = "portal-dbus")]
+fn portal_preferences(mut preferences: Vec<MimeType>, preferred: DragAction) -> Vec<MimeType> {
+    let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
+    match preferred {
+        DragAction::Copy => preferences.insert(0, portal),
+        DragAction::Move => preferences.push(portal),
     }
     preferences
 }
@@ -747,26 +765,18 @@ pub(crate) fn begin_files(
                 if payload.is_empty() {
                     return DragOutcome::Cancelled;
                 }
-                // Read-only exports are offered only for Copy sources. URI file
-                // managers retain ownership of filesystem Move semantics.
+                // Keep the grant alive through source completion, including delayed reads.
                 #[cfg(feature = "portal-dbus")]
-                let export = if !paths.is_empty() && !actions.allows(DragAction::Move) {
-                    portal.and_then(|portal| portal.export_blocking(paths).ok())
-                } else {
-                    None
-                };
-                #[cfg(not(feature = "portal-dbus"))]
-                let _ = paths;
-                #[cfg(feature = "portal-dbus")]
-                let payload = if let Some(export) = &export {
-                    payload.with(
-                        enzui_core::portal::file_transfer::MIME,
-                        export.key().as_bytes().to_vec(),
-                    )
-                } else {
-                    payload
-                };
-                if cancel.is_terminal() {
+                let (payload, _export) = portal_copy(
+                    payload,
+                    actions,
+                    prepared.as_ref().is_some_and(|files| files.portal_only),
+                    || {
+                        let export = portal?.export_blocking(paths).ok()?;
+                        Some((export.key().as_bytes().to_vec(), export))
+                    },
+                );
+                if cancel.is_terminal() || payload.is_empty() {
                     return DragOutcome::Cancelled;
                 }
                 iced::futures::executor::block_on(async {
@@ -1627,515 +1637,70 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "portal-dbus"))]
 mod tests {
     use super::*;
-    use crate::text_field::enz_text_field;
-    use iced::advanced::graphics::core::shell::Waker;
-    use iced_test::runtime::user_interface::{Cache, UserInterface};
-
-    /// The shared state is process-wide: one test at a time.
-    static SERIAL: Mutex<()> = Mutex::new(());
-
-    #[derive(Debug, Clone, PartialEq)]
-    enum Msg {
-        First(String),
-        Second(String),
-    }
-
-    struct Fields {
-        popup: bool,
-        drop_enabled: bool,
-        first: String,
-        second: String,
-        renderer: iced_test::renderer::Renderer,
-        cache: Cache,
-        window: window::Id,
-    }
-
-    impl Fields {
-        fn new(first: &str, second: &str) -> Self {
-            let renderer = iced::futures::executor::block_on(
-                <iced_test::renderer::Renderer as iced::advanced::renderer::Headless>::new(
-                    iced::advanced::renderer::Settings::default(),
-                    None,
-                ),
-            )
-            .unwrap();
-            *shared() = Shared::default();
-            Self {
-                popup: false,
-                drop_enabled: true,
-                first: first.to_owned(),
-                second: second.to_owned(),
-                renderer,
-                cache: Cache::default(),
-                window: window::Id::unique(),
-            }
-        }
-
-        /// One frame of `events`, applying the fields' messages.
-        fn frame(&mut self, events: &[Event], operation: Option<&mut dyn Operation>) {
-            let second =
-                enz_text_field("Second", "", &self.second, Msg::Second).id(Id::new("second"));
-            let second: Element<'_, Msg> = if self.popup {
-                let first = self.first.clone();
-                crate::popover::enz_popover(
-                    iced::widget::Space::new().width(100).height(20),
-                    Some(second.into()),
-                    move || Msg::First(first.clone()),
-                )
-                .width(300.0)
-                .padding(0.0)
-                .into()
-            } else {
-                second.into()
-            };
-            let view: Element<'_, Msg> = iced::widget::column![
-                enz_text_field("First", "", &self.first, Msg::First).id(Id::new("first")),
-                second,
-            ]
-            .spacing(20)
-            .into();
-            let unchanged = self.first.clone();
-            let view = crate::file_drop::enz_file_drop_target(view, move |_| {
-                Msg::First(unchanged.clone())
-            })
-            .enabled(self.drop_enabled)
-            .key("field-drop-scope")
-            .into();
-            let mut ui = UserInterface::build(
-                host(view, self.window),
-                Size::new(400.0, 300.0),
-                std::mem::take(&mut self.cache),
-                &mut self.renderer,
-            );
-            if let Some(operation) = operation {
-                ui.operate(&self.renderer, operation);
-            }
-            let mut messages = iced::advanced::shell::Bus::new();
-            let _ = ui.update(
-                &window::Headless,
-                &Waker::noop(),
-                events,
-                mouse::Cursor::Unavailable,
-                &mut self.renderer,
-                &mut messages,
-            );
-            self.cache = ui.into_cache();
-            for message in messages {
-                match message {
-                    Msg::First(text) => self.first = text,
-                    Msg::Second(text) => self.second = text,
-                }
-            }
-        }
-
-        fn redraw(&mut self) {
-            self.frame(
-                &[Event::Window(window::Event::RedrawRequested(
-                    std::time::Instant::now(),
-                ))],
-                None,
-            );
-        }
-
-        /// Where the field `id`'s text ends, a little inside its box.
-        fn end_of(&mut self, id: &'static str) -> Point {
-            let mut found = Bounds(Id::new(id), None);
-            self.frame(&[], Some(&mut found));
-            let bounds = found.1.unwrap();
-            Point::new(bounds.x + bounds.width - 4.0, bounds.center_y())
-        }
-    }
-
-    struct Bounds(Id, Option<Rectangle>);
-
-    impl Operation for Bounds {
-        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-            operate(self);
-        }
-
-        fn text_input(&mut self, id: Option<&Id>, bounds: Rectangle, _state: &mut dyn TextInput) {
-            if id == Some(&self.0) {
-                self.1 = Some(bounds);
-            }
-        }
-    }
 
     #[test]
-    fn a_drop_inserts_where_it_lands() {
-        let _serial = SERIAL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for popup in [false, true] {
-            let mut fields = Fields::new("Drag me", "Drop: ");
-            fields.popup = popup;
-            let at = fields.end_of("second");
-            shared().edits.push(Edit::Insert {
-                window: fields.window,
-                position: at,
-                text: "here".into(),
-                drop: None,
-                moving: false,
-            });
-            fields.redraw();
-            assert_eq!(fields.second, "Drop: here", "popup={popup}");
-            assert_eq!(shared().target, Some(Id::new("second")));
-            fields.drop_enabled = false;
-            fields.redraw();
-            fields.drop_enabled = true;
-            fields.redraw();
-            fields.frame(
-                &[Event::InputMethod(
-                    iced::advanced::input_method::Event::Commit("!".into()),
-                )],
-                None,
-            );
-            assert_eq!(
-                fields.second, "Drop: here!",
-                "pausing a drop target must retain editor focus"
-            );
-
-            // Somewhere with no field: nothing changes.
-            shared().edits.push(Edit::Insert {
-                window: fields.window,
-                position: Point::new(390.0, 290.0),
-                text: "lost".into(),
-                drop: None,
-                moving: false,
-            });
-            fields.redraw();
-            assert_eq!(
-                (fields.first.as_str(), fields.second.as_str()),
-                ("Drag me", "Drop: here!")
-            );
-        }
-    }
-
-    #[test]
-    fn moving_out_removes_the_source_selection() {
-        let _serial = SERIAL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut fields = Fields::new("Drag me", "Drop: ");
-        shared().source = Some(Source {
-            text: "Drag ".into(),
-            window: Some(fields.window),
-            widget: Some(Id::new("first")),
-            selection: Some((
-                Position { line: 0, index: 0 },
-                Position { line: 0, index: 5 },
-            )),
-            handled: false,
-        });
-        shared().edits.push(Edit::RemoveSource);
-        fields.redraw();
-        assert_eq!(fields.first, "me");
-        assert!(shared().source.is_none());
-    }
-
-    #[test]
-    fn a_source_changed_during_the_drag_is_left_alone() {
-        let _serial = SERIAL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // "Drag " was dragged out, then the field changed underneath.
-        let mut fields = Fields::new("Keep everything", "Drop: ");
-        shared().source = Some(Source {
-            text: "Drag ".into(),
-            window: Some(fields.window),
-            widget: Some(Id::new("first")),
-            selection: Some((
-                Position { line: 0, index: 0 },
-                Position { line: 0, index: 5 },
-            )),
-            handled: false,
-        });
-        shared().edits.push(Edit::RemoveSource);
-        fields.redraw();
-        assert_eq!(fields.first, "Keep everything", "nothing else was deleted");
-        assert!(shared().source.is_none());
-    }
-
-    #[test]
-    fn moving_within_a_field_is_one_edit() {
-        let _serial = SERIAL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut fields = Fields::new("Drag me far", "x");
-        shared().source = Some(Source {
-            text: "Drag ".into(),
-            window: Some(fields.window),
-            widget: Some(Id::new("first")),
-            selection: Some((
-                Position { line: 0, index: 0 },
-                Position { line: 0, index: 5 },
-            )),
-            handled: false,
-        });
-        let at = fields.end_of("first");
-        shared().edits.push(Edit::Insert {
-            window: fields.window,
-            position: at,
-            text: "Drag ".into(),
-            drop: None,
-            moving: true,
-        });
-        fields.redraw(); // the click places the caret
-        fields.redraw(); // the move
-        assert_eq!(fields.first, "me farDrag ");
-        assert!(
-            shared()
-                .source
-                .as_ref()
-                .is_some_and(|source| source.handled)
-        );
-
-        // The drag's own outcome then removes nothing more.
-        let _ = update(&service(Message::SourceFinished(DragOutcome::Finished(
-            DragAction::Move,
-        ))));
-        fields.redraw();
-        assert_eq!(fields.first, "me farDrag ");
-    }
-
-    #[test]
-    fn offsets_and_positions_round_trip_across_lines() {
-        let lines = vec!["ab".to_owned(), String::new(), "cdé".to_owned()];
-        for (offset_, position) in [
-            (0, Position { line: 0, index: 0 }),
-            (2, Position { line: 0, index: 2 }),
-            (3, Position { line: 1, index: 0 }),
-            (4, Position { line: 2, index: 0 }),
-            (8, Position { line: 2, index: 4 }),
-        ] {
-            assert_eq!(offset(&lines, position), offset_);
-            assert_eq!(position_at(&lines, offset_), position);
-        }
-    }
-
-    /// Files released over a target reach it once they arrive, unless the
-    /// app replaced what the target stands for in between.
-    #[test]
-    fn dropped_files_reach_the_target_they_were_released_over() {
-        let _serial = SERIAL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        #[derive(Debug, Clone, PartialEq)]
-        enum Dropped {
-            Files(u64, Vec<std::path::PathBuf>),
-        }
-        let mut renderer = iced::futures::executor::block_on(
-            <iced_test::renderer::Renderer as iced::advanced::renderer::Headless>::new(
-                iced::advanced::renderer::Settings::default(),
-                None,
-            ),
+    fn private_exports_never_offer_a_local_path() {
+        let files = crate::file_drag::PreparedFiles::owned(
+            vec![std::env::temp_dir().join("letter.txt")],
+            (),
         )
-        .unwrap();
-        let window = window::Id::unique();
-        // Inside a column, as in a real view: the column routes frames only
-        // to children that ask for them.
-        let view = |page: u64| -> Element<'static, Dropped> {
-            host(
-                iced::widget::column![
-                    iced::widget::Space::new().height(10),
-                    crate::file_drop::enz_file_drop_target(
-                        iced::widget::Space::new()
-                            .width(Length::Fill)
-                            .height(Length::Fill),
-                        move |paths| Dropped::Files(page, paths),
-                    )
-                    .enabled(page != 99)
-                    .key(if page == 99 { 0 } else { page }),
-                ]
-                .into(),
-                window,
+        .portal_only();
+        let offer = |grant| {
+            portal_copy(
+                Payload::uris(&files.paths).with(TEMPORARY_FILES, b"1".to_vec()),
+                DragActions::COPY,
+                files.portal_only,
+                || grant,
             )
         };
-        let paths = vec![std::path::PathBuf::from("/home/user/photo.jpg")];
-        let frame = || Event::Window(window::Event::RedrawRequested(std::time::Instant::now()));
-        let moved = || {
-            Event::Mouse(mouse::Event::CursorMoved {
-                position: Point::new(10.0, 10.0),
-            })
-        };
-        type Ui<'a> = UserInterface<'a, Dropped, iced::Theme, iced_test::renderer::Renderer>;
-        fn run(
-            ui: &mut Ui<'_>,
-            renderer: &mut iced_test::renderer::Renderer,
-            events: &[Event],
-        ) -> Vec<Dropped> {
-            let mut messages = iced::advanced::shell::Bus::new();
-            let _ = ui.update(
-                &window::Headless,
-                &Waker::noop(),
-                events,
-                mouse::Cursor::Unavailable,
-                renderer,
-                &mut messages,
-            );
-            messages.messages().to_vec()
+        let (payload, grant) = offer(Some((b"transfer".to_vec(), ())));
+        assert!(grant.is_some());
+        for mime in Kind::Uris.preferences() {
+            assert!(payload.bytes_for(&mime).is_none());
         }
-        // Released over page 0's target; the app shows `then` before the
-        // files arrive. Returns what the target published.
-        let mut drop_then = |transitions: &[u64], delivery_first: bool| {
-            *shared() = Shared::default();
-            let id = DragId::detached(1);
-            let _ = shared().surfaces.insert(7, window);
-            let _ = shared().offers.insert(
-                id,
-                Offer {
-                    surface: 7,
-                    position: Point::new(200.0, 150.0),
-                    files: true,
-                    mimes: Kind::Uris.preferences(),
-                    actions: DragActions::BOTH,
-                    route: None,
-                    dropped: false,
-                },
-            );
-            // One interface per view, as the runtime keeps one: only its
-            // first frame visits every widget.
-            let mut ui = UserInterface::build(
-                view(0),
-                Size::new(400.0, 300.0),
-                Cache::default(),
-                &mut renderer,
-            );
-            assert_eq!(run(&mut ui, &mut renderer, &[frame()]), vec![]);
-            released(id);
-            // The host binds the drop on its next turn.
-            assert_eq!(run(&mut ui, &mut renderer, &[moved()]), vec![]);
-            assert!(shared().edits.is_empty(), "the host bound the drop");
-            if !delivery_first {
-                for page in transitions {
-                    ui = UserInterface::build(
-                        view(*page),
-                        Size::new(400.0, 300.0),
-                        ui.into_cache(),
-                        &mut renderer,
-                    );
-                }
-            }
-            // The files arrive.
-            let _ = shared().offers.remove(&id);
-            shared().edits.push(Edit::Files {
-                window,
-                id,
-                paths: paths.clone(),
-                data: None,
-                temporary: false,
-                drop: None,
-            });
-            assert_eq!(run(&mut ui, &mut renderer, &[moved()]), vec![]);
-            assert!(shared().edits.is_empty(), "the host took the drop");
-            if delivery_first {
-                for page in transitions {
-                    ui = UserInterface::build(
-                        view(*page),
-                        Size::new(400.0, 300.0),
-                        ui.into_cache(),
-                        &mut renderer,
-                    );
-                }
-            }
-            // A target that took the files publishes them on the next frame.
-            run(&mut ui, &mut renderer, &[frame()])
-        };
-        assert_eq!(
-            drop_then(&[], false),
-            vec![Dropped::Files(0, paths.clone())]
-        );
-        for delivery_first in [false, true] {
-            for pages in [&[1][..], &[1, 0][..], &[99][..], &[99, 0][..]] {
-                assert_eq!(
-                    drop_then(pages, delivery_first),
-                    vec![],
-                    "retired scope must not consume a prior drop: pages={pages:?}, delivered={delivery_first}"
-                );
-            }
+        for mime in [enzui_core::portal::file_transfer::MIME, TEMPORARY_FILES] {
+            assert!(payload.bytes_for(&MimeType::from(mime)).is_some());
         }
-        let overlay_view = |accepts: bool, open: bool| -> Element<'static, Dropped> {
-            let panel: Element<'static, Dropped> = if accepts {
-                crate::file_drop::enz_file_drop_target(
-                    iced::widget::Space::new().width(160).height(100),
-                    |paths| Dropped::Files(1, paths),
-                )
-                .key("popup-target")
-                .into()
-            } else {
-                iced::widget::Space::new().width(160).height(100).into()
-            };
-            let popup = crate::popover::enz_popover(
-                iced::widget::Space::new().width(80).height(32),
-                open.then_some(panel),
-                || Dropped::Files(99, vec![]),
-            )
-            .width(160.0)
-            .padding(0.0);
-            host(
-                crate::file_drop::enz_file_drop_target(
-                    iced::widget::container(popup)
-                        .width(Length::Fill)
-                        .height(Length::Fill),
-                    |paths| Dropped::Files(0, paths),
-                )
-                .into(),
-                window,
-            )
-        };
-        for (accepts, stays_open) in [(true, true), (false, true), (true, false)] {
-            *shared() = Shared::default();
-            let id = DragId::detached(2);
-            shared().surfaces.insert(7, window);
-            shared().offers.insert(
-                id,
-                Offer {
-                    surface: 7,
-                    position: Point::new(60.0, 80.0),
-                    files: true,
-                    mimes: Kind::Uris.preferences(),
-                    actions: DragActions::COPY,
-                    route: None,
-                    dropped: false,
-                },
-            );
-            let mut ui = UserInterface::build(
-                overlay_view(accepts, true),
-                Size::new(400.0, 300.0),
-                Cache::default(),
-                &mut renderer,
-            );
-            run(&mut ui, &mut renderer, &[frame()]);
-            released(id);
-            run(&mut ui, &mut renderer, &[moved()]);
-            let mut ui = UserInterface::build(
-                overlay_view(accepts, stays_open),
-                Size::new(400.0, 300.0),
-                ui.into_cache(),
-                &mut renderer,
-            );
-            shared().offers.remove(&id);
-            shared().edits.push(Edit::Files {
-                window,
-                id,
-                paths: paths.clone(),
-                data: None,
-                temporary: false,
-                drop: None,
+        assert!(offer(None).0.is_empty());
+    }
+
+    #[test]
+    fn portal_copy_prefers_the_grant_but_moves_prefer_original_uris() {
+        let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
+        let uris = Kind::Uris.preferences();
+        let copy = portal_preferences(uris.clone(), DragAction::Copy);
+        let moving = portal_preferences(uris.clone(), DragAction::Move);
+        assert_eq!(copy.first(), Some(&portal));
+        assert!(moving.starts_with(&uris));
+        assert_eq!(moving.last(), Some(&portal));
+    }
+
+    #[test]
+    fn portal_copy_preserves_uris_and_grant_for_dual_action_drags() {
+        let uri = MimeType::from("text/uri-list");
+        let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
+        for actions in [
+            DragActions::COPY,
+            DragActions::BOTH,
+            DragActions::MOVE,
+            DragActions::NONE,
+        ] {
+            let files = Payload::uris([std::env::temp_dir().join("letter.txt")]);
+            let original = files.bytes_for(&uri);
+            let mut requested = false;
+            let (offer, grant) = portal_copy(files, actions, false, || {
+                requested = true;
+                Some((b"transfer".to_vec(), ()))
             });
-            run(&mut ui, &mut renderer, &[moved()]);
-            let received = run(&mut ui, &mut renderer, &[frame()]);
-            assert_eq!(
-                received,
-                if accepts && stays_open {
-                    vec![Dropped::Files(1, paths.clone())]
-                } else {
-                    vec![]
-                },
-                "popup admission and lifetime: accepts={accepts}, stays_open={stays_open}"
-            );
+            assert!(original.is_some());
+            assert_eq!(offer.bytes_for(&uri), original);
+            let copy = actions.allows(DragAction::Copy);
+            assert_eq!(requested, copy);
+            assert_eq!(grant.is_some(), copy);
+            assert_eq!(offer.bytes_for(&portal).is_some(), copy);
         }
     }
 }

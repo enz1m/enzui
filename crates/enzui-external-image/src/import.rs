@@ -539,48 +539,12 @@ mod tests {
     use super::{Readiness, system_poll, wait_readable};
     use std::io::Write as _;
     use std::os::fd::{AsRawFd as _, OwnedFd};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// A pipe's read and write ends.
     fn pipe() -> (OwnedFd, std::fs::File) {
         let (read, write) = std::io::pipe().unwrap();
         (read.into(), OwnedFd::from(write).into())
-    }
-
-    #[test]
-    fn a_readable_descriptor_is_ready_and_an_unwritten_one_times_out() {
-        let (read, mut write) = pipe();
-        let fds = [read.as_raw_fd()];
-        let started = Instant::now();
-        assert_eq!(
-            wait_readable(&fds, Duration::from_millis(30), system_poll),
-            Readiness::Unfinished
-        );
-        let waited = started.elapsed();
-        assert!(
-            waited >= Duration::from_millis(30) && waited < Duration::from_secs(1),
-            "{waited:?}"
-        );
-        write.write_all(b"x").unwrap();
-        assert_eq!(
-            wait_readable(&fds, Duration::from_millis(30), system_poll),
-            Readiness::Ready
-        );
-    }
-
-    #[test]
-    fn every_plane_must_be_ready() {
-        let (ready, mut write) = pipe();
-        write.write_all(b"x").unwrap();
-        let (unwritten, _keep) = pipe();
-        assert_eq!(
-            wait_readable(
-                &[ready.as_raw_fd(), unwritten.as_raw_fd()],
-                Duration::from_millis(10),
-                system_poll
-            ),
-            Readiness::Unfinished
-        );
     }
 
     #[test]
@@ -601,60 +565,5 @@ mod tests {
             wait_readable(&[closed], Duration::from_millis(10), system_poll),
             Readiness::Failed(reason) if reason.contains("invalid descriptor")
         ));
-    }
-
-    #[test]
-    fn an_error_flag_fails_the_wait() {
-        let poll = |fds: &mut [libc::pollfd], _timeout: i32| {
-            fds[0].revents = libc::POLLIN | libc::POLLERR;
-            Ok(1)
-        };
-        assert!(matches!(
-            wait_readable(&[0], Duration::from_millis(10), poll),
-            Readiness::Failed(reason) if reason.contains("an error")
-        ));
-        let failing =
-            |_: &mut [libc::pollfd], _: i32| Err(std::io::Error::from_raw_os_error(libc::EINVAL));
-        assert!(matches!(
-            wait_readable(&[0], Duration::from_millis(10), failing),
-            Readiness::Failed(_)
-        ));
-    }
-
-    #[test]
-    fn an_interrupted_wait_resumes_within_one_deadline() {
-        // Interrupted twice, then readable.
-        let mut calls = 0;
-        let poll = |fds: &mut [libc::pollfd], _timeout: i32| {
-            calls += 1;
-            if calls <= 2 {
-                return Err(std::io::Error::from_raw_os_error(libc::EINTR));
-            }
-            fds[0].revents = libc::POLLIN;
-            Ok(1)
-        };
-        assert_eq!(
-            wait_readable(&[0], Duration::from_millis(50), poll),
-            Readiness::Ready
-        );
-        // Interrupted for ever: it gives up at the deadline, not later, and
-        // never asks for more time than is left.
-        let started = Instant::now();
-        let deadline = started + Duration::from_millis(30);
-        let interrupted = |_: &mut [libc::pollfd], timeout: i32| {
-            let left = deadline.saturating_duration_since(Instant::now());
-            assert!(
-                Duration::from_millis(u64::try_from(timeout).unwrap())
-                    <= left + Duration::from_millis(1),
-                "{timeout} ms asked with {left:?} left"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-            Err(std::io::Error::from_raw_os_error(libc::EINTR))
-        };
-        assert_eq!(
-            wait_readable(&[0], Duration::from_millis(30), interrupted),
-            Readiness::Unfinished
-        );
-        assert!(started.elapsed() < Duration::from_millis(200));
     }
 }

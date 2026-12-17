@@ -11,7 +11,7 @@ const HOST: Host = Host {
     api: 1..=1,
     permissions: &["clipboard"],
     builtins: &["echo"],
-    reserved_prefixes: &["org.enzui."],
+    reserved_prefixes: &["dev.enzim."],
     reserved_names: &["index.json"],
 };
 

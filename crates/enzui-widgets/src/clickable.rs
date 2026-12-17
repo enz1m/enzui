@@ -509,7 +509,13 @@ fn clickable_style(
 
     let border = if matches!(status, FocusStatus::Focused) {
         Border {
-            color: t.focus_ring,
+            // The theme accent can be identical to the focus token. Keep
+            // an already outlined current item distinct from keyboard focus.
+            color: if t.border == t.focus_ring && border_width == t.focus_ring_width {
+                t.text
+            } else {
+                t.focus_ring
+            },
             width: t.focus_ring_width,
             radius: radius.into(),
         }

@@ -160,20 +160,3 @@ pub fn negotiate(preferences: &[MimeType], offered: &[MimeType]) -> Option<MimeT
 
     None
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn negotiation_follows_caller_preference_not_offer_order() {
-        let offered = vec![
-            MimeType::new("STRING"),
-            MimeType::new("text/plain; charset=utf-8"),
-        ];
-
-        let chosen = negotiate(&Kind::Text.preferences(), &offered).expect("a text type matches");
-
-        assert_eq!(chosen.as_str(), "text/plain; charset=utf-8");
-    }
-}

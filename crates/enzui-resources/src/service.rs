@@ -690,14 +690,6 @@ impl ProgressMailbox {
             slots.remove(&flight);
         });
     }
-
-    #[cfg(test)]
-    fn sizes(&self) -> (usize, usize) {
-        self.with_slots(|slots| {
-            let retained = slots.values().filter(|slot| slot.is_some()).count();
-            (slots.len(), retained)
-        })
-    }
 }
 
 /// Bounded, application-owned off-thread image service.
@@ -1214,12 +1206,6 @@ impl ImageService {
         }
     }
 
-    /// `(live flight registrations, retained latest progress values)`.
-    #[cfg(test)]
-    pub(crate) fn progress_mailbox_sizes_for_test(&self) -> (usize, usize) {
-        self.progress_mailbox.sizes()
-    }
-
     /// Number of distinct active transports (not subscribers).
     #[must_use]
     pub fn in_flight_len(&self) -> usize {
@@ -1408,18 +1394,6 @@ impl ImageService {
                 self.dispatch_ready_jobs();
             }
         }
-    }
-
-    /// Insert a synthetic decoded entry of `rgba_bytes`, for LRU tests.
-    ///
-    /// A test seam: driving `insert_cache` through the transport can only
-    /// produce the fixture's own asset size, so overwrite and multi-eviction
-    /// cannot be reached that way. This calls the exact same `insert_cache` the
-    /// completion path uses — it does not reimplement the policy.
-    #[cfg(test)]
-    pub(crate) fn insert_cache_for_test(&mut self, key: &str, rgba_bytes: u64) {
-        let asset = DecodedAsset::synthetic_for_test(rgba_bytes);
-        self.insert_cache(Arc::from(key), asset);
     }
 
     /// Mark `key` most-recently-used. O(log n).

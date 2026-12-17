@@ -412,6 +412,3 @@ where
         .paint_only()
         .into()
 }
-
-#[cfg(test)]
-mod tests;

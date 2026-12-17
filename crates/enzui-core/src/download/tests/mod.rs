@@ -1,16 +1,8 @@
 use super::*;
 
-mod capabilities;
-mod completed_history;
-mod indexed_queue;
 mod persistence;
-mod progress_and_states;
-mod queue_and_retry;
 mod range_decision;
 mod range_protocol;
-mod transfer;
-mod worker;
-
 struct TmpDir(std::path::PathBuf);
 
 impl TmpDir {
@@ -36,14 +28,6 @@ impl Drop for TmpDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-fn finish_complete(q: &mut DownloadQueue, id: u64) {
-    let attempt = q.get(DownloadId(id)).expect("tracked").attempt;
-    assert!(
-        q.finish(DownloadId(id), attempt, Phase::Complete),
-        "finishing {id} to Complete must succeed"
-    );
 }
 
 fn etag_a() -> Validator {

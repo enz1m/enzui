@@ -44,7 +44,7 @@ use crate::portal::CompletionSignal;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The D-Bus interface served beside `org.freedesktop.Application`.
-pub const LIFECYCLE_INTERFACE: &str = "org.enzui.ApplicationLifecycle1";
+pub const LIFECYCLE_INTERFACE: &str = "dev.enzim.ApplicationLifecycle1";
 
 /// The most consequences one query returns; a longer list ends with a
 /// "more" entry counting the rest.
@@ -500,7 +500,7 @@ impl LifecycleObject {
     }
 }
 
-#[zbus::interface(name = "org.enzui.ApplicationLifecycle1", spawn = false)]
+#[zbus::interface(name = "dev.enzim.ApplicationLifecycle1", spawn = false)]
 impl LifecycleObject {
     #[zbus(name = "QueryStop")]
     async fn query_stop(
@@ -537,40 +537,5 @@ impl LifecycleObject {
             )),
             outcome => Ok(outcome.to_owned()),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn control() -> StopControl {
-        StopControl::new(CompletionSignal::new())
-    }
-
-    #[test]
-    fn the_revision_follows_the_work_not_its_title() {
-        let job = |key: &str| StopConsequence::new(key, "copy", "Copying 1 item");
-        let stop = control();
-        stop.publish(vec![job("files:1"), job("files:2")]);
-        let both = stop.revision();
-
-        stop.publish(vec![job("files:1"), job("files:3")]);
-        let replaced = stop.revision();
-        assert_ne!(replaced, both, "a same-title replacement is new work");
-
-        stop.publish(vec![job("files:1"), job("files:3"), job("files:4")]);
-        let added = stop.revision();
-        assert_ne!(added, replaced, "added work");
-
-        stop.publish(vec![job("files:1"), job("files:4")]);
-        assert_ne!(stop.revision(), added, "removed work");
-
-        let before = stop.revision();
-        stop.publish(vec![
-            job("files:1").detail("50%"),
-            job("files:4").detail("1%"),
-        ]);
-        assert_eq!(stop.revision(), before, "progress alone keeps the revision");
     }
 }

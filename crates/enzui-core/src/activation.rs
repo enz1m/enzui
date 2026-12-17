@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 pub mod dbus;
 
 /// The object path an app serves its D-Bus interfaces at: its ID with dots
-/// as slashes and dashes as underscores, `/org/enzui/Mail` for
-/// `org.enzui.Mail`.
+/// as slashes and dashes as underscores, `/dev/enzim/Mail` for
+/// `dev.enzim.Mail`.
 #[must_use]
 pub fn application_object_path(application_id: &str) -> String {
     format!("/{}", application_id.replace('.', "/").replace('-', "_"))

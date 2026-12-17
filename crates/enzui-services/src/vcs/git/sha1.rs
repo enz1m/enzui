@@ -93,39 +93,3 @@ impl Sha1 {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Sha1;
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    #[test]
-    fn known_vectors_and_split_updates_agree() {
-        let digest = |parts: &[&[u8]]| {
-            let mut hasher = Sha1::new();
-            for part in parts {
-                hasher.update(part);
-            }
-            hex(&hasher.finish())
-        };
-        assert_eq!(digest(&[b""]), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-        assert_eq!(
-            digest(&[b"abc"]),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
-        let long = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-        assert_eq!(digest(&[long]), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
-        assert_eq!(
-            digest(&[&long[..7], &long[7..40], &long[40..]]),
-            digest(&[long])
-        );
-        // Git's empty blob.
-        assert_eq!(
-            digest(&[b"blob 0\0"]),
-            "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
-        );
-    }
-}

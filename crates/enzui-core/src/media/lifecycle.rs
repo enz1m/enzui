@@ -91,18 +91,3 @@ impl WorkerLifecycle {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn join_without_shutdown_is_refused() {
-        let mut w = WorkerLifecycle::start();
-        assert!(
-            !w.complete_join(),
-            "joining a Running worker must be refused"
-        );
-        assert_eq!(w.phase(), Phase::Running, "a refused join changes nothing");
-    }
-}

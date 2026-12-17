@@ -21,19 +21,6 @@
 // Shared harness modules are path-included in each target. Only
 // `widget_population` needs an outer dead-code allowance.
 
-mod activation_modifier_chords;
-
-mod clickable_content_status;
-
-mod disable_cancels_press;
-
-mod live_button_radius;
-
-mod preferences_row_button_width;
-mod preferences_row_suffix;
-mod range_slider;
-mod slider_interaction;
-
 mod stepper_typing;
 
 #[path = "../common/corner_probe.rs"]

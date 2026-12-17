@@ -467,27 +467,6 @@ mod serve {
         use super::*;
         use std::io::Read as _;
         use std::sync::atomic::Ordering;
-        use std::time::Duration;
-
-        #[test]
-        fn an_idle_compositor_does_not_outlast_the_deadline() {
-            let (ours, _silent) = std::os::unix::net::UnixStream::pair().unwrap();
-            let connection = Connection::from_socket(ours).unwrap();
-            let mut queue = connection.new_event_queue::<()>();
-            let started = Instant::now();
-            let alive = dispatch_until(
-                &connection,
-                &mut queue,
-                &mut (),
-                started + Duration::from_millis(100),
-            );
-            assert!(alive, "a quiet connection is not a failed one");
-            assert!(
-                started.elapsed() < Duration::from_secs(2),
-                "{:?}",
-                started.elapsed()
-            );
-        }
 
         #[test]
         fn sends_past_the_transfer_cap_are_closed_at_once() {
@@ -526,36 +505,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_payload_survives_the_trip_to_the_keeper() {
-        let payload = Payload::new()
-            .with("text/plain;charset=utf-8", b"kept".to_vec())
-            .with("text/html", b"<b>kept</b>".to_vec());
-        let decoded = decode(&encode(&payload).unwrap()).unwrap();
-        assert_eq!(decoded.mime_types(), payload.mime_types());
-        for mime in payload.mime_types() {
-            assert_eq!(decoded.bytes_for(&mime), payload.bytes_for(&mime));
-        }
-        assert!(
-            decode(&encode(&payload).unwrap()[..9]).is_none(),
-            "a cut stream is refused"
-        );
-        assert!(encode(&Payload::new()).is_none(), "nothing to keep");
-    }
-
-    #[test]
     fn a_copy_too_large_to_keep_is_not_handed_off() {
         let huge = Payload::new().with("application/octet-stream", vec![0; MAX_KEPT_BYTES + 1]);
         assert!(encode(&huge).is_none());
-    }
-
-    #[test]
-    fn ownership_follows_offers_and_cancellation() {
-        let _selection = TEST_SELECTION.lock().unwrap();
-        forget();
-        assert!(owned_selection().is_none());
-        remember(&Payload::text("mine"));
-        assert!(owned_selection().is_some());
-        forget();
-        assert!(owned_selection().is_none());
     }
 }

@@ -68,7 +68,10 @@ impl OpenUri {
     ///
     /// Returns [`OpenUriParseError`] for an invalid scheme, whitespace or control bytes, malformed percent escapes, or bytes outside the accepted URI set.
     pub fn parse(uri: impl Into<String>) -> Result<Self, OpenUriParseError> {
-        let uri = uri.into();
+        Self::parse_string(uri.into())
+    }
+
+    fn parse_string(uri: String) -> Result<Self, OpenUriParseError> {
         if uri.is_empty() {
             return Err(OpenUriParseError::Empty);
         }
@@ -1038,11 +1041,6 @@ impl PendingOpenUri {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(payload);
     }
 
-    #[cfg(test)]
-    fn cancel_ref(&self) -> &PortalCancel {
-        self.lifecycle.cancel()
-    }
-
     /// The correlated wire request ID, once started.
     #[must_use]
     pub fn request_id(&self) -> Option<RequestId> {
@@ -1333,6 +1331,3 @@ impl OpenUriBackend for MockOpenUriBackend {
         )
     }
 }
-
-#[cfg(test)]
-mod tests;

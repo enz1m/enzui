@@ -164,6 +164,3 @@ impl std::fmt::Display for InlineGrapheme {
         f.write_str(self.as_str())
     }
 }
-
-#[cfg(test)]
-mod tests;

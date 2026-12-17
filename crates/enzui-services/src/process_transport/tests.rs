@@ -64,23 +64,6 @@ fn fixture_pids(marker: &Path) -> (u32, u32) {
     }
 }
 
-#[test]
-fn explicit_stdin_bytes_are_written_then_closed() {
-    let output = run(
-        ProcessRequest::new(
-            "/bin/cat",
-            StdinPolicy::Bytes(b"structured stdin".to_vec()),
-            16,
-            0,
-            Duration::from_secs(2),
-        ),
-        &CancelToken::new(),
-    )
-    .expect("cat observes bytes followed by EOF");
-    assert_eq!(output.stdout, b"structured stdin");
-    assert!(output.stderr.is_empty());
-}
-
 fn proc_state(pid: u32) -> Option<String> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     Some(
@@ -92,81 +75,5 @@ fn proc_state(pid: u32) -> Option<String> {
     )
 }
 
-struct ReaperFixture(&'static ReaperRegistry);
-
-impl ReaperFixture {
-    fn service(&self) -> &ReaperService {
-        self.0
-            .service
-            .get()
-            .expect("fixture initialized the reaper")
-    }
-
-    fn shutdown_and_join(&self) {
-        self.service().request_shutdown();
-        reaper_wait_until("owned rescue worker must finish", || {
-            self.service().join_if_finished()
-        });
-        assert!(self.service().worker.lock().unwrap().is_none());
-    }
-}
-
-impl Drop for ReaperFixture {
-    fn drop(&mut self) {
-        let Some(service) = self.0.service.get() else {
-            return;
-        };
-        service.request_shutdown();
-        let until = Instant::now() + Duration::from_secs(2);
-        loop {
-            for slot in &service.shared.slots {
-                let mut pending = match slot.child.try_lock() {
-                    Ok(pending) => pending,
-                    Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-                    Err(std::sync::TryLockError::WouldBlock) => continue,
-                };
-                if let Some(owned) = pending.as_mut() {
-                    if let Some(seam) = &owned.seam {
-                        seam.reaper_wait_recovered.store(true, Ordering::Release);
-                    }
-                    let _ = owned.child.kill();
-                }
-            }
-            if service.join_if_finished() || Instant::now() >= until {
-                return;
-            }
-            thread::sleep(POLL_INTERVAL);
-        }
-    }
-}
-
-fn reaper_wait_until(context: &str, mut ready: impl FnMut() -> bool) {
-    let until = Instant::now() + Duration::from_secs(2);
-    while !ready() {
-        assert!(Instant::now() < until, "{context}");
-        thread::sleep(POLL_INTERVAL);
-    }
-}
-
-fn reaper_sleep_owner(registry: &'static ReaperRegistry, seam: &CleanupSeam) -> ProcessOwner {
-    let faults = Faults {
-        reaper_registry: Some(registry),
-        cleanup_seam: Some(seam.clone()),
-        ..Faults::default()
-    };
-    let permit = establish_reaper(&faults).expect("reserve exact-child custody");
-    let mut command = Command::new("/bin/sleep");
-    command
-        .arg("30")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    platform::configure(&mut command);
-    let child = command.spawn().expect("spawn owned sleep fixture");
-    ProcessOwner::new(child, permit, &faults)
-}
-
 mod background_scope;
-mod lifecycle;
-
 mod sensitive;

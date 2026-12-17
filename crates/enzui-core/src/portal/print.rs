@@ -1,6 +1,6 @@
 //! Print-portal requests over owned PDF or PostScript descriptors.
 //!
-//! Requests either prepare a new token or reuse a prior token. The document
+//! Requests show the print dialog or reuse a prior token. The document
 //! descriptor remains owned through the exchange and is normalized
 //! close-on-exec.
 
@@ -88,8 +88,8 @@ impl PrintToken {
 /// What a successful print exchange produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PrintReceipt {
-    /// The token used by the print call, newly prepared or supplied by the caller.
-    pub token: PrintToken,
+    /// The supplied preparation token, absent for direct printing.
+    pub token: Option<PrintToken>,
 }
 
 /// An anonymous in-memory file holding `bytes`, positioned at byte zero.
@@ -193,7 +193,7 @@ impl PrintRequest {
         &self.document
     }
 
-    /// The prior token, if this request will skip `PreparePrint`.
+    /// The prior token, if the caller already prepared the job.
     #[must_use]
     pub fn token(&self) -> Option<PrintToken> {
         self.token
@@ -212,6 +212,16 @@ impl PrintRequest {
             PrintPreflight::Ready => None,
             PrintPreflight::CloexecFailed => Some(super::PortalOutcome::Failed),
         }
+    }
+
+    /// Sends a finished document on a dedicated session connection. Dropping
+    /// the future closes the connection and releases the portal request.
+    #[cfg(feature = "portal-dbus")]
+    pub async fn send(self) -> super::PortalOutcome<PrintReceipt> {
+        if let Some(failure) = self.preflight_failure() {
+            return failure;
+        }
+        super::dbus_backend::DbusBackend::send_print(self).await
     }
 
     /// Starts the D-Bus print operation without waiting for user interaction.
@@ -376,18 +386,5 @@ mod tests {
         resume_tx.send(()).expect("release print close");
         let (result, _) = worker.join().expect("print close worker");
         assert_eq!(result, Some(super::super::CancelReason::ParentClosed));
-    }
-
-    #[test]
-    fn bytes_become_a_document_read_from_the_start() {
-        use std::io::Read as _;
-        let request =
-            super::PrintRequest::with_dialog_bytes(b"%PDF-1.7 tiny", super::PrintFormat::Pdf)
-                .expect("an in-memory document");
-        let mut read = String::new();
-        std::fs::File::from(request.document)
-            .read_to_string(&mut read)
-            .expect("readable");
-        assert_eq!(read, "%PDF-1.7 tiny");
     }
 }

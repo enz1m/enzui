@@ -2,7 +2,7 @@
 //! dark.
 //!
 //! ```sh
-//! cargo run -p enzui-widgets --example gallery --features emoji-picker
+//! cargo run -p enzui-widgets --example gallery --features emoji-picker,animated-svg
 //! ```
 //!
 //! `ENZUI_GALLERY_PAGE=Input` opens a page, `ENZUI_GALLERY_LIGHT=1` the light
@@ -929,7 +929,8 @@ impl Gallery {
     fn content(&self) -> Element<'_, Message> {
         // The scroll view spans the pane and insets the page inside it, so
         // its overlay bar sits at the window edge; the page reads in one
-        // column of a comfortable width.
+        // column of a comfortable width. The thumb auto-hides by default.
+        // Use .always_show_scrollbar(true) to keep it visible on overflow.
         enz_scroll_view(container(self.page()).width(Length::Fill.max(760.0)))
             .insets(24.0, 24.0, 24.0, 24.0)
             .into()

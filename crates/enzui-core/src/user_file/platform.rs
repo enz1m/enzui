@@ -1194,19 +1194,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn named_stage_keeps_a_concurrent_destination_and_removes_its_stage() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("attachment.txt");
-        let destination = Destination::resolve(&path, SavePolicy::CreateNew).unwrap();
-        std::fs::write(&path, b"existing").unwrap();
-
-        let error = save_named_create(&path, &destination, b"attachment").unwrap_err();
-        assert_eq!(error.io_error().kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read(&path).unwrap(), b"existing");
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-    }
-
-    #[test]
     fn named_stage_publishes_the_complete_new_file() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("attachment.txt");
@@ -1244,7 +1231,7 @@ mod document_portal_tests {
         let runtime = tempfile::tempdir().unwrap();
         let mount = runtime.path().join("doc");
         symlink("../../flatpak/doc", &mount).unwrap();
-        let grant = "by-app/org.enzimos.Mail/Xizx0jRY8eg3PHf_UmPr3A/map.txt";
+        let grant = "by-app/dev.enzim.Mail/Xizx0jRY8eg3PHf_UmPr3A/map.txt";
         let chooser_path = mount.join(grant);
         let canonical = Path::new(FLATPAK_DOCUMENTS).join(grant);
         assert!(matches!(

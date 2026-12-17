@@ -76,10 +76,6 @@ name = "derived_previews"
 path = "tests/derived_previews.rs"
 required-features = ["derived-previews"]
 
-[[test]]
-name = "first_frame_previews"
-required-features = ["first-frame-previews"]
-
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]

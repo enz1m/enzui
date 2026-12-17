@@ -24,6 +24,7 @@ pub struct GlassSilhouette {
     pub(super) texels: Vec<u8>,
     /// Coverage, for the plain fallback where glass cannot render.
     alpha: Vec<u8>,
+    relief: std::sync::OnceLock<iced::advanced::image::Handle>,
     /// The fallback image last built, and the colour it was built in.
     fallback: std::sync::Mutex<Option<([u8; 4], iced::advanced::image::Handle)>>,
 }
@@ -114,6 +115,7 @@ impl GlassSilhouette {
             height,
             texels,
             alpha: alpha.to_vec(),
+            relief: std::sync::OnceLock::new(),
             fallback: std::sync::Mutex::default(),
         }
     }
@@ -139,6 +141,29 @@ impl GlassSilhouette {
         let handle = iced::advanced::image::Handle::from_rgba(self.width, self.height, pixels);
         *cache = Some((rgba8, handle.clone()));
         handle
+    }
+
+    // A renderer without backdrop sampling can still trace a translucent lip.
+    pub(super) fn relief_image(&self) -> iced::advanced::image::Handle {
+        self.relief
+            .get_or_init(|| {
+                let rgba: Vec<u8> = self
+                    .alpha
+                    .iter()
+                    .zip(self.texels.as_chunks::<16>().0)
+                    .flat_map(|(&a, field)| {
+                        let d = -f32::from_le_bytes([field[0], field[1], field[2], field[3]]);
+                        if d < 1.5 {
+                            [255, 255, 255, (f32::from(a) * 0.95) as u8]
+                        } else {
+                            let opacity = 0.045 + 0.31 * (-(d - 1.5) / 3.2).exp();
+                            [35, 57, 84, (f32::from(a) * opacity) as u8]
+                        }
+                    })
+                    .collect();
+                iced::advanced::image::Handle::from_rgba(self.width, self.height, rgba)
+            })
+            .clone()
     }
 
     /// Width over height.

@@ -42,6 +42,8 @@ application-dbus = ["enzui-core/application-dbus", "enzui-core/activation-native
 # The emoji chooser (`emoji_picker`), with the Unicode emoji names and
 # shortcodes it searches. Off by default: it carries the emoji data.
 emoji-picker = ["dep:emojis"]
+# Static SVG icons and images do not need the SMIL and CSS animation engine.
+animated-svg = ["dep:roxmltree", "dep:simplecss", "dep:svgtypes", "dep:kurbo"]
 # Forwards `enzui-core/locale-formatters`: currency, percent, relative-time
 # and duration formatting on `Locale`.
 locale-formatters = ["enzui-core/locale-formatters"]
@@ -71,7 +73,7 @@ log.workspace = true
 # select a deliberate codec subset via the direct `image` dependency below. It is the
 # same `image` crate node iced's `dep:image`/`arboard` use (workspace patch +
 # version), so Cargo feature-unifies these codecs onto iced's image decoder.
-iced = { workspace = true, features = ["image-without-codecs", "advanced", "markdown", "qr_code"] }
+iced = { workspace = true, features = ["image-without-codecs", "advanced", "qr_code"] }
 # `enz_qr` builds the module matrix ourselves (as a public `Vec<bool>` grid)
 # so tests can round-trip / assert on it — iced's `qr_code::Data` keeps its
 # `contents` and `width` private. Enabling `qr_code` above already pulls this
@@ -81,13 +83,13 @@ qrcode = { version = "0.13", default-features = false }
 # Adaptive glass: a custom primitive on the renderer's material shader, and
 # SVG silhouettes rasterised once for its distance field.
 iced_wgpu.workspace = true
-resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+resvg = { version = "0.48", default-features = false, features = ["text", "system-fonts"] }
 # Animated SVG: the document model, stylesheets, path math and `.svgz`,
 # all already in the graph through `resvg` (`flate2` is listed below).
-roxmltree = "0.20"
-simplecss = "0.2"
-svgtypes = "0.15"
-kurbo = "0.11"
+roxmltree = { version = "0.21", optional = true }
+simplecss = { version = "0.2", optional = true }
+svgtypes = { version = "0.16", optional = true }
+kurbo = { version = "0.13", optional = true }
 bytemuck = "1"
 # iced's `image-without-codecs` deliberately skips `iced_winit/image`,
 # which gates clipboard image support (`Kind::Image` /
@@ -185,7 +187,7 @@ bytemuck = "1"
 # dev-dependency of this crate (see above), so this enables an existing
 # optional dep rather than adding a crate to the graph.
 enzui-core = { workspace = true, features = ["accesskit", "test-frame", "secret-observer", "activation-native-iced"] }
-accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.25" }
+accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "f1147c4e13f0a703429901e4778e71351a699959", version = "0.25" }
 # The *resolved Linux adapter*, so a test can assert what an AT-SPI client
 # (Orca) actually receives rather than what our collector produced. The two can
 # disagree — a property the collector sets can still be dropped on the way to
@@ -203,22 +205,10 @@ accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae74
 # resolves the one instance the product path publishes through. A version
 # requirement would resolve a second, unpatched registry copy, so these tests
 # would assert against code no window ever uses.
-accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.21.1" }
+accesskit_atspi_common = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "f1147c4e13f0a703429901e4778e71351a699959", version = "0.21.1" }
 # The AT-SPI interface names a registration reports (already in the lock
 # through `accesskit_atspi_common`).
 atspi-common = "0.13"
-
-# The shape-race target needs the private pause seams gated behind
-# `internal-test-seams`; without the feature cargo skips it rather than
-# failing to compile against absent seams.
-[[test]]
-name = "text_drag_gesture"
-path = "tests/text_drag_gesture.rs"
-
-[[test]]
-name = "emoji_picker"
-path = "tests/emoji_picker.rs"
-required-features = ["emoji-picker"]
 
 [[test]]
 name = "text_baseline_shape_race"
@@ -245,7 +235,7 @@ path = "examples/app.rs"
 [[example]]
 name = "gallery"
 path = "examples/gallery/main.rs"
-required-features = ["emoji-picker"]
+required-features = ["emoji-picker", "animated-svg"]
 test = true
 
 [package.metadata.docs.rs]

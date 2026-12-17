@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Start apps with less memory: software rendering fills a clip mask only when a primitive samples it, and the GPU gradient pipeline is created on first use.
+- Parse built-in translations only when a lookup reaches them.
+- Stop waking windows that no longer show an external frame source.
+
+- Keep a translucent animated child inside its scroll view when a replayed frame shows it where it was last drawn.
+
+- Publish text areas to screen readers as multi-line text, and offer no character edits on an area whose full text is too large for the accessibility tree.
+
+- Dim disabled toolbar icons from the enabled rest ink, so they read clearly dimmer than enabled icons.
+- Add `EnzPreferencesRow::disclosure` for rows that expand in place, such as "Show 3 more", with a down or up chevron instead of the drill-in arrow.
+- Keep a toast description's trailing inset as wide as its leading one when the toast has a close button or actions.
 - Save new files through Flatpak Documents portal grants that use opaque IDs or a runtime mount alias.
 
 - Follow the enzimOS shared theme live inside Flatpak through the desktop Settings portal.

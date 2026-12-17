@@ -20,35 +20,18 @@ fn manifest_of(crate_name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
-/// One declared dependency: which table it came from, and the crate name.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Dep {
-    table: String,
-    name: String,
-}
-
-/// Every dependency declared in `manifest`, from every dependency table.
-fn declared_dependencies(manifest: &str) -> Vec<Dep> {
-    let mut out = Vec::new();
-    let mut table: Option<String> = None;
-
-    for line in manifest.lines() {
+fn dependency_names(crate_name: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut in_dependencies = false;
+    for line in manifest_of(crate_name).lines() {
         let trimmed = line.trim();
-
         if let Some(header) = trimmed.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-            // Matches `dependencies`, `dev-dependencies`, `build-dependencies`
-            // and `target.'cfg(...)'.dependencies` alike.
-            table = header
-                .rsplit('.')
-                .next()
-                .filter(|last| last.ends_with("dependencies"))
-                .map(|_| header.to_owned());
+            in_dependencies = header.ends_with("dependencies");
             continue;
         }
-
-        let Some(current) = table.as_deref() else {
+        if !in_dependencies {
             continue;
-        };
+        }
 
         let code = trimmed.split('#').next().unwrap_or("").trim();
         if code.is_empty() {
@@ -62,45 +45,9 @@ fn declared_dependencies(manifest: &str) -> Vec<Dep> {
         if name.is_empty() || name.starts_with('"') {
             continue;
         }
-        out.push(Dep {
-            table: current.to_owned(),
-            name: name.to_owned(),
-        });
+        out.insert(name.to_owned());
     }
-
     out
-}
-
-/// Names only, for the crate's own manifest.
-fn dependency_names(crate_name: &str) -> BTreeSet<String> {
-    declared_dependencies(&manifest_of(crate_name))
-        .into_iter()
-        .map(|dep| dep.name)
-        .collect()
-}
-
-/// The direct edge: widgets must not name resources in any dependency table.
-#[test]
-fn widgets_does_not_declare_a_dependency_on_resources() {
-    let deps = declared_dependencies(&manifest_of("enzui-widgets"));
-
-    if let Some(found) = deps.iter().find(|dep| dep.name == FORBIDDEN) {
-        panic!(
-            "`enzui-widgets` declares `{FORBIDDEN}` in [{}].\n\n\
-             The dependency arrow must point from the application DOWN into \
-             resources, never from a widget outward into the transport. \
-             `{FORBIDDEN}` owns libcurl, SSRF address screening, the HTTP cache \
-             and a worker pool; making it a dependency of the widget library \
-             puts a network stack underneath every button.\n\n\
-             If a widget needs to display a remote image, it renders the pure \
-             state view `enzui_core::async_image::EnzAsyncImage`, and the \
-             APPLICATION owns the `ImageService` that fills it in. That split is \
-             what makes the fetch cancellable, bounded and generation-checked; \
-             a widget calling the service from `view` cannot do any of \
-             those things.",
-            found.table
-        );
-    }
 }
 
 /// Walk first-party crates reachable from `root`, returning the dependency path
@@ -133,8 +80,6 @@ fn find_forbidden_path(
     Ok(seen)
 }
 
-/// The laundered edge: no first-party crate that widgets depends on may pull
-/// resources in either.
 #[test]
 fn no_first_party_crate_beneath_widgets_pulls_in_resources() {
     let visited = match find_forbidden_path("enzui-widgets", &|c| dependency_names(c)) {

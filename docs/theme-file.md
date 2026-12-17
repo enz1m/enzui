@@ -41,7 +41,7 @@ an app read a theme out of its working directory.
 
 In a Flatpak using the `desktop-settings-portal` feature, the desktop can
 provide the shared theme through `org.freedesktop.portal.Settings` as
-`org.enzimos.theme` / `document`. enzUI reads this document asynchronously
+`dev.enzim.theme` / `document`. enzUI reads this document asynchronously
 and follows `SettingChanged`. The portal carries validated theme tokens and
 mode. It does not need a filesystem grant. Any theme files in the sandbox
 layer over the desktop document, including the per-application file.
@@ -52,7 +52,7 @@ On other desktops, the sandbox's own XDG paths and compiled defaults apply.
 An application can be themed apart from the desktop. Beside `theme.toml`, in
 the same `enzui` folder under any of the roots above, `<app-id>.toml` is that
 application's own theme, named by the id the application gives its windows
-and desktop entry (`io.github.enzui.Terminal.toml`). It has the same shape as
+and desktop entry (`dev.enzim.Terminal.toml`). It has the same shape as
 `theme.toml` and layers over it, token by token:
 
 * every token the application file sets replaces the shared one;
@@ -63,7 +63,7 @@ and desktop entry (`io.github.enzui.Terminal.toml`). It has the same shape as
   accent.
 
 ```toml
-# ~/.config/enzui/io.github.enzui.Terminal.toml
+# ~/.config/enzui/dev.enzim.Terminal.toml
 version = 1
 mode = "light"
 

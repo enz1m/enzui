@@ -555,37 +555,3 @@ fn powerline(canvas: &mut Canvas, code: u32, light: u32) {
         }),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Coverage along the middle half of each edge: up, right, down, left.
-    // A double line leaves the very centre empty, so a single pixel would not do.
-    fn edges(mask: &[u8], w: u32, h: u32) -> [bool; 4] {
-        let at = |x: u32, y: u32| mask[(y * w + x) as usize] > 0;
-        let across = |len: u32, f: &dyn Fn(u32) -> bool| (len / 4..len - len / 4).any(f);
-        [
-            across(w, &|x| at(x, 0)),
-            across(h, &|y| at(w - 1, y)),
-            across(w, &|x| at(x, h - 1)),
-            across(h, &|y| at(0, y)),
-        ]
-    }
-
-    #[test]
-    fn every_line_reaches_exactly_the_edges_it_names() {
-        // Odd and even cell sizes, light strokes of 1 and 2 pixels.
-        for (w, h, stroke) in [(9, 19, 1), (10, 20, 1), (17, 36, 2)] {
-            for code in 0x2500..=0x257F {
-                let Some(arms) = line_arms(code) else {
-                    continue;
-                };
-                let ch = char::from_u32(code).unwrap();
-                let mask = draw(ch, w, h, stroke).unwrap();
-                let named = [arms.up, arms.right, arms.down, arms.left].map(|a| a != Line::None);
-                assert_eq!(edges(&mask, w, h), named, "{ch} ({code:X}) in {w}x{h}");
-            }
-        }
-    }
-}

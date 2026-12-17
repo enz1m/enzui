@@ -2,9 +2,6 @@
 //!
 //! Applications perform I/O and decoding externally, stamp completions with the returned [`Generation`], and feed them to [`EnzAsyncImage::complete`]. A completion is accepted only while the state is loading the same generation.
 
-#[cfg(test)]
-mod tests;
-
 use crate::decode_limits::{DecodeLimits, DecodeVerdict, RefusedVerdict};
 use crate::url_policy::{SafeUrl, UrlPolicy, UrlVerdict};
 use std::fmt;

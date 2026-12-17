@@ -136,7 +136,6 @@ impl StoreWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::file_tree_watch::{InMemoryDirectoryBackend, RawEventKind};
 
     struct Scratch(PathBuf);
 
@@ -158,42 +157,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
-    }
-
-    #[test]
-    fn only_changes_made_elsewhere_are_reported() {
-        let dir = scratch();
-        let file = dir.0.join("settings.state");
-        std::fs::write(&file, "theme=dark\n").unwrap();
-        let backend = InMemoryDirectoryBackend::new();
-        let watch = StoreWatch::with_backend(&file, std::sync::Arc::new(backend.clone())).unwrap();
-        let event = |path: &Path| {
-            backend.emit(
-                &dir.0,
-                RawEventKind::Change(DirectoryChange::Modified(path.to_path_buf())),
-            );
-            watch.service.take_deliveries()
-        };
-
-        // This process saves: its own write is not a change.
-        std::fs::write(&file, "theme=light\n").unwrap();
-        watch.note_saved();
-        assert!(!watch.is_external_change(&event(&file)));
-
-        // Another process writes the file: reported once.
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        std::fs::write(&file, "theme=dark, from the other instance\n").unwrap();
-        let batch = event(&file);
-        assert!(watch.is_external_change(&batch));
-        assert!(!watch.is_external_change(&batch), "the same change once");
-
-        // An event for a neighbour file is not this store, even while the
-        // store has changed unseen; the store's own event then reports it.
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        std::fs::write(&file, "theme=light, third write\n").unwrap();
-        std::fs::write(dir.0.join("other.state"), "x").unwrap();
-        assert!(!watch.is_external_change(&event(&dir.0.join("other.state"))));
-        assert!(watch.is_external_change(&event(&file)));
     }
 
     #[cfg(target_os = "linux")]

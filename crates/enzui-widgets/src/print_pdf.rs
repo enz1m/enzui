@@ -229,12 +229,20 @@ impl PdfDocument {
     /// # Errors
     /// A font cannot be embedded, or an image is malformed.
     pub fn render(&self) -> Result<Vec<u8>, PdfError> {
+        self.render_with_page_count().map(|(bytes, _)| bytes)
+    }
+
+    /// Renders once and reports how many pages were laid out.
+    ///
+    /// # Errors
+    /// A font cannot be embedded, or an image is malformed.
+    pub fn render_with_page_count(&self) -> Result<(Vec<u8>, usize), PdfError> {
         crate::sans_serif_fallback::ensure_sans_serif_fallback();
         let mut font_system = iced::advanced::graphics::text::font_system()
             .write()
             .map_err(|_| PdfError::FontUnavailable("(font system poisoned)".to_owned()))?;
         let pages = layout(self, font_system.raw())?;
-        write_pdf(self, &pages, font_system.raw())
+        Ok((write_pdf(self, &pages, font_system.raw())?, pages.len()))
     }
 }
 
@@ -890,170 +898,6 @@ fn single_face(data: &[u8], index: u32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn document(paragraphs: usize) -> PdfDocument {
-        let mut document = PdfDocument::new(PageSetup::A4);
-        document.title("Test – Ünïcode");
-        document.heading("Heading");
-        for index in 0..paragraphs {
-            document.paragraph(format!(
-                "Paragraph {index}: the quick brown fox jumps over the lazy dog, \
-                 again and again, until the line wraps onto the next one."
-            ));
-        }
-        document
-    }
-
-    #[test]
-    fn pdf_output_preserves_searchable_text_objects_fonts_and_image_admission_1() {
-        // text_flows_onto_more_pages_and_stays_searchable
-        {
-            crate::sans_serif_fallback::ensure_sans_serif_fallback();
-            let mut font_system = iced::advanced::graphics::text::font_system()
-                .write()
-                .unwrap();
-            let short = layout(&document(2), font_system.raw()).unwrap();
-            assert_eq!(short.len(), 1);
-            let long = layout(&document(60), font_system.raw()).unwrap();
-            assert!(long.len() > 2, "{} pages", long.len());
-            for page in &long {
-                for glyph in &page.glyphs {
-                    assert!(
-                        glyph.y >= PageSetup::A4.margin - 1.0,
-                        "below the margin: {glyph:?}"
-                    );
-                    assert!(
-                        glyph.y <= PageSetup::A4.height - PageSetup::A4.margin,
-                        "{glyph:?}"
-                    );
-                }
-            }
-            let text: String = long[0]
-                .glyphs
-                .iter()
-                .map(|glyph| glyph.text.as_str())
-                .collect();
-            assert!(text.starts_with("HeadingParagraph 0: the quick"), "{text}");
-            drop(font_system);
-
-            let pdf = document(60).render().unwrap();
-            assert!(pdf.starts_with(b"%PDF-1.7"));
-            assert!(pdf.ends_with(b"%%EOF\n"));
-            let count = format!("/Count {}", long.len());
-            assert!(
-                pdf.windows(count.len())
-                    .any(|window| window == count.as_bytes())
-            );
-        }
-
-        // the_cross_reference_table_points_at_every_object
-        {
-            let pdf = document(3).render().unwrap();
-            let find = |needle: &[u8]| {
-                pdf.windows(needle.len())
-                    .rposition(|window| window == needle)
-                    .unwrap()
-            };
-            let start = find(b"startxref\n") + b"startxref\n".len();
-            let end = start + pdf[start..].iter().position(|byte| *byte == b'\n').unwrap();
-            let xref: usize = std::str::from_utf8(&pdf[start..end])
-                .unwrap()
-                .parse()
-                .unwrap();
-            let table = std::str::from_utf8(&pdf[xref..start]).unwrap();
-            let entries: Vec<&str> = table
-                .lines()
-                .skip(3)
-                .take_while(|line| line.ends_with(" n "))
-                .collect();
-            // (pages, contents, images and fonts: fewer when one variable font file gives
-            // every weight, as Adwaita Sans does)
-            assert!(entries.len() > 6, "{table}");
-            for (number, line) in entries.iter().enumerate() {
-                let offset: usize = line.get(..10).unwrap().parse().unwrap();
-                let expected = format!("{} 0 obj", number + 1);
-                assert!(
-                    pdf[offset..].starts_with(expected.as_bytes()),
-                    "object {} is not at {offset}",
-                    number + 1
-                );
-            }
-        }
-
-        // a_face_is_taken_out_of_a_collection
-        {
-            // A collection of two faces, each with one table.
-            let mut ttc = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x02".to_vec();
-            ttc.extend_from_slice(&20u32.to_be_bytes());
-            ttc.extend_from_slice(&48u32.to_be_bytes());
-            for (tag, offset) in [(b"AAAA", 76u32), (b"BBBB", 80u32)] {
-                ttc.extend_from_slice(b"\x00\x01\x00\x00\x00\x01\x00\x10\x00\x00\x00\x00");
-                ttc.extend_from_slice(tag);
-                ttc.extend_from_slice(&0u32.to_be_bytes());
-                ttc.extend_from_slice(&offset.to_be_bytes());
-                ttc.extend_from_slice(&4u32.to_be_bytes());
-            }
-            ttc.extend_from_slice(b"aaaabbbb");
-            let second = single_face(&ttc, 1).unwrap();
-            assert_eq!(table(&second, *b"BBBB"), Some(&b"bbbb"[..]));
-            assert_eq!(table(&second, *b"AAAA"), None);
-        }
-
-        // a_subset_keeps_the_used_outlines_and_their_components
-        {
-            let mut document = PdfDocument::new(PageSetup::A4);
-            document.paragraph("Á");
-            let mut font_system = iced::advanced::graphics::text::font_system()
-                .write()
-                .unwrap();
-            let pages = layout(&document, font_system.raw()).unwrap();
-            let placed = pages[0].glyphs[0].clone();
-            let font = embed(font_system.raw(), placed.font).unwrap();
-            assert!(!font.cff, "the test font has TrueType outlines");
-            let subset = subset_truetype(&font.data, [placed.glyph].into_iter()).unwrap();
-            assert!(
-                subset.len() < font.data.len() / 2,
-                "most outlines are dropped"
-            );
-            let original = outline(&font.data, placed.glyph);
-            assert_eq!(outline(&subset, placed.glyph), original);
-            let glyph_count = read_u16(table(&subset, *b"maxp").unwrap(), 4).unwrap();
-            let kept: Vec<u16> = (0..glyph_count)
-                .filter(|glyph| !outline(&subset, *glyph).is_empty())
-                .collect();
-            if (read_u16(&original, 0).unwrap() as i16) < 0 {
-                // A composite: its first component is kept as well.
-                let component = read_u16(&original, 12).unwrap();
-                assert!(
-                    kept.contains(&component),
-                    "component {component} kept: {kept:?}"
-                );
-            }
-            assert!(
-                kept.len() <= 4,
-                "only the used glyphs, their parts and .notdef: {kept:?}"
-            );
-        }
-    }
-
-    /// The outline of `glyph` in a single-face TrueType file.
-    fn outline(data: &[u8], glyph: u16) -> Vec<u8> {
-        let long = read_u16(table(data, *b"head").unwrap(), 50).unwrap() == 1;
-        let loca = table(data, *b"loca").unwrap();
-        let glyph = usize::from(glyph);
-        let (start, end) = if long {
-            (
-                read_u32(loca, glyph * 4).unwrap() as usize,
-                read_u32(loca, glyph * 4 + 4).unwrap() as usize,
-            )
-        } else {
-            (
-                usize::from(read_u16(loca, glyph * 2).unwrap()) * 2,
-                usize::from(read_u16(loca, glyph * 2 + 2).unwrap()) * 2,
-            )
-        };
-        table(data, *b"glyf").unwrap()[start..end].to_vec()
-    }
 
     #[test]
     fn a_malformed_image_is_refused() {

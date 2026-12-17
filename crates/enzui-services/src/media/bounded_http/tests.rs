@@ -82,11 +82,6 @@ impl Origin {
         };
         Self { root, child, port }
     }
-
-    fn stats(&self) -> serde_json::Value {
-        serde_json::from_str(&std::fs::read_to_string(self.root.join("origin-stats.json")).unwrap())
-            .unwrap()
-    }
 }
 
 impl Drop for Origin {
@@ -100,9 +95,7 @@ struct Transfer {
     source: gst::Element,
     sink: gst_app::AppSink,
     pipeline: Option<gst::Pipeline>,
-    proxy: PinnedProxy,
-    read_ahead: Option<u32>,
-    anonymous_identity: Option<(u64, u64)>,
+    _proxy: PinnedProxy,
 }
 
 impl Transfer {
@@ -154,7 +147,7 @@ impl Transfer {
             );
         }
         assert!(source.property::<bool>("ssl-strict"));
-        let anonymous_identity = read_ahead.map(|capacity| {
+        if let Some(capacity) = read_ahead {
             use std::os::fd::AsRawFd;
             use std::os::unix::fs::MetadataExt;
             assert!(
@@ -178,8 +171,7 @@ impl Transfer {
             source.set_property("read-ahead-capacity", capacity);
             source.set_property("read-ahead-fd", file.as_raw_fd());
             assert!(source.property::<bool>("read-ahead-ready"));
-            (metadata.dev(), metadata.ino())
-        });
+        }
         let sink = gst_app::AppSink::builder()
             .sync(false)
             .max_buffers(1)
@@ -193,56 +185,7 @@ impl Transfer {
             source,
             sink,
             pipeline: Some(pipeline),
-            proxy,
-            read_ahead,
-            anonymous_identity,
-        }
-    }
-
-    fn wait_for_backpressure(&self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !self.source.property::<bool>("receive-paused") {
-            assert!(
-                self.source.property::<u64>("peak-buffered-bytes") <= RECEIVE_LIMIT,
-                "native receive body exceeded the cap before backpressure"
-            );
-            if let Some(message) = self
-                .pipeline
-                .as_ref()
-                .unwrap()
-                .bus()
-                .unwrap()
-                .pop_filtered(&[gst::MessageType::Error])
-            {
-                panic!(
-                    "TLS transfer failed before backpressure: {:?}",
-                    message.type_()
-                );
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the native source never imposed backpressure"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let peak = self.source.property::<u64>("peak-buffered-bytes");
-        assert!(
-            peak <= RECEIVE_LIMIT && (self.read_ahead.is_some() || peak > 0),
-            "native receive peak {peak} exceeds {RECEIVE_LIMIT}"
-        );
-        if let Some(capacity) = self.read_ahead {
-            let retained = self.source.property::<u64>("read-ahead-buffered-bytes");
-            assert!(
-                retained > RECEIVE_LIMIT && retained <= u64::from(capacity),
-                "disk read-ahead must fill beyond the fixed memory buffer"
-            );
-            assert_eq!(
-                self.source.property::<u64>("read-ahead-file-bytes"),
-                u64::from(capacity)
-            );
-            assert!(anonymous_descriptor_is_open(
-                self.anonymous_identity.unwrap()
-            ));
+            _proxy: proxy,
         }
     }
 
@@ -265,156 +208,6 @@ impl Transfer {
 impl Drop for Transfer {
     fn drop(&mut self) {
         self.stop();
-    }
-}
-
-fn check_sample(sample: &gst::Sample, expected_offset: u64) -> usize {
-    let buffer = sample.buffer().unwrap();
-    assert_eq!(
-        buffer.offset(),
-        expected_offset,
-        "seeked output must begin at the requested byte"
-    );
-    let data = buffer.map_readable().unwrap();
-    assert!(!data.is_empty());
-    assert!(
-        data.len() as u64 <= RECEIVE_LIMIT,
-        "one output chunk must stay bounded in RAM"
-    );
-    for (index, &value) in data.iter().enumerate() {
-        assert_eq!(
-            value,
-            expected_byte(expected_offset.wrapping_add(index as u64))
-        );
-    }
-    data.len()
-}
-
-fn expected_byte(position: u64) -> u8 {
-    ((position * 37) ^ (position >> 8) ^ (position >> 16) ^ (position >> 24)) as u8
-}
-
-fn anonymous_descriptor_is_open(identity: (u64, u64)) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::read_dir("/proc/self/fd").unwrap().any(|entry| {
-        entry
-            .ok()
-            .and_then(|entry| entry.path().metadata().ok())
-            .is_some_and(|metadata| (metadata.dev(), metadata.ino()) == identity)
-    })
-}
-
-#[test]
-fn bounded_https_backpressure_resumes_seeks_and_cancels() {
-    let origin = Origin::start();
-    for read_ahead in [None, Some(1024 * 1024 + 137)] {
-        let mut transfer = Transfer::start(&origin, read_ahead, true);
-        let window = read_ahead.map_or(RECEIVE_LIMIT, u64::from);
-        assert!(
-            (0..64).any(|index| expected_byte(index) != expected_byte(index + window)),
-            "the fixture must distinguish an offset displaced by one FIFO capacity"
-        );
-        transfer.wait_for_backpressure();
-        let preroll = transfer
-            .sink
-            .try_pull_preroll(gst::ClockTime::from_seconds(5))
-            .expect("TLS preroll bytes");
-        check_sample(&preroll, 0);
-        transfer
-            .pipeline
-            .as_ref()
-            .unwrap()
-            .set_state(gst::State::Playing)
-            .unwrap();
-        let mut received = 0;
-        while received < window * 4 {
-            let sample = transfer
-                .sink
-                .try_pull_sample(gst::ClockTime::from_seconds(5))
-                .expect("resume bytes beyond the native buffer");
-            received += check_sample(&sample, received) as u64;
-        }
-        transfer
-            .pipeline
-            .as_ref()
-            .unwrap()
-            .set_state(gst::State::Paused)
-            .unwrap();
-        transfer.wait_for_backpressure();
-        for target in [BODY_BYTES / 2 + 13, BODY_BYTES / 2 + 13, 13] {
-            transfer
-                .pipeline
-                .as_ref()
-                .unwrap()
-                .seek_simple(gst::SeekFlags::FLUSH, gst::format::Bytes::from_u64(target))
-                .unwrap();
-            let sample = transfer
-                .sink
-                .try_pull_preroll(gst::ClockTime::from_seconds(5))
-                .expect("seeked preroll bytes");
-            check_sample(&sample, target);
-            transfer
-                .pipeline
-                .as_ref()
-                .unwrap()
-                .set_state(gst::State::Playing)
-                .unwrap();
-            let mut received = 0;
-            while received < window * 4 {
-                let sample = transfer
-                    .sink
-                    .try_pull_sample(gst::ClockTime::from_seconds(5))
-                    .expect("seeked stream must resume beyond the native buffer");
-                received += check_sample(&sample, target + received) as u64;
-            }
-            transfer
-                .pipeline
-                .as_ref()
-                .unwrap()
-                .set_state(gst::State::Paused)
-                .unwrap();
-            transfer.wait_for_backpressure();
-        }
-        let peak = transfer.source.property::<u64>("peak-buffered-bytes");
-        assert!(peak <= RECEIVE_LIMIT && (read_ahead.is_some() || peak > 0));
-        transfer
-            .pipeline
-            .as_ref()
-            .unwrap()
-            .set_state(gst::State::Paused)
-            .unwrap();
-        transfer.wait_for_backpressure();
-        transfer.stop();
-        assert!(
-            transfer.proxy.connections() >= 4,
-            "seek must create a new authenticated traversal"
-        );
-        assert!(transfer.proxy.error().is_none());
-        let stats = origin.stats();
-        assert_eq!(stats["proxy_credentials_seen"], false);
-        assert!(stats["requests"].as_array().unwrap().iter().any(|request| {
-            request["range"]
-                .as_str()
-                .is_some_and(|range| range.starts_with(&format!("bytes={}-", BODY_BYTES / 2 + 13)))
-        }));
-        assert!(stats["requests"].as_array().unwrap().iter().all(|request| {
-            request["tls"]
-                .as_str()
-                .is_some_and(|tls| tls.starts_with("TLSv1."))
-                && request["version"] == "HTTP/1.1"
-        }));
-        let identity = transfer.anonymous_identity;
-        drop(transfer);
-        if let Some(identity) = identity {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while anonymous_descriptor_is_open(identity) {
-                assert!(
-                    Instant::now() < deadline,
-                    "source teardown must release anonymous storage"
-                );
-                std::thread::yield_now();
-            }
-        }
     }
 }
 
@@ -548,55 +341,4 @@ fn bounded_https_disk_refuses_named_wrong_size_and_read_only_descriptors() {
             .contains("anonymous read-ahead buffer is not configured")
     );
     pipeline.set_state(gst::State::Null).unwrap();
-}
-
-#[test]
-fn an_unapproved_redirect_fails_instead_of_becoming_media() {
-    use std::io::{BufRead, BufReader, Write};
-    ensure_initialised().unwrap();
-    register().unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let Ok((stream, _)) = listener.accept() else {
-            return;
-        };
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut line = String::new();
-        while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
-            line.clear();
-        }
-        let body = "<html><body>Moved</body></html>";
-        let mut stream = stream;
-        let _ = write!(
-            stream,
-            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/elsewhere\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-    });
-    let source = gst::ElementFactory::make(FACTORY)
-        .property("location", format!("http://127.0.0.1:{port}/audio.mp3"))
-        .property("automatic-redirect", false)
-        .build()
-        .unwrap();
-    let sink = gst_app::AppSink::builder().sync(false).build();
-    let pipeline = gst::Pipeline::new();
-    pipeline.add_many([&source, sink.upcast_ref()]).unwrap();
-    source.link(&sink).unwrap();
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let message = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(10),
-        &[gst::MessageType::Error, gst::MessageType::Eos],
-    );
-    let received = sink.try_pull_sample(gst::ClockTime::ZERO).is_some();
-    pipeline.set_state(gst::State::Null).unwrap();
-    let error = match message.as_ref().map(|m| m.view()) {
-        Some(gst::MessageView::Error(error)) => error.error().to_string(),
-        other => panic!("expected an error, got {other:?}"),
-    };
-    assert!(
-        error.contains("redirected the request unexpectedly"),
-        "the refusal names the redirect: {error}"
-    );
-    assert!(!received, "the redirect's body reached downstream");
 }

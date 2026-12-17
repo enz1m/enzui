@@ -37,6 +37,8 @@ pub mod capability {
     pub const LABELS: &str = "vision.labels";
     /// Subject cutout.
     pub const REMOVE_BACKGROUND: &str = "image.remove-background";
+    /// Objects selected by box or point prompts.
+    pub const SEGMENT: &str = "image.segment";
 }
 
 /// Whether a capability can be used.
@@ -392,6 +394,45 @@ impl Cutout {
                 .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?,
         )
     }
+}
+
+/// The result of `Image.Segment`.
+#[derive(Debug)]
+pub struct Selection {
+    /// Sealed memfd with an 8-bit grey PNG mask at the full image size.
+    pub mask: Option<OwnedFd>,
+    /// Bounding box of the mask (all zero when nothing was selected).
+    pub bounds: Rect,
+    /// Image width.
+    pub width: u32,
+    /// Image height.
+    pub height: u32,
+    /// Model id.
+    pub model: String,
+}
+
+impl Selection {
+    /// Reads the mask PNG bytes.
+    ///
+    /// # Errors
+    /// Fails when the mask was already read or on I/O errors.
+    pub fn mask_png(&mut self) -> std::io::Result<Vec<u8>> {
+        crate::input::read_fd(
+            self.mask
+                .take()
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?,
+        )
+    }
+}
+
+pub(crate) fn selection(mut r: Results) -> Result<Selection> {
+    Ok(Selection {
+        mask: r.take_fd("mask"),
+        bounds: r.rect("box").unwrap_or_default(),
+        width: r.u32("width").unwrap_or(0),
+        height: r.u32("height").unwrap_or(0),
+        model: r.string("model").unwrap_or_default(),
+    })
 }
 
 pub(crate) fn cutout(mut r: Results) -> Result<Cutout> {

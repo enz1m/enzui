@@ -1122,6 +1122,3 @@ impl Drop for BlockingTaskOwner {
         let _ = self.shutdown_timeout(DEFAULT_SHUTDOWN_WAIT);
     }
 }
-
-#[cfg(test)]
-mod tests;

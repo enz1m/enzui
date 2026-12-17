@@ -278,7 +278,7 @@ elif "disable" in arguments:
     }
 
     fn backend(&self) -> SystemdUserBackend {
-        let app = DesktopApplicationId::new("org.enzui.Calendar").expect("fixture app id");
+        let app = DesktopApplicationId::new("dev.enzim.Calendar").expect("fixture app id");
         SystemdUserBackend::new(
             app,
             self.units.clone(),
@@ -304,7 +304,7 @@ elif "disable" in arguments:
 
     fn scheduler(&self) -> DurableActivationScheduler<SystemdUserBackend> {
         DurableActivationScheduler::new(
-            DesktopApplicationId::new("org.enzui.Calendar").expect("fixture app id"),
+            DesktopApplicationId::new("dev.enzim.Calendar").expect("fixture app id"),
             self.state.clone(),
             self.backend(),
         )
@@ -331,7 +331,7 @@ elif "disable" in arguments:
         let generation = generation.to_string();
         ActivationInvocation::parse([
             "--enzui-durable-activation",
-            "org.enzui.Calendar",
+            "dev.enzim.Calendar",
             job,
             generation.as_str(),
         ])
@@ -373,13 +373,13 @@ fn durable_activation_schedule_publishes_private_units_and_lists_scheduled() {
     assert_eq!(listed[0].status(), JobStatus::Scheduled);
     let service = fixture
         .units
-        .join("enzui-activation-a18-org.enzui.Calendar-j16-morning-reminder.g1.service");
+        .join("enzui-activation-a18-dev.enzim.Calendar-j16-morning-reminder.g1.service");
     let timer = fixture
         .units
-        .join("enzui-activation-a18-org.enzui.Calendar-j16-morning-reminder.g1.timer");
+        .join("enzui-activation-a18-dev.enzim.Calendar-j16-morning-reminder.g1.timer");
     let service_text = std::fs::read_to_string(&service).expect("read service unit");
     let timer_text = std::fs::read_to_string(&timer).expect("read timer unit");
-    let marker = "# enzui-durable-activation format=1 app=org.enzui.Calendar job=morning-reminder generation=1";
+    let marker = "# enzui-durable-activation format=1 app=dev.enzim.Calendar job=morning-reminder generation=1";
     assert_eq!(service_text.lines().next(), Some(marker));
     assert_eq!(timer_text.lines().next(), Some(marker));
     assert!(service_text.contains("ExecStart=:"));
@@ -392,17 +392,17 @@ fn durable_activation_schedule_publishes_private_units_and_lists_scheduled() {
     assert!(timer_text.contains("Persistent=true"));
     assert!(
         timer_text.contains(
-            "Unit=enzui-activation-a18-org.enzui.Calendar-j16-morning-reminder.g1.service"
+            "Unit=enzui-activation-a18-dev.enzim.Calendar-j16-morning-reminder.g1.service"
         )
     );
     let calls = std::fs::read_to_string(fixture._scratch.join("systemctl-calls"))
         .expect("read helper calls");
     assert!(calls.contains("--user\tdaemon-reload"));
     assert!(calls.contains(
-        "--user\tenable\t--now\tenzui-activation-a18-org.enzui.Calendar-j16-morning-reminder.g1.timer"
+        "--user\tenable\t--now\tenzui-activation-a18-dev.enzim.Calendar-j16-morning-reminder.g1.timer"
     ));
     assert!(calls.contains(
-        "--user\trestart\tenzui-activation-a18-org.enzui.Calendar-j16-morning-reminder.g1.timer"
+        "--user\trestart\tenzui-activation-a18-dev.enzim.Calendar-j16-morning-reminder.g1.timer"
     ));
 
     #[cfg(unix)]

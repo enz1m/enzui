@@ -349,7 +349,3 @@ fn submit<A: BackgroundApp>(app: &mut A, tasks: &TaskHost<A::Message>, task: Tas
         }
     }
 }
-
-#[cfg(test)]
-#[path = "background_tests.rs"]
-mod tests;

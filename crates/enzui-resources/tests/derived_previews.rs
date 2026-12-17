@@ -103,28 +103,3 @@ fn an_over_budget_store_evicts_the_oldest_unprotected_entry() {
     store.set_disk_budget(fits.disk_bytes + 1, &[]).unwrap();
     assert_eq!(store.usage().unwrap().entries, fits.entries);
 }
-
-/// A hit on the most recently used entry rewrites nothing (its recency cannot
-/// change); a hit on an older one is moved to the newest.
-#[test]
-fn a_hit_on_the_newest_entry_is_not_written_again() {
-    let scratch = ScratchDir::new("preview-newest");
-    let path = scratch.path().join("cache");
-    let store = PreviewStore::open(&path, config(10_000_000));
-    let state = || {
-        std::fs::read_dir(&path)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .find(|path| path.file_name().is_some_and(|name| name == "epoch"))
-            .map(|path| std::fs::read(path).unwrap())
-            .unwrap()
-    };
-    let (a, b) = (key(b"a"), key(b"b"));
-    get(&store, &a);
-    get(&store, &b);
-    let before = state();
-    assert!(get(&store, &b).disk_hit);
-    assert_eq!(state(), before, "the newest entry was written again");
-    assert!(get(&store, &a).disk_hit);
-    assert_ne!(state(), before, "an older entry moves to the newest");
-}

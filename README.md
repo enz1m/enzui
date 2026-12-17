@@ -5,11 +5,28 @@ enzUI is a Linux GUI framework for Rust, built on
 an application shell, keyboard navigation, accessibility integration and optional
 desktop services. Rendering uses wgpu with a tiny-skia software fallback.
 
+<p align="center">
+  <a href="docs/screenshots/gallery-buttons.webp"><img src="docs/screenshots/gallery-buttons.webp" width="800" alt="The enzUI widget gallery showing buttons, button kinds and their code"></a>
+  <br><sub>Widget gallery · buttons and actions</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/gallery-materials.webp"><img src="docs/screenshots/gallery-materials.webp" width="260" alt="Gallery page for surfaces, accent cards and grain materials"></a><br><sub>Materials and depth</sub></td>
+    <td align="center"><a href="docs/screenshots/gallery-charts.webp"><img src="docs/screenshots/gallery-charts.webp" width="260" alt="Gallery page with a line chart and its code"></a><br><sub>Charts</sub></td>
+    <td align="center"><a href="docs/screenshots/gallery-pickers.webp"><img src="docs/screenshots/gallery-pickers.webp" width="260" alt="Gallery page with a date picker and a colour picker"></a><br><sub>Date and colour pickers</sub></td>
+  </tr>
+</table>
+
 **Alpha 0.3 — `v0.3.0-alpha.1`.** Wayland is the primary platform; X11 has a reduced
 feature set. APIs may change. This source release is distributed through
 Git, not crates.io.
 
 ## Try it
+
+To try an app built with enzUI without compiling the framework, follow the
+[Flatpak instructions](https://enzim.dev/docs/apps#install-with-flatpak).
+For a first project, follow the [enzUI app guide](https://enzim.dev/docs/enzui/first-app).
 
 Install the pinned Rust **1.99.1** toolchain, Git, a C toolchain, `pkg-config` and
 the desktop libraries
@@ -56,11 +73,35 @@ The repository has two runnable examples:
 | Example | Purpose | Run |
 | --- | --- | --- |
 | [App](crates/enzui-widgets/examples/app.rs) | Complete application wiring: notes, sidebar, editing, theme controls and an enzUI window frame | `cargo run --locked --example app` |
-| [Gallery](crates/enzui-widgets/examples/gallery/main.rs) | Browse the widget library and its variations | `cargo run --locked --example gallery --features enzui-widgets/emoji-picker` |
+| [Gallery](crates/enzui-widgets/examples/gallery/main.rs) | Browse the widget library and its variations | `cargo run --locked --example gallery --features enzui-widgets/emoji-picker,enzui-widgets/animated-svg` |
 
 Start with the app to learn how a window, state, messages and services fit
 together. Use the Gallery and [widget catalog](docs/widgets.md) to choose
 components for your own application.
+
+### Scrolling and inline actions
+
+Use `enzui_widgets::scrollable(content)` for the iced builder API or
+`enz_scroll_view(content)` for a page. Both draw a thin overlay thumb on edge
+hover and drag and respect the desktop preference for persistent scrollbars.
+Raw `iced::widget::scrollable` bypasses this style. For a persistent thumb on
+one page, use `enz_scroll_view(content).always_show_scrollbar(true)`.
+
+For a single field with an action, put a labelled button inside the field.
+Enter submits the same message. Neither path submits whitespace, disabled
+or read-only values. Add any further validation with `submit_action_enabled`.
+
+```rust
+use enzui_widgets::{enz_scroll_view, enz_text_field};
+
+let city = enz_text_field("City", "Search cities", &self.city, Message::CityChanged)
+    .submit_action("Add", Message::AddCity)
+    .submit_action_enabled(self.has_unique_match());
+enz_scroll_view(city).into_element()
+```
+
+A floating shell with `.titlebar_scrim(true)` fades to transparent 12 logical
+pixels below the band. Leave that gradient to the shell.
 
 ## Build and test
 

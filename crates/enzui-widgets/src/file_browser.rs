@@ -1544,27 +1544,18 @@ mod mime_description_tests {
 </mime-type>"#;
 
     #[test]
-    fn the_untranslated_comment_is_the_fallback() {
-        assert_eq!(
-            mime_comment(XML, &["fr-FR".to_owned()]).as_deref(),
-            Some("Application log")
-        );
-    }
-
-    #[test]
-    fn a_language_matches_by_region_then_language() {
-        assert_eq!(
-            mime_comment(XML, &["de-AT".to_owned()]).as_deref(),
-            Some("Anwendungsprotokoll")
-        );
-        assert_eq!(
-            mime_comment(XML, &["pt-BR".to_owned()]).as_deref(),
-            Some("Log de aplicativo")
-        );
-    }
-
-    #[test]
-    fn a_file_without_comments_has_none() {
+    fn mime_comments_match_locale_then_language_then_default() {
+        for (locale, expected) in [
+            ("pt-BR", "Log de aplicativo"),
+            ("de-AT", "Anwendungsprotokoll"),
+            ("fr-FR", "Application log"),
+        ] {
+            assert_eq!(
+                mime_comment(XML, &[locale.to_owned()]).as_deref(),
+                Some(expected),
+                "{locale}"
+            );
+        }
         assert_eq!(mime_comment("<mime-type/>", &[]), None);
     }
 }

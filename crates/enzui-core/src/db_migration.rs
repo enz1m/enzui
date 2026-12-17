@@ -903,8 +903,12 @@ impl MigrationPlan {
         source_main: impl AsRef<Path>,
         destination_main: impl AsRef<Path>,
     ) -> Result<Self, MigrationError> {
-        let source_main = source_main.as_ref().to_path_buf();
-        let destination_main = destination_main.as_ref().to_path_buf();
+        Self::prepare_paths(source_main.as_ref(), destination_main.as_ref())
+    }
+
+    fn prepare_paths(source_main: &Path, destination_main: &Path) -> Result<Self, MigrationError> {
+        let source_main = source_main.to_path_buf();
+        let destination_main = destination_main.to_path_buf();
 
         for (path, destination) in [(&source_main, false), (&destination_main, true)] {
             if !path.is_absolute() {

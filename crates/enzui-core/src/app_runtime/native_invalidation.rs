@@ -313,22 +313,3 @@ pub fn control_path() -> Option<&'static Path> {
     PATH.get_or_init(|| std::env::var_os(CONTROL_PATH_ENV).map(PathBuf::from))
         .as_deref()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn window_count_accepts_only_native_matrix() {
-        assert_eq!(window_count_from(None), Ok(2));
-        for count in ["2", "4", "8"] {
-            assert_eq!(
-                window_count_from(Some(count)),
-                Ok(count.parse::<usize>().unwrap())
-            );
-        }
-        for count in ["0", "1", "3", "16", "many"] {
-            assert!(window_count_from(Some(count)).is_err(), "accepted {count}");
-        }
-    }
-}

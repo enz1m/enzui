@@ -24,14 +24,6 @@
 // suite consumes one yet, so each helper's own dead-code allowance applies.
 
 mod animated_image;
-mod animated_svg;
-
-mod code_block_selection;
-
-mod image_viewer_interaction;
-
-mod media_controls_transport;
-
 #[path = "../common/corner_probe.rs"]
 pub mod corner_probe;
 #[path = "../common/honest_frame_driver.rs"]

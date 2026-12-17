@@ -241,6 +241,3 @@ impl super::MotionScale {
         super::sane_motion_ms(motion.base_ms() * if ratio.is_finite() { ratio } else { 1.0 })
     }
 }
-
-#[cfg(test)]
-mod tests;

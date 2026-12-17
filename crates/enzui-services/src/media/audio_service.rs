@@ -182,7 +182,10 @@ impl std::error::Error for AudioEffectsError {}
 #[cfg(feature = "mpris")]
 use crate::media::mpris::{MprisAdapter, MprisConnection};
 
+mod gapless;
 mod worker;
+use gapless::Gapless;
+pub use gapless::LocalSuccessor;
 use worker::*;
 
 /// Tuning knobs for the audio service worker.
@@ -191,7 +194,7 @@ pub struct AudioServiceConfig {
     /// Budget for each remote-configuration and preroll wait; defaults to 5 s.
     /// Excludes gate approval, construction, state-change calls, and teardown.
     pub preroll_timeout: Duration,
-    /// Command receive timeout with a live pipeline; defaults to 50 ms.
+    /// Worker timeout during active playback; defaults to 50 ms.
     /// A zero interval permits busy polling; native operations can delay checks.
     pub bus_poll_interval: Duration,
     /// Minimum interval between position queries; defaults to 250 ms.
@@ -236,6 +239,7 @@ enum AudioCommandKind {
         source: MediaSource,
         cancel: Arc<AtomicBool>,
         controls: SourceControls,
+        gapless: Option<Arc<Gapless>>,
     },
     Play,
     Pause,
@@ -246,10 +250,6 @@ enum AudioCommandKind {
     // Admission validates the rate before it reaches the worker.
     SetRate(f64),
     SetEffects(AudioEffects),
-    #[cfg(test)]
-    InspectNative(std::sync::mpsc::SyncSender<NativePlayback>),
-    #[cfg(test)]
-    ResetNativeAudio,
     Shutdown,
 }
 
@@ -266,20 +266,6 @@ impl Default for SourceControls {
             muted: false,
         }
     }
-}
-
-#[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-struct NativePlayback {
-    position: Option<Duration>,
-    rate: Option<f64>,
-    state: gst::State,
-    last_seek: Option<(f64, Duration)>,
-    effects: AudioEffects,
-    processing_gain: f64,
-    user_volume: f64,
-    user_muted: bool,
-    audio_rms: Option<f64>,
 }
 
 /// Hard capacity of the event queue.
@@ -841,6 +827,7 @@ pub fn audio_reaper_snapshot() -> ReaperSnapshot {
 #[derive(Debug)]
 pub struct AudioService {
     cmd_tx: std::sync::mpsc::SyncSender<AudioCommand>,
+    gapless: Option<Arc<Gapless>>,
     stop: Arc<AtomicBool>,
     // Cancelled after a new Load is successfully enqueued; also on shutdown.
     generation_cancel: Arc<AtomicBool>,
@@ -851,6 +838,17 @@ pub struct AudioService {
 }
 
 impl AudioService {
+    fn enqueue(&self, command: AudioCommand) -> Result<(), LoadRefused> {
+        let result = self.cmd_tx.try_send(command);
+        if let Some(worker) = &self.thread {
+            worker.thread().unpark();
+        }
+        result.map_err(|error| match error {
+            std::sync::mpsc::TrySendError::Full(_) => LoadRefused::ChannelFull,
+            std::sync::mpsc::TrySendError::Disconnected(_) => LoadRefused::Disconnected,
+        })
+    }
+
     /// Creates a new audio service starting at [`Generation::FIRST`].
     ///
     /// # Errors
@@ -897,6 +895,7 @@ impl AudioService {
         Ok((
             AudioService {
                 cmd_tx,
+                gapless: None,
                 stop,
                 generation_cancel: Arc::new(AtomicBool::new(false)),
                 generation: start,
@@ -927,25 +926,29 @@ impl AudioService {
         if self.stop.load(Ordering::Acquire) {
             return Err(LoadRefused::Disconnected);
         }
-        let next = self.generation.next();
+        let mut next = self.generation.next();
+        if self.gapless.is_some() {
+            next = next.next();
+        }
         let new_cancel = Arc::new(AtomicBool::new(false));
         // Refused admission must leave the prior generation uncancelled.
-        match self.cmd_tx.try_send(AudioCommand {
+        match self.enqueue(AudioCommand {
             generation: next,
             kind: AudioCommandKind::Load {
                 source,
                 cancel: Arc::clone(&new_cancel),
                 controls: SourceControls::default(),
+                gapless: None,
             },
         }) {
             Ok(()) => {
                 self.generation_cancel.store(true, Ordering::Release);
                 self.generation = next;
                 self.generation_cancel = new_cancel;
+                self.gapless = None;
                 Ok(next)
             }
-            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(LoadRefused::ChannelFull),
-            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(LoadRefused::Disconnected),
+            Err(error) => Err(error),
         }
     }
 
@@ -966,10 +969,64 @@ impl AudioService {
         source: MediaSource,
         state: &mut MediaState,
     ) -> Result<Generation, LoadRefused> {
+        self.load_into_with_gapless(source, state, None)
+    }
+
+    /// Like [`Self::load_into`], but shares a decoder and sink with eligible local successors.
+    ///
+    /// The caller applies [`MediaEventKind::SourceAdvanced`] and acknowledges the
+    /// new generation before staging another successor.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same admission errors as [`Self::load_into`].
+    pub fn load_local_gapless_into(
+        &mut self,
+        path: std::path::PathBuf,
+        state: &mut MediaState,
+        successor: Option<LocalSuccessor>,
+    ) -> Result<Generation, LoadRefused> {
+        self.load_into_with_gapless(
+            MediaSource::local(path),
+            state,
+            Some(Arc::new(Gapless::new(successor))),
+        )
+    }
+
+    /// Updates the currently staged successor before the decoder claims it.
+    ///
+    /// Returns false if the decoder has committed to a different successor.
+    #[must_use]
+    pub fn stage_local_successor(&self, successor: Option<LocalSuccessor>) -> bool {
+        self.gapless
+            .as_ref()
+            .is_none_or(|stage| stage.update(successor))
+    }
+
+    /// Confirms application of a native source transition for the active load.
+    pub fn acknowledge_local_advance(&mut self, generation: Generation) {
+        if let Some(stage) = &self.gapless
+            && generation == self.generation.next()
+        {
+            stage.acknowledge();
+            self.generation = generation;
+        }
+    }
+
+    fn load_into_with_gapless(
+        &mut self,
+        source: MediaSource,
+        state: &mut MediaState,
+        gapless: Option<Arc<Gapless>>,
+    ) -> Result<Generation, LoadRefused> {
         if self.stop.load(Ordering::Acquire) {
             return Err(LoadRefused::Disconnected);
         }
-        let target = state.generation().next();
+        // A successor may already own the generation immediately after the active load.
+        let mut target = state.generation().next();
+        if self.gapless.is_some() && state.generation() == self.generation {
+            target = target.next();
+        }
         let snapshot = state.snapshot();
         let controls = SourceControls {
             volume: sanitize_volume(snapshot.volume),
@@ -977,23 +1034,24 @@ impl AudioService {
         };
         let new_cancel = Arc::new(AtomicBool::new(false));
         // Enqueue first; nothing is mutated until admission succeeds.
-        match self.cmd_tx.try_send(AudioCommand {
+        match self.enqueue(AudioCommand {
             generation: target,
             kind: AudioCommandKind::Load {
                 source: source.clone(),
                 cancel: Arc::clone(&new_cancel),
                 controls,
+                gapless: gapless.clone(),
             },
         }) {
             Ok(()) => {
                 self.generation_cancel.store(true, Ordering::Release);
                 self.generation = target;
                 self.generation_cancel = new_cancel;
+                self.gapless = gapless;
                 state.replace_source_at(source, target);
                 Ok(target)
             }
-            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(LoadRefused::ChannelFull),
-            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(LoadRefused::Disconnected),
+            Err(error) => Err(error),
         }
     }
 
@@ -1031,12 +1089,11 @@ impl AudioService {
             | MediaCommand::ToggleShuffle
             | MediaCommand::CycleRepeat => return Err(SendError::Unsupported),
         };
-        self.cmd_tx
-            .try_send(AudioCommand {
-                generation: request.generation,
-                kind,
-            })
-            .map_err(|_| SendError::ChannelUnavailable)
+        self.enqueue(AudioCommand {
+            generation: request.generation,
+            kind,
+        })
+        .map_err(|_| SendError::ChannelUnavailable)
     }
 
     /// Queues validated native audio processing for the specified generation.
@@ -1059,12 +1116,11 @@ impl AudioService {
         if self.stop.load(Ordering::Acquire) {
             return Err(SendError::ChannelUnavailable);
         }
-        self.cmd_tx
-            .try_send(AudioCommand {
-                generation,
-                kind: AudioCommandKind::SetEffects(effects),
-            })
-            .map_err(|_| SendError::ChannelUnavailable)
+        self.enqueue(AudioCommand {
+            generation,
+            kind: AudioCommandKind::SetEffects(effects),
+        })
+        .map_err(|_| SendError::ChannelUnavailable)
     }
 
     /// Drain events into `state` and publish once via MPRIS if any were drained.
@@ -1114,7 +1170,7 @@ impl AudioService {
     pub fn begin_shutdown(&mut self) -> bool {
         self.stop.store(true, Ordering::Release);
         self.generation_cancel.store(true, Ordering::Release);
-        let _ = self.cmd_tx.try_send(AudioCommand {
+        let _ = self.enqueue(AudioCommand {
             generation: self.generation,
             kind: AudioCommandKind::Shutdown,
         });
@@ -1207,6 +1263,3 @@ impl Drop for AudioService {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

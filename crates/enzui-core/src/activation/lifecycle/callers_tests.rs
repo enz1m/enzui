@@ -5,18 +5,18 @@ use std::path::PathBuf;
 const OS_SERVICE: &str = r#"{
   "schema": 1,
   "executable": "/usr/lib/enzimos-background/enzimos-background-service",
-  "bus_name": "org.enzimos.Background1",
+  "bus_name": "dev.enzim.Background1",
   "unit": "enzimos-background-apps.service",
   "witness": {
-    "bus": "org.enzimos.System1",
-    "path": "/org/enzimos/System1",
-    "interface": "org.enzimos.System1",
+    "bus": "dev.enzim.System1",
+    "path": "/dev/enzim/System1",
+    "interface": "dev.enzim.System1",
     "method": "InspectBackgroundBroker",
     "schema": 1
   }
 }"#;
 
-const NAME: &str = "org.enzimos.Background1.json";
+const NAME: &str = "dev.enzim.Background1.json";
 
 /// A view in which files this test creates count as owned outside the
 /// namespace, the way root-owned files look from inside one. In the real

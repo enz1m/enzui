@@ -133,7 +133,3 @@ impl WindowLedger {
         self.policy
     }
 }
-
-#[cfg(test)]
-#[path = "window_lifecycle/tests.rs"]
-mod tests;

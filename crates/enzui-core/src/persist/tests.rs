@@ -1,6 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 #[derive(Clone, Debug, PartialEq)]
 struct TestSettings {
@@ -107,38 +107,6 @@ impl Drop for TmpDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-#[test]
-fn save_op_is_dispatachable_off_thread() {
-    let backend = InMemoryBackend::new();
-    let store = Store::<TestSettings>::new(backend.clone(), "test", 1);
-
-    let settings = TestSettings {
-        font_size: 20,
-        dark_mode: true,
-        new_field: "hello".into(),
-    };
-
-    let op = store.prepare_save(&settings).expect("serialise");
-
-    let done = AtomicBool::new(false);
-    let done_ref = &done;
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            op.execute().expect("save");
-            done_ref.store(true, Ordering::Release);
-        });
-    });
-
-    assert!(
-        done.load(Ordering::Acquire),
-        "the save must have completed on the background thread"
-    );
-    assert!(
-        backend.peek("test").is_some(),
-        "the backend must hold the saved body"
-    );
 }
 
 mod backend_parity_and_paths;

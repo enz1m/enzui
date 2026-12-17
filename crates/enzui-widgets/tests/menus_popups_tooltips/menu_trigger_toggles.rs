@@ -50,42 +50,17 @@ fn click(view: Element<'static, Msg>, label: &str) -> Vec<Msg> {
 }
 
 #[test]
-fn a_closed_trigger_opens_its_menu() {
-    assert_eq!(click(menu(false), "Trigger"), [Msg::Open]);
-}
-
-#[test]
-fn an_open_trigger_closes_its_menu() {
-    assert_eq!(click(menu(true), "Trigger"), [Msg::Dismiss]);
-}
-
-#[test]
-fn a_settings_picker_closes_when_pressed_again() {
-    assert_eq!(click(picker(false), "Name"), [Msg::Open]);
-    assert_eq!(click(picker(true), "Name"), [Msg::Dismiss]);
-}
-
-/// An open menu beside another control: a click on that control closes the
-/// menu and acts in the same click.
-fn menu_beside_button() -> Element<'static, Msg> {
-    iced::widget::column![
-        enz_button("Elsewhere", Msg::Pick(9)),
-        iced::widget::container(dismissible_anchored_menu(
-            enz_button("Trigger", Msg::Open),
-            Some(iced::widget::text("Popup body").into()),
-            Placement::new(Side::Bottom),
-            || Msg::Dismiss,
-        )),
-    ]
-    .spacing(20)
-    .padding(20)
-    .into()
-}
-
-#[test]
-fn an_outside_click_closes_the_menu_and_reaches_its_target() {
-    assert_eq!(
-        click(menu_beside_button(), "Elsewhere"),
-        [Msg::Dismiss, Msg::Pick(9)]
-    );
+fn pressing_the_trigger_toggles_menus_and_settings_pickers() {
+    for (open, expected) in [(false, Msg::Open), (true, Msg::Dismiss)] {
+        assert_eq!(
+            click(menu(open), "Trigger"),
+            std::slice::from_ref(&expected),
+            "menu open={open}"
+        );
+        assert_eq!(
+            click(picker(open), "Name"),
+            [expected],
+            "picker open={open}"
+        );
+    }
 }

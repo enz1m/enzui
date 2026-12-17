@@ -33,6 +33,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::settings_proxy::{SettingChangedStream, SettingsProxy};
 use enzui_theme::material::PreferenceSet;
 use enzui_theme::material_source::{
     MaterialPreferenceBackend, MaterialPreferenceRead, MaterialPreferenceSignals, PreferenceSignal,
@@ -57,20 +58,6 @@ pub const PORTAL_CALL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long a poll waits between reads when the portal offers no signal.
 pub const PORTAL_POLL_INTERVAL: Duration = Duration::from_secs(60);
-
-#[zbus::proxy(
-    interface = "org.freedesktop.portal.Settings",
-    default_service = "org.freedesktop.portal.Desktop",
-    default_path = "/org/freedesktop/portal/desktop"
-)]
-trait Settings {
-    fn read_one(&self, namespace: &str, key: &str) -> zbus::Result<OwnedValue>;
-
-    fn read(&self, namespace: &str, key: &str) -> zbus::Result<OwnedValue>;
-
-    #[zbus(signal)]
-    fn setting_changed(&self, namespace: &str, key: &str, value: Value<'_>) -> zbus::Result<()>;
-}
 
 /// One namespace/key pair to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
