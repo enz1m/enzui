@@ -11,10 +11,10 @@ the foundation revisions recorded in their own dependency guides.
 
 | Source | Revision |
 | --- | --- |
-| [iced](https://github.com/enz1m/enzim-iced) | `e4ddc38be872723b3644399b921f1100f0ff0ec5` |
+| [iced](https://github.com/enz1m/enzim-iced) | `af26fe52f3364426c38cf929478b09a05a86df50` |
 | [wgpu family](https://github.com/enz1m/enzim-wgpu) | `38c09dc3e4d3e6516cd9fadfbb39527fb79c03fc` |
-| [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `6643670aa62e85c9a4a1a6fcb0424b36e2285ee5` |
-| [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `a00feff5bb6c22b34a22516159feeebbbbf44ede` |
+| [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `b3dadf223afc4769b50f60d3c6ff516716406ee2` |
+| [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `1ab48f81d2819e1d251666891957b3c98399627d` |
 | [winit](https://github.com/enz1m/enzim-winit) | `405e1caca89357f6da20eafe7ed8abc686567092` |
 | [AccessKit family](https://github.com/enz1m/enzim-accesskit) | `1ae742395b45ddcf96cdbf5038e7e792ce7e77aa` |
 | [zbus family](https://github.com/enz1m/enzim-zbus) | `e182645b56d15e637bb6c8144f99ebfa7f900716` |
