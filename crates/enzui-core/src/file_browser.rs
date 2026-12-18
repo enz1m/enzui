@@ -631,7 +631,7 @@ mod tests {
             FileEntry::directory("Photo A", "Photo A"),
         ]);
         assert_eq!(model.visible_order(), &[1, 0]);
-        let order = model.queryless.get().expect("sorted listing").clone();
+        let order = std::sync::Arc::clone(model.queryless.get().expect("sorted listing"));
         for query in ["ph", "photo"] {
             model.set_query(query);
             assert!(std::ptr::eq(model.visible_order(), order.as_ref()));
