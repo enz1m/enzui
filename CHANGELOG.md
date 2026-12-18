@@ -39,6 +39,7 @@
 - Publish atomic saves on kernels that report ENOENT for unnamed file links.
 
 - Respect the desktop middle-click paste preference when offering PRIMARY on Wayland.
+- Use less temporary memory when copying images to the Wayland clipboard.
 
 - Bundle the enzim AI and AI chat icons. Use `ai.assistant` for the assistant glyph.
 
