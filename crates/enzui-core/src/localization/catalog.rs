@@ -108,7 +108,13 @@ impl CatalogBuilder {
                 for resource in resources {
                     let _ = bundle.add_resource(resource);
                 }
-                (locale, bundle)
+                (
+                    locale,
+                    AppTranslation {
+                        sources: Vec::new(),
+                        bundle: OnceLock::from(Ok(bundle)),
+                    },
+                )
             })
             .collect();
         Catalog(Arc::new(bundles))
@@ -117,9 +123,53 @@ impl CatalogBuilder {
 
 /// Immutable app and widget translations, shareable between windows and threads.
 #[derive(Clone, Default)]
-pub struct Catalog(Arc<BTreeMap<LanguageIdentifier, Bundle>>);
+pub struct Catalog(Arc<BTreeMap<LanguageIdentifier, AppTranslation>>);
+
+#[derive(Default)]
+struct AppTranslation {
+    sources: Vec<&'static str>,
+    bundle: OnceLock<Result<Bundle, LocalizationError>>,
+}
+
+impl AppTranslation {
+    fn load(&self, id: &LanguageIdentifier) -> Result<&Bundle, &LocalizationError> {
+        self.bundle
+            .get_or_init(|| {
+                let mut bundle = make_bundle(id);
+                for source in &self.sources {
+                    let resource =
+                        FluentResource::try_new((*source).to_owned()).map_err(|(_, errors)| {
+                            LocalizationError::InvalidResource(format!("{id}: {errors:?}"))
+                        })?;
+                    bundle.add_resource(Arc::new(resource)).map_err(|errors| {
+                        LocalizationError::DuplicateMessage(format!("{id}: {errors:?}"))
+                    })?;
+                }
+                Ok(bundle)
+            })
+            .as_ref()
+    }
+}
 
 impl Catalog {
+    /// Indexes embedded resources and parses each language on its first lookup.
+    ///
+    /// An invalid resource rejects its entire language. Resolution reports the
+    /// cached error and continues with the remaining fallback chain.
+    ///
+    /// # Errors
+    /// Returns an error if a language tag is invalid.
+    pub fn from_embedded(
+        resources: impl IntoIterator<Item = (&'static str, &'static str)>,
+    ) -> Result<Self, LocalizationError> {
+        let mut entries = BTreeMap::<_, AppTranslation>::new();
+        for (locale, source) in resources {
+            let id = locale.parse::<Locale>()?.language_id();
+            entries.entry(id).or_default().sources.push(source);
+        }
+        Ok(Self(Arc::new(entries)))
+    }
+
     /// Lists the catalog's language tags in stable lexical order.
     #[must_use]
     pub fn locales(&self) -> Vec<String> {
@@ -416,26 +466,42 @@ impl Localizer {
             .split_once('.')
             .map_or((key, None), |(id, attr)| (id, Some(attr)));
         let mut errors = Vec::new();
-        fn app<'a, B>(
-            catalog: &'a BTreeMap<LanguageIdentifier, B>,
+        fn app<'a>(
+            catalog: &'a BTreeMap<LanguageIdentifier, AppTranslation>,
             locales: &'a [LanguageIdentifier],
-        ) -> impl Iterator<Item = (&'a LanguageIdentifier, &'a B)> {
-            locales
-                .iter()
-                .filter_map(move |locale| catalog.get(locale).map(|bundle| (locale, bundle)))
+        ) -> impl Iterator<
+            Item = (
+                &'a LanguageIdentifier,
+                Result<&'a Bundle, &'a LocalizationError>,
+            ),
+        > {
+            locales.iter().filter_map(move |locale| {
+                catalog
+                    .get(locale)
+                    .map(|entry| (locale, entry.load(locale)))
+            })
         }
         let catalog = &self.catalog.0;
         let (preferred_app, fallback_app) = selection.chain.split_at(selection.preferred_len);
         let framework = selection.framework.iter().filter_map(|locale| {
             FRAMEWORK_BUNDLES
                 .get(locale)
-                .map(|entry| (locale, entry.bundle(locale)))
+                .map(|entry| (locale, Ok(entry.bundle(locale))))
         });
         let bundles = app(catalog, preferred_app)
             .chain(framework)
             .chain(app(catalog, fallback_app))
-            .chain(std::iter::once_with(|| (&*ENGLISH_ID, &*ENGLISH_BUNDLE)));
+            .chain(std::iter::once_with(|| {
+                (&*ENGLISH_ID, Ok(&*ENGLISH_BUNDLE))
+            }));
         for (locale, bundle) in bundles {
+            let bundle = match bundle {
+                Ok(bundle) => bundle,
+                Err(error) => {
+                    errors.push(error.clone());
+                    continue;
+                }
+            };
             let Some(message) = bundle.get_message(id) else {
                 continue;
             };
@@ -579,3 +645,37 @@ static ENGLISH_BUNDLE: LazyLock<Bundle> = LazyLock::new(|| {
         .expect("the bundled English Fluent catalog must have unique entries");
     bundle
 });
+
+#[test]
+fn embedded_languages_load_only_as_resolution_reaches_them() {
+    let catalog = Catalog::from_embedded([
+        ("en-US", "greeting = Hello"),
+        ("de", "-name = Welt"),
+        ("de", "greeting = Hallo { -name }"),
+        ("fr", "greeting ="),
+    ])
+    .unwrap();
+    let loaded = || {
+        catalog
+            .0
+            .values()
+            .filter(|entry| entry.bundle.get().is_some())
+            .count()
+    };
+    let localizer = Localizer::new(
+        catalog.clone(),
+        vec!["de".parse().unwrap()],
+        Locale::default(),
+    );
+    assert_eq!(loaded(), 0);
+    assert_eq!(localizer.text("greeting"), "Hallo Welt");
+    assert_eq!(loaded(), 1);
+    localizer.select(vec!["fr".parse().unwrap()]);
+    let result = localizer.resolve("greeting", None);
+    assert_eq!(result.value, "Hello");
+    assert!(matches!(
+        result.errors.first(),
+        Some(LocalizationError::InvalidResource(_))
+    ));
+    assert_eq!(loaded(), 3);
+}

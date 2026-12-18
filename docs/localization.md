@@ -29,6 +29,13 @@ GUI applications should follow [Dependencies](dependencies.md) and
 
 ## Catalogs and language selection
 
+For embedded translations, pass pairs of static language tags and Fluent
+sources to `Catalog::from_embedded`. It validates the tags immediately and
+parses a language once, when a lookup reaches it. Resources in one language
+share terms. If parsing or duplicate checking fails, `Localizer::resolve`
+reports the error and tries the next language. Use `CatalogBuilder` when
+all resources must pass validation before the catalog becomes available.
+
 Add UTF-8 Fluent resources with `CatalogBuilder::add_resource` and freeze the
 builder with `build`. Resources for one locale share terms and message
 references. Syntax errors and duplicate entries reject the entire resource
