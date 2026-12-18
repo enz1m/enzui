@@ -105,6 +105,39 @@ mod xdg_tests {
 // Resolution must not depend on the order rules were read
 // ---------------------------------------------------------------------------
 
+#[test]
+fn complex_globs_keep_their_own_case_mode() {
+    use super::{GlobRule, GlobTable};
+
+    let sensitive = GlobTable::new(vec![
+        GlobRule::glob("text/x-decoy", "never*.LOG").with_weight(90),
+        GlobRule::glob("text/x-sensitive", "Ä*.LOG")
+            .with_weight(80)
+            .case_sensitive_rule(),
+    ]);
+    assert_eq!(
+        sensitive
+            .resolve("Ärger.LOG")
+            .map(|matched| matched.mime)
+            .as_deref(),
+        Some("text/x-sensitive")
+    );
+
+    let insensitive = GlobTable::new(vec![
+        GlobRule::glob("text/x-decoy", "never*.log")
+            .with_weight(90)
+            .case_sensitive_rule(),
+        GlobRule::glob("text/x-insensitive", "Ä*.LOG").with_weight(80),
+    ]);
+    assert_eq!(
+        insensitive
+            .resolve("ärger.LOG")
+            .map(|matched| matched.mime)
+            .as_deref(),
+        Some("text/x-insensitive")
+    );
+}
+
 // The XDG snapshot must be byte-faithful: `$HOME`, `$XDG_DATA_HOME` and
 // `$XDG_DATA_DIRS` are unix paths, that is bytes, and a `std::env::var(k).ok()`
 // snapshot turns any non-UTF-8 value into "unset". That silent loss has three
