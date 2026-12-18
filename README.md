@@ -5,6 +5,8 @@ enzUI is a Linux GUI framework for Rust, built on
 an application shell, keyboard navigation, accessibility integration and optional
 desktop services. Rendering uses wgpu with a tiny-skia software fallback.
 
+[Framework overview](https://enzim.dev/framework) · [enzUI documentation](https://enzim.dev/docs/enzui)
+
 <p align="center">
   <a href="docs/screenshots/gallery-buttons.webp"><img src="docs/screenshots/gallery-buttons.webp" width="800" alt="The enzUI widget gallery showing buttons, button kinds and their code"></a>
   <br><sub>Widget gallery · buttons and actions</sub>
