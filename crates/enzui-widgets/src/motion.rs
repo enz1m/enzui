@@ -611,6 +611,18 @@ impl Swell {
         ms: f32,
         shell: &mut iced::advanced::Shell<'_, Message>,
     ) {
+        self.track_with_frame_delay(frame_at, event, target, ms, None, shell);
+    }
+
+    pub(crate) fn track_with_frame_delay<Message>(
+        &mut self,
+        frame_at: &mut Option<iced::time::Instant>,
+        event: &iced::Event,
+        target: bool,
+        ms: f32,
+        frame_delay: Option<iced::time::Duration>,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+    ) {
         let frame = match event {
             iced::Event::Window(iced::window::Event::RedrawRequested(now)) => {
                 *frame_at = Some(*now);
@@ -633,7 +645,16 @@ impl Swell {
             Some(now) => {
                 self.set(target, now, ms);
                 if self.animating(now, ms) {
-                    shell.request_redraw();
+                    if let Some(delay) = frame_delay {
+                        let from = if frame {
+                            now
+                        } else {
+                            iced::time::Instant::now()
+                        };
+                        shell.schedule_redraw_at(from + delay);
+                    } else {
+                        shell.request_redraw();
+                    }
                 }
             }
             None => *self = Self::snap(target),

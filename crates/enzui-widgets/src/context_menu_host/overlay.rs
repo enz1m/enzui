@@ -53,6 +53,7 @@ struct MenuOverlay<'a, 'b, Message> {
     interactive_header: bool,
     /// The root menu fading and scaling in as it opens.
     reveal: crate::anchored_overlay::PopupReveal,
+    reduced_motion: &'b Cell<bool>,
 }
 
 impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::Renderer>
@@ -159,6 +160,8 @@ where
         layout: iced::advanced::layout::Placed<'_>,
         cursor: mouse::Cursor,
     ) {
+        self.reduced_motion
+            .set(crate::theme_lookup::reduced_motion(theme));
         let anchor = self.invocation.anchor();
         let anchor = Rectangle::new(Point::new(anchor.x, anchor.y), Size::ZERO);
         for (level, ((surface, tree), child)) in self

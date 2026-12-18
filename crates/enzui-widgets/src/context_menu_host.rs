@@ -20,6 +20,7 @@
 //! child events can delay them. They are not drained by targeted frame dispatch.
 //! Unavailable open state emits Host dismissal until the application applies it.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use enzui_core::context_menu::{
@@ -46,6 +47,7 @@ struct State {
     forwarded_press: bool,
     /// The menu fading and scaling in as it opens.
     reveal: crate::anchored_overlay::PopupReveal,
+    reduced_motion: Cell<bool>,
 }
 
 impl tree::Interactive for State {

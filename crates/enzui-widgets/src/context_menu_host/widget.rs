@@ -49,10 +49,10 @@ where
         viewport: &Rectangle,
     ) {
         let presenting = self.is_presenting();
-        tree.state
-            .downcast_mut::<State>()
+        let state = tree.state.downcast_mut::<State>();
+        state
             .reveal
-            .track(event, presenting, shell);
+            .track_context_menu(event, presenting, state.reduced_motion.get(), shell);
         if self.state.is_open() && !self.is_available() {
             shell.publish((self.on_event)(ContextMenuEvent::Dismissed(
                 CloseCause::Host,
@@ -317,10 +317,10 @@ where
         viewport: &Rectangle,
     ) {
         let presenting = self.is_presenting();
-        tree.state
-            .downcast_mut::<State>()
+        let state = tree.state.downcast_mut::<State>();
+        state
             .reveal
-            .track(event, presenting, shell);
+            .track_context_menu(event, presenting, state.reduced_motion.get(), shell);
         if self.state.is_open() && !self.is_available() {
             shell.publish((self.on_event)(ContextMenuEvent::Dismissed(
                 CloseCause::Host,
@@ -352,6 +352,10 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        tree.state
+            .downcast_ref::<State>()
+            .reduced_motion
+            .set(crate::theme_lookup::reduced_motion(theme));
         self.target.as_widget().draw(
             &tree.children[0],
             renderer,
@@ -395,7 +399,8 @@ where
             .then(|| self.state.invocation())
             .flatten();
         let edge_margin = self.edge_margin;
-        let reveal = tree.state.downcast_ref::<State>().reveal;
+        let state = tree.state.downcast_ref::<State>();
+        let reveal = state.reveal;
 
         let surfaces = self.surfaces();
         let anchors = self.submenu_anchors();
@@ -424,6 +429,7 @@ where
                         edge_margin,
                         interactive_header: self.header.is_some(),
                         reveal,
+                        reduced_motion: &state.reduced_motion,
                     },
                     renderer,
                     window,
@@ -436,6 +442,112 @@ where
             let mut overlays = target_overlay;
             overlays.extend(menu_overlay);
             overlays
+        }
+    }
+}
+
+#[cfg(test)]
+mod redraw_tests {
+    use super::*;
+    use iced::time::{Duration, Instant};
+    use iced::window::{self, RedrawRequest};
+    use iced_core::shell::{Bus, Waker};
+
+    #[test]
+    fn reduced_context_menu_keeps_transition_redraw_but_paces_invisible_ticks() {
+        let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            iced::advanced::renderer::Settings::default(),
+        ));
+        let node = layout::Node::new(Size::new(160.0, 100.0));
+        let cursor = mouse::Cursor::Unavailable;
+        let model = MenuModel::new(vec![enzui_core::menu_model::MenuEntryModel::command(
+            "item", "Item",
+        )]);
+        let closed = ContextMenuState::closed();
+        let mut opened = ContextMenuState::closed();
+        opened.open(InvocationKind::Pointer(CorePoint::new(40.0, 40.0)));
+        let host = |state| enz_context_menu_host(iced::widget::Space::new(), &model, state, |e| e);
+        let redraw = |at| Event::Window(window::Event::RedrawRequested(at));
+        let dispatch = |widget: &mut EnzContextMenuHost<'_, _>,
+                        tree: &mut Tree,
+                        renderer: &iced::Renderer,
+                        event| {
+            let mut bus = Bus::new();
+            let mut shell = Shell::new(&window::Headless, Waker::noop(), &mut bus);
+            let layout = Layout::of(&node);
+            let viewport = node.bounds();
+            if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+                widget.update_frame(
+                    tree, &event, layout, cursor, renderer, &mut shell, &viewport,
+                );
+            } else {
+                widget.update(
+                    tree, &event, layout, cursor, renderer, &mut shell, &viewport,
+                );
+            }
+            shell.redraw_request()
+        };
+
+        for reduced in [false, true] {
+            let mut theme = enzui_theme::EnzTheme::light();
+            theme.motion.reduced_motion = reduced;
+            let now = Instant::now();
+            let mut dormant = host(&closed);
+            let mut tree = Tree::new(&dormant as &dyn Widget<_, _, _>);
+            dormant.diff(&mut tree);
+            assert_eq!(
+                dispatch(&mut dormant, &mut tree, &renderer, redraw(now)),
+                RedrawRequest::Wait,
+                "a closed menu must not request redraws, reduced={reduced}",
+            );
+            dormant.draw(
+                &tree,
+                &mut renderer,
+                &theme.iced_theme(),
+                &renderer::Style::default(),
+                Layout::of(&node),
+                cursor,
+                &node.bounds(),
+            );
+
+            let mut active = host(&opened);
+            tree.diff(&mut active as &mut dyn Widget<_, _, _>);
+            assert_eq!(
+                dispatch(
+                    &mut active,
+                    &mut tree,
+                    &renderer,
+                    Event::Window(window::Event::Focused)
+                ),
+                RedrawRequest::NextFrame,
+                "opening must retain the immediate transition frame, reduced={reduced}",
+            );
+
+            let first = now + Duration::from_millis(8);
+            let continuation = dispatch(&mut active, &mut tree, &renderer, redraw(first));
+            if reduced {
+                assert!(
+                    matches!(continuation, RedrawRequest::At(deadline)
+                        if deadline > first && deadline <= first + Duration::from_millis(20)),
+                    "a static menu must not request successive immediate redraws: {continuation:?}",
+                );
+            } else {
+                assert_eq!(
+                    continuation,
+                    RedrawRequest::NextFrame,
+                    "an ordinary menu retains its animated reveal",
+                );
+            }
+            assert_eq!(
+                dispatch(
+                    &mut active,
+                    &mut tree,
+                    &renderer,
+                    redraw(now + Duration::from_secs(2))
+                ),
+                RedrawRequest::Wait,
+                "a settled menu must stop requesting redraws, reduced={reduced}",
+            );
         }
     }
 }
