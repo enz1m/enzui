@@ -26,12 +26,16 @@ finishes while disconnected is discarded rather than reported as a new operation
 after reconnect. Callers continue their work when local admission or metadata
 validation fails.
 
-Use `start_after(status, visibility, delay)` for work that should stay quiet when
-it finishes quickly. The publisher retains/coalesces measurements during the delay;
-finishing or dropping the handle before the deadline publishes nothing. The SDK
-owns this timer, so applications do not need a reveal subscription or polling loop.
-The operation itself starts immediately. Ordinary `start` remains immediate, and
-`CenterJobs` uses the operation center's existing reveal delay.
+On enzimOS, `enzimos-shell` is the single authority that enforces the 2.5-second
+reveal delay (`DEFAULT_REVEAL_DELAY`) and remaining-time gate for
+`Visibility::WhenUnfocused` work, measuring true elapsed time from when the job
+started so delays never stack. `start` and `start_with_visibility` therefore
+publish immediately over the broker socket; when falling back to `LauncherEntry`
+on desktops without the enzimOS broker, the SDK applies `DEFAULT_REVEAL_DELAY`
+locally for `Visibility::WhenUnfocused` jobs. `Visibility::Always` is always
+immediate for real-time indicators such as timers, dictation, and active
+recordings. Use `start_after(status, visibility, delay)` only when a caller
+needs an explicit client-side delay.
 
 Changed records form atomic batches at most once per second. Commands are spaced
 at least 260 ms apart, with one outstanding ACK and a two-second connect/write/read

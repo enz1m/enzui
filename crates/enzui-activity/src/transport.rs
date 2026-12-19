@@ -153,7 +153,12 @@ async fn without_broker(shared: &Shared, launcher: &mut Launcher, until: Instant
             .jobs
             .values()
             .filter(|entry| !entry.removed && entry.terminal.is_none())
-            .filter_map(|entry| entry.visible_at)
+            .filter_map(|entry| {
+                entry.visible_at.or_else(|| {
+                    (entry.visibility == super::Visibility::WhenUnfocused)
+                        .then(|| entry.started_at + super::DEFAULT_REVEAL_DELAY)
+                })
+            })
             .map(Instant::from_std)
             .filter(|deadline| *deadline > Instant::now())
             .min();
@@ -184,11 +189,13 @@ async fn shutdown(shared: &Shared) {
 }
 
 fn discard_disconnected(shared: &Shared) {
-    // Terminal records belong to one connection and must never be resurrected.
+    // Terminal records belong to one connection and must never be resurrected,
+    // except an outcome a caller waits to see delivered for the first time.
     shared
         .lock()
         .jobs
-        .retain(|_, entry| !entry.removed && entry.terminal.is_none());
+        .retain(|_, entry| !entry.removed && (entry.terminal.is_none() || entry.undelivered()));
+    shared.settle();
 }
 
 enum Pending {
@@ -226,6 +233,7 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
         let now = Instant::now();
         let entries = {
             let mut inner = shared.lock();
+            let before = inner.jobs.len();
             inner.jobs.retain(|key, entry| {
                 let linger_over = connection
                     .finished
@@ -234,6 +242,9 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
                 let unsent_removed = entry.removed && !connection.versions.contains_key(key);
                 !(linger_over || unsent_removed)
             });
+            if inner.jobs.len() != before {
+                shared.settle();
+            }
             inner.jobs.clone()
         };
         connection
@@ -320,11 +331,19 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
                     }
                 }
                 Pending::Finish(key, _) => {
+                    if let Some(report) = entries.get(&key).and_then(|entry| entry.report.as_ref())
+                    {
+                        report
+                            .acknowledged
+                            .store(true, std::sync::atomic::Ordering::Release);
+                        shared.settle();
+                    }
                     connection.finished.insert(key, accepted);
                 }
                 Pending::Remove(key) => {
                     shared.lock().jobs.remove(&key);
                     connection.versions.remove(&key);
+                    shared.settle();
                 }
                 Pending::Heartbeat => {}
             }
