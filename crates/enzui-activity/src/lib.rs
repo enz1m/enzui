@@ -4,7 +4,8 @@
 //! operation. Updates only replace bounded in-memory state; socket I/O and ACKs
 //! run on a dedicated thread. The last unfinished job handle removes its
 //! status; finishing never performs or cancels producer work. Live records
-//! reconnect after broker failure; terminal records are discarded on disconnect.
+//! reconnect after broker failure; terminal records are discarded on disconnect,
+//! unless [`Job::finish_and_wait`] still waits for their delivery.
 //! Labels and details must be localized, generic descriptions without paths,
 //! names or credentials. A window token must match a native compositor tag;
 //! an iced window ID does not qualify.
@@ -220,6 +221,8 @@ struct Shared {
     inner: Mutex<Inner>,
     changed: Notify,
     stopped: Notify,
+    /// Wakes [`Job::finish_and_wait`] when a finish is acknowledged or a record leaves the table.
+    settled: std::sync::Condvar,
 }
 
 impl Shared {
@@ -228,6 +231,22 @@ impl Shared {
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn settle(&self) {
+        self.settled.notify_all();
+    }
+}
+
+/// Whether the broker acknowledged a reported finish.
+#[derive(Default)]
+struct Report {
+    acknowledged: std::sync::atomic::AtomicBool,
+}
+
+impl Report {
+    fn acknowledged(&self) -> bool {
+        self.acknowledged.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
@@ -246,6 +265,18 @@ struct Entry {
     version: u64,
     terminal: Option<Outcome>,
     removed: bool,
+    /// Set by [`Job::finish_and_wait`]: the finish survives a lost or not yet
+    /// ready connection until the broker acknowledges it.
+    report: Option<Arc<Report>>,
+}
+
+impl Entry {
+    /// A finished record still owed to the broker.
+    fn undelivered(&self) -> bool {
+        self.report
+            .as_ref()
+            .is_some_and(|report| !report.acknowledged())
+    }
 }
 
 /// The broker socket: an absolute `ENZUI_ACTIVITY_SOCKET`, else the
@@ -345,6 +376,7 @@ impl Publisher {
             }),
             changed: Notify::new(),
             stopped: Notify::new(),
+            settled: std::sync::Condvar::new(),
         });
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -438,6 +470,7 @@ impl Publisher {
                 version: 1,
                 terminal: None,
                 removed: false,
+                report: None,
             },
         );
         drop(inner);
@@ -455,6 +488,7 @@ impl Drop for Publisher {
     fn drop(&mut self) {
         self.shared.lock().closed = true;
         self.shared.stopped.notify_one();
+        self.shared.settle();
     }
 }
 
@@ -597,6 +631,55 @@ impl Job {
                 entry.removed = true;
             }
         })
+    }
+
+    /// Finishes the work and waits, at most `wait`, until the shell has shown
+    /// the outcome: the broker acknowledged it and its completion linger
+    /// ended. Unlike [`Job::finish`], the outcome is kept and sent when the
+    /// connection is not ready yet or drops before the acknowledgement.
+    ///
+    /// Returns whether the broker acknowledged the outcome. A process that is
+    /// about to exit calls this so its last result is not lost with its
+    /// connection; it keeps the [`Publisher`] alive meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Finished`] after an earlier finish or removal and
+    /// [`Error::Closed`] once the publisher is gone.
+    pub fn finish_and_wait(&self, outcome: Outcome, wait: Duration) -> Result<bool, Error> {
+        let report = Arc::new(Report::default());
+        let shared = self.lease.shared.upgrade().ok_or(Error::Closed)?;
+        let reported = Arc::clone(&report);
+        self.change(move |entry| {
+            entry.terminal = Some(outcome);
+            if entry
+                .visible_at
+                .is_some_and(|deadline| deadline > Instant::now())
+            {
+                entry.removed = true;
+            } else {
+                entry.report = Some(reported);
+            }
+        })?;
+        let deadline = Instant::now() + wait;
+        let mut inner = shared.lock();
+        while !inner.closed && inner.jobs.contains_key(&self.lease.key) {
+            let Some(left) = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+            else {
+                break;
+            };
+            inner = shared
+                .settled
+                .wait_timeout(inner, left)
+                .map_or_else(|poisoned| poisoned.into_inner().0, |(guard, _)| guard);
+        }
+        // Past the wait an undelivered outcome is dropped with its connection as usual.
+        if let Some(entry) = inner.jobs.get_mut(&self.lease.key) {
+            entry.report = None;
+        }
+        Ok(report.acknowledged())
     }
 
     fn change(&self, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
