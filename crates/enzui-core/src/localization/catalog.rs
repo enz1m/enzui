@@ -594,11 +594,20 @@ impl Translation {
     fn bundle(&self, locale: &LanguageIdentifier) -> &Bundle {
         self.bundle.get_or_init(|| {
             let mut bundle = make_bundle(locale);
-            let resource = FluentResource::try_new(self.source.to_owned())
-                .expect("a framework translation must parse");
-            bundle
-                .add_resource(Arc::new(resource))
-                .expect("a framework translation must have unique entries");
+            match FluentResource::try_new(self.source.to_owned()) {
+                Ok(resource) => {
+                    if let Err(errors) = bundle.add_resource(Arc::new(resource)) {
+                        eprintln!(
+                            "warning: skipping duplicate entries in framework translation {locale}: {errors:?}"
+                        );
+                    }
+                }
+                Err((_, errors)) => {
+                    eprintln!(
+                        "warning: skipping invalid framework translation {locale}: {errors:?}"
+                    );
+                }
+            }
             bundle
         })
     }
@@ -612,17 +621,21 @@ static FRAMEWORK_BUNDLES: LazyLock<BTreeMap<LanguageIdentifier, Translation>> =
 fn framework_index() -> BTreeMap<LanguageIdentifier, Translation> {
     super::FRAMEWORK_TRANSLATIONS
         .iter()
-        .map(|&(tag, source)| {
-            let locale = tag
-                .parse()
-                .expect("a framework translation's tag must be a language identifier");
-            (
+        .filter_map(|&(tag, source)| {
+            let locale = match tag.parse() {
+                Ok(locale) => locale,
+                Err(error) => {
+                    eprintln!("warning: skipping invalid framework locale tag {tag:?}: {error}");
+                    return None;
+                }
+            };
+            Some((
                 locale,
                 Translation {
                     source,
                     bundle: OnceLock::new(),
                 },
-            )
+            ))
         })
         .collect()
 }
