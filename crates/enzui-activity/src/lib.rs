@@ -52,6 +52,14 @@ pub fn new_window_token() -> std::io::Result<String> {
 /// Maximum locally retained records, including completion linger and pending removal.
 pub const MAX_JOBS: usize = 16;
 
+/// Default delay before a [`Visibility::WhenUnfocused`] job is shown.
+///
+/// On enzimOS, `enzimos-shell` is the single authority that enforces this 2.5-second reveal
+/// delay (measuring from the job's true start time without stacking delays). Publishers send
+/// status immediately over the broker socket; when falling back to `LauncherEntry` on other
+/// desktops without the enzimOS broker, the SDK applies this delay locally.
+pub const DEFAULT_REVEAL_DELAY: Duration = Duration::from_millis(2500);
+
 /// A determinate producer measurement. Unknown progress is represented by `None`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Progress {
@@ -233,6 +241,7 @@ struct Inner {
 struct Entry {
     status: Status,
     visibility: Visibility,
+    started_at: Instant,
     visible_at: Option<Instant>,
     version: u64,
     terminal: Option<Outcome>,
@@ -349,7 +358,10 @@ impl Publisher {
         Ok(Self { shared })
     }
 
-    /// Admits one status record. Capacity includes completion linger and pending
+    /// Admits one status record with [`Visibility::WhenUnfocused`].
+    ///
+    /// On enzimOS, `enzimos-shell` enforces the 2.5-second reveal delay centrally from the
+    /// job's start time so delays never stack. Capacity includes completion linger and pending
     /// cleanup; callers must continue their operation even if admission fails.
     ///
     /// # Errors
@@ -361,6 +373,11 @@ impl Publisher {
     }
 
     /// Admits work with a caller-selected shell visibility policy.
+    ///
+    /// Publishes immediately to the broker so the Shell's central reveal gate measures true
+    /// elapsed time from job start without stacking an SDK delay on top of the Shell gate.
+    /// On desktops without the enzimOS broker, the `LauncherEntry` fallback applies
+    /// [`DEFAULT_REVEAL_DELAY`] locally for [`Visibility::WhenUnfocused`] jobs.
     ///
     /// # Errors
     /// Returns the same admission errors as [`Self::start`].
@@ -416,6 +433,7 @@ impl Publisher {
             Entry {
                 status,
                 visibility,
+                started_at: Instant::now(),
                 visible_at,
                 version: 1,
                 terminal: None,
@@ -617,8 +635,9 @@ impl Drop for Lease {
 
 #[cfg(test)]
 mod socket_path_tests {
-    use super::default_socket;
+    use super::{DEFAULT_REVEAL_DELAY, Outcome, Publisher, Status, Visibility, default_socket};
     use std::path::PathBuf;
+    use std::time::Duration;
 
     #[test]
     fn relative_paths_are_ignored() {
@@ -628,5 +647,48 @@ mod socket_path_tests {
         );
         assert_eq!(default_socket(None, Some("run/user".into())), None);
         assert_eq!(default_socket(None, None), None);
+    }
+
+    #[test]
+    fn start_publishes_immediately_so_shell_owns_reveal_delay() {
+        assert_eq!(DEFAULT_REVEAL_DELAY, Duration::from_millis(2500));
+        let publisher =
+            Publisher::at_socket("dev.enzim.Test", PathBuf::from("/nonexistent/service.sock"))
+                .expect("publisher");
+        let unfocused = publisher
+            .start(Status::running("Copying files"))
+            .expect("unfocused job");
+        let always = publisher
+            .start_with_visibility(Status::running("Recording"), Visibility::Always)
+            .expect("always job");
+        {
+            let inner = publisher.shared.lock();
+            let unfocused_entry = inner.jobs.get(&unfocused.lease.key).expect("unfocused entry");
+            assert!(
+                unfocused_entry.visible_at.is_none(),
+                "start() must not stack an SDK delay on top of the Shell reveal gate"
+            );
+            let always_entry = inner.jobs.get(&always.lease.key).expect("always entry");
+            assert!(
+                always_entry.visible_at.is_none(),
+                "Visibility::Always jobs must publish immediately"
+            );
+        }
+        let delayed = publisher
+            .start_after(
+                Status::running("Delayed"),
+                Visibility::WhenUnfocused,
+                DEFAULT_REVEAL_DELAY,
+            )
+            .expect("delayed job");
+        delayed.finish(Outcome::Succeeded).expect("finish early");
+        {
+            let inner = publisher.shared.lock();
+            let delayed_entry = inner.jobs.get(&delayed.lease.key).expect("delayed entry");
+            assert!(
+                delayed_entry.removed,
+                "finishing before an explicit start_after delay must suppress publication"
+            );
+        }
     }
 }

@@ -153,7 +153,12 @@ async fn without_broker(shared: &Shared, launcher: &mut Launcher, until: Instant
             .jobs
             .values()
             .filter(|entry| !entry.removed && entry.terminal.is_none())
-            .filter_map(|entry| entry.visible_at)
+            .filter_map(|entry| {
+                entry.visible_at.or_else(|| {
+                    (entry.visibility == super::Visibility::WhenUnfocused)
+                        .then(|| entry.started_at + super::DEFAULT_REVEAL_DELAY)
+                })
+            })
             .map(Instant::from_std)
             .filter(|deadline| *deadline > Instant::now())
             .min();
