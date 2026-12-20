@@ -24,6 +24,7 @@ where
             state.copy_lifetime = enzui_core::cancellation::CancelToken::new();
             state.copy_range = None;
             state.model.clear();
+            state.pointer_down = false;
             state.logical = None;
             state.projection = None;
             state.published_range = None;
@@ -158,26 +159,28 @@ where
             );
         }
 
+        let state = tree.state.downcast_ref::<ScopeState>();
         if self.handles_context()
             && let Some(id) = &self.context_id
-            && let Some(selection) = build_scope_selection(
-                tree.state.downcast_ref::<ScopeState>(),
-                scope_document(self.document.as_ref()),
-                renderer,
-                child_layout.position() - Point::ORIGIN,
-            )
+            && (state.model.has_selection() || state.logical.is_some_and(|(a, b)| a != b))
         {
+            // Accessibility traversal needs the bounds without rendering offscreen rows.
+            let bounds = selection_bounds(
+                &state.model,
+                &state.regions,
+                child_layout.position() - Point::ORIGIN,
+            );
             if Some(id) != self.id.as_ref() {
                 let semantics =
                     enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Group)
                         .label_opt(self.context_label.clone())
                         .context_menu();
                 let mut node = enzui_core::collect::SemanticsNode::new(semantics);
-                operation.custom(Some(id), selection.bounds, &mut node);
+                operation.custom(Some(id), bounds, &mut node);
             }
 
             let mut request = crate::context_menu_action::ContextMenuRequest::new(id.clone());
-            operation.custom(Some(id), selection.bounds, &mut request);
+            operation.custom(Some(id), bounds, &mut request);
             if request.armed() {
                 tree.state.downcast_mut::<ScopeState>().context_menu_pending = true;
             }
@@ -208,6 +211,21 @@ where
         let child_offset = child_layout.position() - Point::ORIGIN;
         let yielding = self.yielding();
         let _depth = (!yielding).then(ScopeDepth::enter);
+        let state = tree.state.downcast_mut::<ScopeState>();
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.shift = modifiers.shift();
+            }
+            Event::Window(iced::window::Event::Unfocused) => state.shift = false,
+            _ => {}
+        }
+        if !yielding {
+            ACTIVE_SCOPE.set(Some(if state.shift || state.model.has_selection() {
+                LinkGesture::Select
+            } else {
+                LinkGesture::Click
+            }));
+        }
         self.child.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -225,6 +243,7 @@ where
         if matches!(event, Event::Window(iced::window::Event::Unfocused)) {
             let state = tree.state.downcast_mut::<ScopeState>();
             state.focus.unfocus();
+            state.pointer_down = false;
             // The release may occur in another window; blur retires the drag but keeps its range.
             if state.model.is_dragging() {
                 let _outcome = state.model.release();
@@ -292,6 +311,7 @@ where
         };
 
         let mut release_child_focus = false;
+        let mut publish_primary = false;
         {
             let state = tree.state.downcast_mut::<ScopeState>();
             if let Some(pos) = cursor.position() {
@@ -311,11 +331,7 @@ where
                         state.keyboard_caret = None;
                         release_child_focus = true;
                         let click = state.clicks.press(Instant::now(), pos);
-                        if click.count == ClickCount::Double {
-                            state.model.select_word_at(doc_pos);
-                        } else {
-                            state.model.press(doc_pos);
-                        }
+                        state.pointer_press(doc_pos, click.count);
                         shell.capture_event();
                         shell.request_redraw();
                     } else {
@@ -333,6 +349,8 @@ where
                     }
                 }
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    publish_primary = state.pointer_down;
+                    state.pointer_down = false;
                     let handles_event = state.model.is_dragging();
                     if handles_event {
                         let _outcome = state.model.release();
@@ -396,6 +414,7 @@ where
                     if let Some(movement) = keyboard_selection_move(event)
                         && move_keyboard_selection(state, movement)
                     {
+                        publish_primary = true;
                         shell.capture_event();
                         shell.request_redraw();
                     }
@@ -425,6 +444,7 @@ where
                         }
                         keyboard::Key::Character(c) if ctrl && c.as_str() == "a" => {
                             state.model.select_all();
+                            publish_primary = true;
                             state.keyboard_caret = None;
                             shell.capture_event();
                             shell.request_redraw();
@@ -471,6 +491,13 @@ where
                 .cancel(enzui_core::cancellation::CancelCause::Cancelled);
             state.copy_lifetime = enzui_core::cancellation::CancelToken::new();
             state.copy_range = copy_range;
+        }
+        // Materialising virtual rows on every motion would slow long drags.
+        if publish_primary && state.model.has_selection() {
+            let text = selected_scope_text(state, scope_document(self.document.as_ref()), renderer);
+            shell.write_primary(iced::advanced::graphics::core::clipboard::Content::Text(
+                text,
+            ));
         }
         // Endpoint changes publish; geometry-only changes keep the same notification range.
         if let Some(on_sel) = &self.on_selection_change {

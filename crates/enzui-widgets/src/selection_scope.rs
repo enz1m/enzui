@@ -6,6 +6,8 @@
 //! to the clipboard when it has none.
 //! Shift+Arrows extend by grapheme or visual line; Ctrl/Alt+Shift+Left/Right
 //! extend by word. Shift+Home/End select to line edges, or document edges with Ctrl.
+//! Double-click selects a word, triple-click selects a paragraph, and Shift-click
+//! extends from the anchor. Completed selections are offered on PRIMARY.
 //! Shaped text supplies exact glyph geometry; legacy text uses approximate
 //! horizontal offsets and whole-region highlight bounds. Drags do not autoscroll.
 //! Regions follow top-to-bottom reading bands, ordered left to right within each band.
@@ -1188,6 +1190,8 @@ struct ScopeState {
     regions: Vec<TextRegion>,
     model: SelectionModel,
     over_text: bool,
+    pointer_down: bool,
+    shift: bool,
     clicks: ClickDetector,
     published_range: Option<(DocPosition, DocPosition)>,
     clear_generation: u64,
@@ -1213,6 +1217,8 @@ impl Default for ScopeState {
             regions: Vec::new(),
             model: SelectionModel::new(Vec::<String>::new()),
             over_text: false,
+            pointer_down: false,
+            shift: false,
             clicks: ClickDetector::new(SingleClickPolicy::Immediate),
             published_range: None,
             clear_generation: 0,
@@ -1234,29 +1240,59 @@ impl Drop for ScopeState {
     }
 }
 
-thread_local! {
-    /// How many selection scopes the widget call in progress is inside.
-    static SCOPE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LinkGesture {
+    Click,
+    Select,
 }
 
-/// Holds one level of [`SCOPE_DEPTH`] while a scope's layout, update or operation
-/// descends into its child.
-struct ScopeDepth;
+thread_local! {
+    static ACTIVE_SCOPE: std::cell::Cell<Option<LinkGesture>> = const { std::cell::Cell::new(None) };
+}
+
+// Preserve the outer gesture when a nested scope handles its own events.
+struct ScopeDepth(Option<LinkGesture>);
 
 impl ScopeDepth {
     fn enter() -> Self {
-        SCOPE_DEPTH.with(|depth| depth.set(depth.get() + 1));
-        Self
+        Self(ACTIVE_SCOPE.replace(Some(LinkGesture::Click)))
     }
 
     fn enclosed() -> bool {
-        SCOPE_DEPTH.with(std::cell::Cell::get) > 0
+        ACTIVE_SCOPE.get().is_some()
     }
 }
 
 impl Drop for ScopeDepth {
     fn drop(&mut self) {
-        SCOPE_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        ACTIVE_SCOPE.set(self.0);
+    }
+}
+
+pub(crate) fn selection_gesture() -> Option<LinkGesture> {
+    ACTIVE_SCOPE.get()
+}
+
+impl ScopeState {
+    fn pointer_press(&mut self, pos: DocPosition, count: ClickCount) {
+        self.pointer_down = true;
+        if self.shift
+            && let Some(selection) = self.model.selection()
+        {
+            self.model.press(selection.anchor);
+            self.model.drag_to(pos);
+        } else {
+            match count {
+                ClickCount::Single => self.model.press(pos),
+                ClickCount::Double => self.model.select_word_at(pos),
+                ClickCount::Triple => {
+                    self.model.press(DocPosition::new(pos.paragraph, 0));
+                    self.model
+                        .drag_to(DocPosition::new(pos.paragraph, usize::MAX));
+                    let _ = self.model.release();
+                }
+            }
+        }
     }
 }
 
@@ -1277,8 +1313,17 @@ fn build_scope_selection(
     if text.is_empty() {
         return None;
     }
-    let selected_indices = model.selected_paragraphs();
-    let bounds = selected_indices
+    Some(ScopeSelection {
+        text,
+        start,
+        end,
+        bounds: selection_bounds(model, regions, offset),
+    })
+}
+
+fn selection_bounds(model: &SelectionModel, regions: &[TextRegion], offset: Vector) -> Rectangle {
+    model
+        .selected_paragraphs()
         .iter()
         .filter_map(|&idx| regions.get(idx))
         .flat_map(TextRegion::selection_bounds)
@@ -1289,13 +1334,8 @@ fn build_scope_selection(
             let bottom = (a.y + a.height).max(b.y + b.height);
             Rectangle::new(Point::new(x, y), Size::new(right - x, bottom - y))
         })
-        .unwrap_or(Rectangle::new(Point::ORIGIN, Size::ZERO));
-    Some(ScopeSelection {
-        text,
-        start,
-        end,
-        bounds: bounds + offset,
-    })
+        .unwrap_or(Rectangle::new(Point::ORIGIN, Size::ZERO))
+        + offset
 }
 
 fn selection_contains_point(model: &SelectionModel, regions: &[TextRegion], point: Point) -> bool {
@@ -1828,4 +1868,81 @@ fn point_to_doc_position(regions: &[TextRegion], point: Point) -> Option<DocPosi
         region.char_offset_at(point)
     };
     Some(DocPosition::new(best_idx, offset))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_paragraph_and_shift_click_copy_unicode_ranges() {
+        let mut state = ScopeState::default();
+        state.model = SelectionModel::new(["one café".to_owned(), "two words".to_owned()]);
+        state.pointer_press(DocPosition::new(0, 6), ClickCount::Double);
+        assert_eq!(state.model.selected_text(), "café");
+        state.shift = true;
+        state.pointer_press(DocPosition::new(1, 3), ClickCount::Single);
+        let _ = state.model.release();
+        assert_eq!(state.model.selected_text(), "café\ntwo");
+        state.shift = false;
+        state.pointer_press(DocPosition::new(1, 4), ClickCount::Triple);
+        assert_eq!(state.model.selected_text(), "two words");
+        assert!(
+            !state.model.is_dragging(),
+            "triple click settles without motion"
+        );
+    }
+
+    #[test]
+    fn drag_inside_a_link_publishes_primary_without_opening_it() {
+        use iced_core::clipboard::Content;
+        use iced_core::shell::{Bus, Waker};
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            iced::advanced::renderer::Settings::default(),
+        ));
+        let link = crate::markdown::enz_markdown("[select this link](https://example.org)")
+            .on_link_clicked(std::convert::identity);
+        let mut element = enz_selection_scope(link).into_element();
+        let widget = element.as_widget_mut();
+        let mut tree = Tree::new(&*widget);
+        widget.diff(&mut tree);
+        widget.layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, Size::new(320.0, 100.0)),
+        );
+        let layout = Layout::new(tree.size);
+        let mut bus = Bus::new();
+        let mut dispatch = |event, point| {
+            let mut shell = Shell::new(&iced::window::Headless, Waker::noop(), &mut bus);
+            widget.update(
+                &mut tree,
+                &Event::Mouse(event),
+                layout,
+                mouse::Cursor::Available(point),
+                &renderer,
+                &mut shell,
+                &layout.bounds(),
+            );
+            shell.clipboard_mut().primary_write.take()
+        };
+        let start = Point::new(2.0, 8.0);
+        let end = Point::new(42.0, 8.0);
+        let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+        dispatch(press, start);
+        dispatch(mouse::Event::CursorMoved { position: end }, end);
+        let primary = dispatch(release, end);
+        assert!(
+            matches!(primary, Some(Content::Text(text)) if text.starts_with("sel")),
+            "the link label supplies the selected text"
+        );
+        dispatch(press, end);
+        dispatch(release, end);
+        assert_eq!(
+            bus.messages(),
+            &["https://example.org"],
+            "only the plain click opens the link"
+        );
+    }
 }
