@@ -19,7 +19,8 @@ pub(crate) fn cap_centre_offset(font: Font, size: f32, line_height: LineHeight) 
     if !line.is_finite() || line <= 0.0 {
         return 0.0;
     }
-    type HeightCache = Mutex<HashMap<(iced::advanced::graphics::text::Version, Font, u32, u32), f32>>;
+    type HeightCache =
+        Mutex<HashMap<(iced::advanced::graphics::text::Version, Font, u32, u32), f32>>;
     static CACHE: OnceLock<HeightCache> = OnceLock::new();
     let key = (
         crate::revision_text::font_generation(),

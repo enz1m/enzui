@@ -57,9 +57,7 @@ fn main() {
     );
     for (tag, path) in &entries {
         let path_str = path.to_str().expect("UTF-8 locale path");
-        generated.push_str(&format!(
-            "    ({tag:?}, include_str!({path_str:?})),\n"
-        ));
+        generated.push_str(&format!("    ({tag:?}, include_str!({path_str:?})),\n"));
     }
     generated.push_str("];\n");
 

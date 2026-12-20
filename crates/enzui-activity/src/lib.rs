@@ -746,7 +746,10 @@ mod socket_path_tests {
             .expect("always job");
         {
             let inner = publisher.shared.lock();
-            let unfocused_entry = inner.jobs.get(&unfocused.lease.key).expect("unfocused entry");
+            let unfocused_entry = inner
+                .jobs
+                .get(&unfocused.lease.key)
+                .expect("unfocused entry");
             assert!(
                 unfocused_entry.visible_at.is_none(),
                 "start() must not stack an SDK delay on top of the Shell reveal gate"

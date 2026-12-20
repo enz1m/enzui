@@ -110,7 +110,11 @@ fn malformed_resource_is_rejected_without_breaking_english_fallback() {
         .add_resource("en-US", "app-title = Sample App\n")
         .unwrap();
     assert!(builder.add_resource("qaa", "app-title = { }\n").is_err());
-    assert!(builder.add_resource("bad.tag", "app-title = Bad\n").is_err());
+    assert!(
+        builder
+            .add_resource("bad.tag", "app-title = Bad\n")
+            .is_err()
+    );
     let localizer = Localizer::new(
         builder.build(),
         vec!["qaa".parse().unwrap()],
