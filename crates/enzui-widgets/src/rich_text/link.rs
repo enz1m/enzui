@@ -4,7 +4,7 @@
 //! the same paragraph geometry as primary hits.
 
 use super::presentation::{LinkFocus, LinkPresentationTokens};
-use crate::selection_scope::CompatibilityTextBoundary;
+use crate::selection_scope::{CompatibilityTextBoundary, LinkGesture, selection_gesture};
 use enzui_core::collect::SemanticsNode;
 use enzui_core::focus::{FocusState, activation_from_key};
 use enzui_core::semantics::{Role, Semantics};
@@ -91,6 +91,7 @@ struct LinkSemanticsState {
     /// Space is held down on a focused link; the message fires on release
     /// (platform button behaviour, mirroring `focus_button`'s `space_held`).
     space_held: bool,
+    pressed_link: Option<usize>,
     /// Per-window modality key: captured in `update`, read in
     /// `draw`, so a commit in another window does not hide a focused link's ring.
     window_key: u64,
@@ -498,15 +499,52 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for LinkSemantics<'_,
         tree.state.downcast_mut::<LinkSemanticsState>().window_key = window_key;
         enzui_core::focus::note_input_event_for(event, window_key);
 
-        self.child.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
+        // iced captures link presses before the parent can start a selection.
+        if let Some(gesture) = selection_gesture()
+            && matches!(
+                event,
+                Event::Mouse(
+                    mouse::Event::ButtonPressed(mouse::Button::Left)
+                        | mouse::Event::ButtonReleased(mouse::Button::Left)
+                )
+            )
+        {
+            let state = tree.state.downcast_mut::<LinkSemanticsState>();
+            let hit = cursor
+                .position()
+                .filter(|point| viewport.contains(*point) && layout.bounds().contains(*point))
+                .map(|point| point - (layout.position() - Point::ORIGIN))
+                .and_then(|point| {
+                    <AppParagraph as text::Paragraph>::hit_span(&state.paragraph, point)
+                })
+                .and_then(|span| {
+                    self.links
+                        .iter()
+                        .position(|link| link.span_indices.contains(&span))
+                });
+            if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) {
+                state.pressed_link = hit;
+            } else if let Some(index) = state.pressed_link.take()
+                && gesture == LinkGesture::Click
+                && hit == Some(index)
+                && let Some(activate) = self
+                    .links
+                    .get(index)
+                    .and_then(|link| link.activate.as_ref())
+            {
+                shell.publish(activate());
+            }
+        } else {
+            self.child.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                shell,
+                viewport,
+            );
+        }
 
         if self.links.is_empty() {
             return;

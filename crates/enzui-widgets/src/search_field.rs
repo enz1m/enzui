@@ -1076,7 +1076,7 @@ where
             row = row.push(inert_clear);
         } else if let Some(action) = clear.clone() {
             let clear_icon = enz_icon("action.close").size(tokens.icon_size);
-            let request = refocus.clone();
+            let request = std::rc::Rc::clone(&refocus);
             let pinned_clear = pinned_outer.clone();
             let clear_id = enzui_core::identity::derive_id(&identity_namespace, "clear");
             let clear_btn = crate::focus_button::focus_button_maybe_with(
