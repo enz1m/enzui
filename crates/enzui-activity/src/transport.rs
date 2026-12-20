@@ -1,5 +1,5 @@
 use super::launcher::{Bus, Launcher, Summary};
-use super::{Entry, MAX_JOBS, Shared};
+use super::{Entry, MAX_JOBS, Request, Shared};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -16,6 +16,8 @@ const COMMAND_INTERVAL: Duration = Duration::from_millis(260);
 const BATCH_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT: Duration = Duration::from_secs(30);
 const LINGER: Duration = Duration::from_secs(4);
+/// How long a retryable failure stays offered; the broker holds it as long.
+const RETRY_HOLD: Duration = Duration::from_secs(600);
 const MAX_FRAME: usize = 32768;
 
 #[derive(Deserialize)]
@@ -35,6 +37,43 @@ enum Reply {
     Error {
         code: String,
     },
+}
+
+/// An unsolicited broker frame carrying a shell request for one of our jobs.
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Push {
+    Cancel { job: String },
+    Retry { job: String },
+}
+
+/// Hands a shell request to the job's producer. Requests for jobs that did not
+/// opt in, or that no longer accept them, are ignored.
+fn deliver(shared: &Shared, push: Push) {
+    let (key, request) = match push {
+        Push::Cancel { job } => (job, Request::Cancel),
+        Push::Retry { job } => (job, Request::Retry),
+    };
+    let requests = {
+        let mut inner = shared.lock();
+        let Some(entry) = inner.jobs.get_mut(&key) else {
+            return;
+        };
+        let accepted = match request {
+            Request::Cancel => entry.cancellable && entry.terminal.is_none() && !entry.removed,
+            Request::Retry => entry.awaits_retry(),
+        };
+        if !accepted {
+            return;
+        }
+        if request == Request::Retry {
+            // The next attempt is a new job; withdraw the failure it replaces.
+            entry.removed = true;
+        }
+        Arc::clone(&entry.requests)
+    };
+    shared.changed.notify_one();
+    requests.deliver(request);
 }
 
 struct Connection {
@@ -70,7 +109,7 @@ pub(super) async fn run(shared: Arc<Shared>, app_id: String, socket: PathBuf, bu
         let connecting = async {
             let stream = timeout(IO_DEADLINE, UnixStream::connect(&socket)).await??;
             let mut stream = BufReader::new(stream);
-            match exchange(
+            match handshake(
                 &mut stream,
                 &json!({"op":"publish", "version":1, "app_id":app_id}),
             )
@@ -217,6 +256,15 @@ impl Pending {
                 if entry.visibility != super::Visibility::default() {
                     value["visibility"] = json!(entry.visibility);
                 }
+                if entry.cancellable {
+                    value["cancellable"] = json!(true);
+                }
+                if entry.retryable {
+                    value["retryable"] = json!(true);
+                }
+                if let Some(symbol) = &entry.symbol {
+                    value["symbol"] = json!(symbol);
+                }
                 value
             }).collect::<Vec<_>>()})
             }
@@ -235,10 +283,17 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
             let mut inner = shared.lock();
             let before = inner.jobs.len();
             inner.jobs.retain(|key, entry| {
-                let linger_over = connection
-                    .finished
-                    .get(key)
-                    .is_some_and(|at| now.duration_since(*at) >= LINGER);
+                let hold = if entry.awaits_retry() {
+                    RETRY_HOLD
+                } else {
+                    LINGER
+                };
+                // A withdrawn failure stays until its removal is sent.
+                let linger_over = !entry.removed
+                    && connection
+                        .finished
+                        .get(key)
+                        .is_some_and(|at| now.duration_since(*at) >= hold);
                 let unsent_removed = entry.removed && !connection.versions.contains_key(key);
                 !(linger_over || unsent_removed)
             });
@@ -256,22 +311,26 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
         if entries.is_empty() {
             tokio::select! {
                 () = notified => {},
-                _ = connection.stream.fill_buf() => return Err(io::Error::other("activity connection ended")),
+                _ = connection.stream.fill_buf() => {
+                    let push = read_push(&mut connection.stream).await?;
+                    deliver(shared, push);
+                },
             }
             continue;
         }
+        // A kept failure renews the lease too, or the broker would drop it.
         let active = entries
             .values()
-            .any(|entry| !entry.removed && entry.terminal.is_none());
+            .any(|entry| !entry.removed && entry.terminal.is_none() || entry.awaits_retry());
         let mut pending = None;
         if now >= connection.next_command {
             for (key, entry) in &entries {
-                if connection.finished.contains_key(key) {
-                    continue;
-                }
                 if entry.removed && connection.versions.contains_key(key) {
                     pending = Some(Pending::Remove(key.clone()));
                     break;
+                }
+                if connection.finished.contains_key(key) {
+                    continue;
                 }
                 if let Some(outcome) = entry.terminal
                     && connection.versions.get(key) == Some(&entry.version)
@@ -309,7 +368,7 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
             if matches!(pending, Pending::Batch(_)) {
                 connection.next_batch = Instant::now() + BATCH_INTERVAL;
             }
-            match exchange(&mut connection.stream, &pending.command()).await? {
+            match exchange(&mut connection.stream, &pending.command(), shared).await? {
                 Reply::Ack { revision, changed } => {
                     let _ = (revision, changed);
                 }
@@ -331,6 +390,9 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
                     }
                 }
                 Pending::Finish(key, _) => {
+                    if let Some(entry) = shared.lock().jobs.get_mut(&key) {
+                        entry.finish_sent = true;
+                    }
                     if let Some(report) = entries.get(&key).and_then(|entry| entry.report.as_ref())
                     {
                         report
@@ -343,6 +405,7 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
                 Pending::Remove(key) => {
                     shared.lock().jobs.remove(&key);
                     connection.versions.remove(&key);
+                    connection.finished.remove(&key);
                     shared.settle();
                 }
                 Pending::Heartbeat => {}
@@ -351,10 +414,10 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
         }
         let mut deadline = now + HEARTBEAT;
         if entries.iter().any(|(key, entry)| {
-            !connection.finished.contains_key(key)
-                && (entry.removed && connection.versions.contains_key(key)
-                    || entry.terminal.is_some()
-                        && connection.versions.get(key) == Some(&entry.version))
+            entry.removed && connection.versions.contains_key(key)
+                || !connection.finished.contains_key(key)
+                    && entry.terminal.is_some()
+                    && connection.versions.get(key) == Some(&entry.version)
         }) {
             deadline = deadline.min(connection.next_command.max(now));
         }
@@ -380,18 +443,30 @@ async fn connected(shared: &Shared, connection: &mut Connection) -> io::Result<(
         if active {
             deadline = deadline.min(connection.next_command.max(connection.heartbeat));
         }
-        for at in connection.finished.values() {
-            deadline = deadline.min(*at + LINGER);
+        for (key, at) in &connection.finished {
+            let hold = if entries.get(key).is_some_and(Entry::awaits_retry) {
+                RETRY_HOLD
+            } else {
+                LINGER
+            };
+            deadline = deadline.min(*at + hold);
         }
         tokio::select! {
             () = notified => {},
             () = sleep_until(deadline) => {},
-            _ = connection.stream.fill_buf() => return Err(io::Error::other("unsolicited activity response or EOF")),
+            _ = connection.stream.fill_buf() => {
+                let push = read_push(&mut connection.stream).await?;
+                deliver(shared, push);
+            },
         }
     }
 }
 
-async fn exchange(stream: &mut BufReader<UnixStream>, command: &Value) -> io::Result<Reply> {
+async fn exchange(
+    stream: &mut BufReader<UnixStream>,
+    command: &Value,
+    shared: &Shared,
+) -> io::Result<Reply> {
     let mut frame = serde_json::to_vec(command)?;
     if frame.len() > MAX_FRAME {
         return Err(io::Error::other("activity frame limit"));
@@ -399,23 +474,53 @@ async fn exchange(stream: &mut BufReader<UnixStream>, command: &Value) -> io::Re
     frame.push(b'\n');
     timeout(IO_DEADLINE, async {
         stream.get_mut().write_all(&frame).await?;
-        let mut response = Vec::new();
         loop {
-            let buffer = stream.fill_buf().await?;
-            if buffer.is_empty() {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+            let line = read_line(stream).await?;
+            // A shell request can arrive ahead of the reply to our command.
+            if let Ok(push) = serde_json::from_slice::<Push>(&line) {
+                deliver(shared, push);
+                continue;
             }
-            let newline = buffer.iter().position(|b| *b == b'\n');
-            let count = newline.map_or(buffer.len(), |at| at + 1);
-            if response.len() + count > MAX_FRAME + 1 {
-                return Err(io::Error::other("activity response limit"));
-            }
-            response.extend_from_slice(&buffer[..count]);
-            stream.consume(count);
-            if newline.is_some() {
-                return serde_json::from_slice(&response).map_err(io::Error::from);
-            }
+            return serde_json::from_slice(&line).map_err(io::Error::from);
         }
     })
     .await?
+}
+
+async fn handshake(stream: &mut BufReader<UnixStream>, command: &Value) -> io::Result<Reply> {
+    let mut frame = serde_json::to_vec(command)?;
+    frame.push(b'\n');
+    timeout(IO_DEADLINE, async {
+        stream.get_mut().write_all(&frame).await?;
+        serde_json::from_slice(&read_line(stream).await?).map_err(io::Error::from)
+    })
+    .await?
+}
+
+/// Reads an unsolicited frame; anything but a shell request ends the connection.
+async fn read_push(stream: &mut BufReader<UnixStream>) -> io::Result<Push> {
+    let line = timeout(IO_DEADLINE, read_line(stream)).await??;
+    serde_json::from_slice(&line).map_err(|_| io::Error::other("unsolicited activity response"))
+}
+
+/// One newline-terminated frame, without the newline, at most [`MAX_FRAME`] bytes.
+async fn read_line(stream: &mut BufReader<UnixStream>) -> io::Result<Vec<u8>> {
+    let mut response = Vec::new();
+    loop {
+        let buffer = stream.fill_buf().await?;
+        if buffer.is_empty() {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+        let newline = buffer.iter().position(|b| *b == b'\n');
+        let count = newline.map_or(buffer.len(), |at| at + 1);
+        if response.len() + count > MAX_FRAME + 1 {
+            return Err(io::Error::other("activity response limit"));
+        }
+        response.extend_from_slice(&buffer[..count]);
+        stream.consume(count);
+        if newline.is_some() {
+            response.pop();
+            return Ok(response);
+        }
+    }
 }

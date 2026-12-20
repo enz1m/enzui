@@ -10,6 +10,11 @@
 //! names or credentials. A window token must match a native compositor tag;
 //! an iced window ID does not qualify.
 //!
+//! A job can also accept requests from the shell. [`Job::set_cancellable`] offers
+//! Cancel and [`Job::set_retryable`] offers Try again on a failure; the producer
+//! observes them through [`Job::on_request`] or [`Job::cancel_requested`] and still
+//! reports the real outcome itself. Neither the broker nor the shell ever invents one.
+//!
 //! Where the socket cannot be reached (another desktop, or Flatpak, where the
 //! activity socket is not exposed), [`Publisher::new`] shows the live jobs as
 //! standard `com.canonical.Unity.LauncherEntry` dock progress instead, at most
@@ -27,6 +32,7 @@ mod transport;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -172,6 +178,42 @@ impl Status {
     }
 }
 
+/// A request from the shell for a job whose producer opted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Stop the work; offered while [`Job::set_cancellable`] is on.
+    Cancel,
+    /// Run failed work again; offered after a failure while [`Job::set_retryable`] is on.
+    Retry,
+}
+
+type Handler = Box<dyn Fn(Request) + Send + Sync>;
+
+/// Requests received for one job, shared by its handles and the transport.
+#[derive(Default)]
+struct Requests {
+    cancel: AtomicBool,
+    retry: AtomicBool,
+    handler: Mutex<Option<Handler>>,
+}
+
+impl Requests {
+    fn deliver(&self, request: Request) {
+        match request {
+            Request::Cancel => self.cancel.store(true, Ordering::SeqCst),
+            Request::Retry => self.retry.store(true, Ordering::SeqCst),
+        }
+        if let Some(handler) = self
+            .handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            handler(request);
+        }
+    }
+}
+
 /// Local admission errors only; service failures are handled asynchronously.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -268,6 +310,12 @@ struct Entry {
     /// Set by [`Job::finish_and_wait`]: the finish survives a lost or not yet
     /// ready connection until the broker acknowledges it.
     report: Option<Arc<Report>>,
+    cancellable: bool,
+    retryable: bool,
+    symbol: Option<String>,
+    requests: Arc<Requests>,
+    /// The broker acknowledged this record's finish.
+    finish_sent: bool,
 }
 
 impl Entry {
@@ -276,6 +324,11 @@ impl Entry {
         self.report
             .as_ref()
             .is_some_and(|report| !report.acknowledged())
+    }
+
+    /// A failure kept so the shell can still ask for a retry.
+    fn awaits_retry(&self) -> bool {
+        self.terminal == Some(Outcome::Failed) && self.retryable && !self.removed
     }
 }
 
@@ -460,6 +513,7 @@ impl Publisher {
         }
         inner.next = inner.next.checked_add(1).ok_or(Error::Capacity)?;
         let key = format!("job-{}", inner.next);
+        let requests = Arc::new(Requests::default());
         inner.jobs.insert(
             key.clone(),
             Entry {
@@ -471,6 +525,11 @@ impl Publisher {
                 terminal: None,
                 removed: false,
                 report: None,
+                cancellable: false,
+                retryable: false,
+                symbol: None,
+                requests: Arc::clone(&requests),
+                finish_sent: false,
             },
         );
         drop(inner);
@@ -479,6 +538,7 @@ impl Publisher {
             lease: Arc::new(Lease {
                 shared: Arc::downgrade(&self.shared),
                 key,
+                requests,
             }),
         })
     }
@@ -503,6 +563,7 @@ pub struct Job {
 struct Lease {
     shared: Weak<Shared>,
     key: String,
+    requests: Arc<Requests>,
 }
 
 impl Job {
@@ -682,6 +743,78 @@ impl Job {
         Ok(report.acknowledged())
     }
 
+    /// Offers Cancel in the shell while the work runs. Turn it on only when the
+    /// producer really stops on [`Request::Cancel`]; it then still calls
+    /// [`Self::finish`] with the outcome that actually happened.
+    ///
+    /// # Errors
+    /// [`Error::Closed`] or [`Error::Finished`] when the job can no longer change.
+    pub fn set_cancellable(&self, cancellable: bool) -> Result<(), Error> {
+        self.change(|entry| {
+            if entry.cancellable != cancellable {
+                entry.cancellable = cancellable;
+                entry.version += 1;
+            }
+        })
+    }
+
+    /// Offers Try again in the shell if this job finishes as failed. The failure
+    /// then stays published until a [`Request::Retry`] arrives or every handle
+    /// is dropped; the producer starts a new job for the new attempt.
+    ///
+    /// # Errors
+    /// [`Error::Closed`] or [`Error::Finished`] when the job can no longer change.
+    pub fn set_retryable(&self, retryable: bool) -> Result<(), Error> {
+        self.change(|entry| {
+            if entry.retryable != retryable {
+                entry.retryable = retryable;
+                entry.version += 1;
+            }
+        })
+    }
+
+    /// Names a symbolic icon for the shell, such as `download` or `copy`, from the
+    /// enzUI icon set: up to 64 bytes of letters, digits and `._-`. The shell draws
+    /// a generic glyph for names it does not know.
+    ///
+    /// # Errors
+    /// [`Error::InvalidMetadata`] for a malformed name; [`Error::Closed`] or
+    /// [`Error::Finished`] when the job can no longer change.
+    pub fn set_symbol(&self, symbol: Option<&str>) -> Result<(), Error> {
+        if symbol.is_some_and(|name| !identifier(name, 64)) {
+            return Err(Error::InvalidMetadata);
+        }
+        self.change(|entry| {
+            if entry.symbol.as_deref() != symbol {
+                entry.symbol = symbol.map(str::to_owned);
+                entry.version += 1;
+            }
+        })
+    }
+
+    /// Calls `handler` on the publisher thread for every request the shell sends.
+    /// Keep it short: set a flag or signal the worker. Replaces any earlier handler.
+    pub fn on_request(&self, handler: impl Fn(Request) + Send + Sync + 'static) {
+        *self
+            .lease
+            .requests
+            .handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(handler));
+    }
+
+    /// Whether the shell asked to cancel this job.
+    #[must_use]
+    pub fn cancel_requested(&self) -> bool {
+        self.lease.requests.cancel.load(Ordering::SeqCst)
+    }
+
+    /// Whether the shell asked to retry this failed job.
+    #[must_use]
+    pub fn retry_requested(&self) -> bool {
+        self.lease.requests.retry.load(Ordering::SeqCst)
+    }
+
     fn change(&self, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
         let shared = self.lease.shared.upgrade().ok_or(Error::Closed)?;
         let mut inner = shared.lock();
@@ -706,10 +839,20 @@ impl Job {
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Some(shared) = self.shared.upgrade() {
-            if let Some(entry) = shared.lock().jobs.get_mut(&self.key)
-                && entry.terminal.is_none()
-            {
-                entry.removed = true;
+            if let Some(entry) = shared.lock().jobs.get_mut(&self.key) {
+                if entry.terminal.is_none() {
+                    entry.removed = true;
+                } else if entry.awaits_retry() {
+                    // Nobody can retry once the last handle is gone. A failure the broker
+                    // already has is withdrawn; one still queued goes out as an ordinary
+                    // failure, so it is never lost before the shell sees it.
+                    if entry.finish_sent {
+                        entry.removed = true;
+                    } else {
+                        entry.retryable = false;
+                        entry.version += 1;
+                    }
+                }
             }
             shared.changed.notify_one();
         }

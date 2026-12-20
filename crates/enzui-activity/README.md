@@ -50,6 +50,39 @@ actual native `xdg_toplevel_tag`, using the same tag for origin dialogs. Never
 substitute an iced window ID. Without a qualified native tag, omit it and accept
 the shell's coarse PID fallback. This crate provides no Flatpak permission or proxy.
 
+## Cancel and Try again
+
+A job can offer the shell's Cancel and Try again buttons. Offer them only for
+work that really stops or restarts:
+
+```rust,no_run
+use enzui_activity::{Outcome, Publisher, Request, Status};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+let publisher = Publisher::new("dev.enzim.Files").unwrap();
+let job = publisher.start(Status::running("Copying files")).unwrap();
+let _ = job.set_cancellable(true);
+let _ = job.set_symbol(Some("copy"));
+let stop = Arc::new(AtomicBool::new(false));
+let flag = Arc::clone(&stop);
+job.on_request(move |request| {
+    if request == Request::Cancel {
+        flag.store(true, Ordering::SeqCst);
+    }
+});
+// ... the worker checks `stop` and ends early ...
+let _ = job.finish(if stop.load(Ordering::SeqCst) { Outcome::Cancelled } else { Outcome::Succeeded });
+```
+
+A request never finishes the job: the producer still reports what happened,
+and a cancel that arrives after the work settled reports that outcome instead.
+`set_retryable(true)` before a failure keeps it offered for ten minutes while
+the publisher stays open; on `Request::Retry` start the next attempt as a new
+job, and the failed one is withdrawn. The handler runs on the publisher thread,
+so keep it short. `set_symbol` names a symbolic enzUI icon for the shell's bar
+item. A short-lived producer finishes with `Job::finish_and_wait` so its
+outcome reaches the shell before it exits.
+
 ## Dock progress elsewhere
 
 Where the activity socket cannot be reached (other desktops, or Flatpak, where
