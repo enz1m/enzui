@@ -391,7 +391,7 @@ enzui-download-list-actions = { $phase } · { $percentage } · { $bytes }{ $seco
 enzui-download-list-attempt = { " · " }試行 { $attempt }
 enzui-download-list-bytes = バイト: { $value }
 enzui-download-count = { $count ->
-    [one]
+    [one]{ $count } ダウンロード
    *[other]{ $count } ダウンロード
 }
 enzui-download-list-of = { $received }/{ $total }
