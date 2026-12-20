@@ -22,6 +22,8 @@ pub enum LinkTone {
     /// The theme's accent color (default).
     #[default]
     Accent,
+    /// Primary text colour, including the external glyph.
+    Text,
     /// Muted / secondary text color.
     Muted,
     /// Destructive / red.
@@ -137,6 +139,8 @@ fn accessible_name(
 pub struct LinkTokens {
     /// Accent color (used for `LinkTone::Accent`).
     pub accent: Color,
+    /// Normal foreground ink.
+    pub text: Color,
     /// Accent ink for hover and press; defaults to the palette hover role.
     pub accent_hover: Color,
     /// Muted text (used for `LinkTone::Muted`).
@@ -154,6 +158,7 @@ impl LinkTokens {
     pub fn from_palette(p: &Palette) -> Self {
         Self {
             accent: p.accent,
+            text: p.text,
             accent_hover: p.accent_hover,
             text_muted: p.text_muted,
             danger: p.destructive,
@@ -411,6 +416,7 @@ impl<'a, Message: Clone + 'a> From<EnzLink<'a, Message>> for Element<'a, Message
 fn tone_color(tone: LinkTone, tokens: &LinkTokens) -> Color {
     match tone {
         LinkTone::Accent => tokens.accent,
+        LinkTone::Text => tokens.text,
         LinkTone::Muted => tokens.text_muted,
         LinkTone::Danger => tokens.danger,
         LinkTone::Success => tokens.success,
@@ -419,6 +425,7 @@ fn tone_color(tone: LinkTone, tokens: &LinkTokens) -> Color {
 fn tone_hover_color(tone: LinkTone, tokens: &LinkTokens) -> Color {
     match tone {
         LinkTone::Accent => tokens.accent_hover,
+        LinkTone::Text => tokens.text,
         other => darken(tone_color(other, tokens), 0.12),
     }
 }

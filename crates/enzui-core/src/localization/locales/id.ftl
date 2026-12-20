@@ -1,3 +1,9 @@
+enzui-about-page = Tentang
+enzui-about-version = Versi
+enzui-about-license = Lisensi
+enzui-about-development = Pengembangan
+enzui-about-source = Kode sumber
+enzui-about-browser = (dibuka di peramban)
 enzui-about-dialog-about = Tentang { $name }
 enzui-about-dialog-artists = Artis
 enzui-about-dialog-close = Tutup

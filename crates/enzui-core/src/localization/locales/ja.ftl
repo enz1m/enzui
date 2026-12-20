@@ -1,3 +1,9 @@
+enzui-about-page = このアプリについて
+enzui-about-version = バージョン
+enzui-about-license = ライセンス
+enzui-about-development = 開発
+enzui-about-source = ソースコード
+enzui-about-browser = (ブラウザーで開きます)
 enzui-about-dialog-about = { $name }について
 enzui-about-dialog-artists = アーティスト
 enzui-about-dialog-close = 閉じる

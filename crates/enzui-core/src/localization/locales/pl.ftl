@@ -1,3 +1,9 @@
+enzui-about-page = O aplikacji
+enzui-about-version = Wersja
+enzui-about-license = Licencja
+enzui-about-development = Rozwój
+enzui-about-source = Kod źródłowy
+enzui-about-browser = (otwiera się w przeglądarce)
 enzui-about-dialog-about = O aplikacji { $name }
 enzui-about-dialog-artists = Graficy
 enzui-about-dialog-close = Zamknij

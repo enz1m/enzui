@@ -770,7 +770,7 @@
 //! - [`confirm_dialog`](mod@confirm_dialog) - the canonical "are you sure?" preset over EnzModalHost.
 //! - [`save_changes_dialog`](mod@save_changes_dialog) - the three-action "Save changes before closing?" preset over EnzModalHost.
 //! - [`popover`](mod@popover) - a floating panel attached to a control or a window-space rectangle, holding any content; dismissed by an outside press or Escape.
-//! - [`about_dialog`](mod@about_dialog) - the application's About dialog: icon, name, version, developer, website and issue links, release notes, credits and legal text, localized.
+//! - [`about_dialog`](mod@about_dialog) - AppAbout Settings page and overflow dialog with app artwork, description, version, licence and external links. EnzAboutDialog supports developer, website and issue links, release notes, credits and legal text, localized.
 //! - [`accordion`](mod@accordion) - sections of which at most one is open.
 //! - [`shortcuts_dialog`](mod@shortcuts_dialog) - keyboard-shortcut help as fill-size content, a card surface, or a hosted modal.
 //! - [`settings_dialog`](mod@settings_dialog) - the Settings preset over EnzModalHost: dialog → tabs → preference rows, arbitrary pane bodies.

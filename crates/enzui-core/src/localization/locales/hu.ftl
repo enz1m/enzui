@@ -1,3 +1,9 @@
+enzui-about-page = Névjegy
+enzui-about-version = Verzió
+enzui-about-license = Licenc
+enzui-about-development = Fejlesztés
+enzui-about-source = Forráskód
+enzui-about-browser = (böngészőben nyílik meg)
 enzui-about-dialog-about = { $name } névjegye
 enzui-about-dialog-artists = Grafikusok
 enzui-about-dialog-close = Bezárás

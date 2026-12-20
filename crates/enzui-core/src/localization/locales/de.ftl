@@ -1,3 +1,9 @@
+enzui-about-page = Info
+enzui-about-version = Version
+enzui-about-license = Lizenz
+enzui-about-development = Entwicklung
+enzui-about-source = Quellcode
+enzui-about-browser = (öffnet sich im Browser)
 enzui-about-dialog-about = Über { $name }
 enzui-about-dialog-artists = Grafik
 enzui-about-dialog-close = Schließen

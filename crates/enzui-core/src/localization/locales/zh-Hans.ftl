@@ -1,3 +1,9 @@
+enzui-about-page = 关于
+enzui-about-version = 版本
+enzui-about-license = 许可证
+enzui-about-development = 开发
+enzui-about-source = 源代码
+enzui-about-browser = (在浏览器中打开)
 enzui-about-dialog-about = 关于 { $name }
 enzui-about-dialog-artists = 艺术家
 enzui-about-dialog-close = 关闭

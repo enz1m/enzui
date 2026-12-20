@@ -1,3 +1,9 @@
+enzui-about-page = Om
+enzui-about-version = Version
+enzui-about-license = Licens
+enzui-about-development = Utveckling
+enzui-about-source = Källkod
+enzui-about-browser = (öppnas i webbläsaren)
 enzui-about-dialog-about = Om { $name }
 enzui-about-dialog-artists = Grafiker
 enzui-about-dialog-close = Stäng

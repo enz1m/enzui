@@ -1,3 +1,9 @@
+enzui-about-page = О приложении
+enzui-about-version = Версия
+enzui-about-license = Лицензия
+enzui-about-development = Разработка
+enzui-about-source = Исходный код
+enzui-about-browser = (откроется в браузере)
 enzui-about-dialog-about = О { $name }
 enzui-about-dialog-artists = Художники
 enzui-about-dialog-close = Закрыть

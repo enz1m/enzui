@@ -1837,7 +1837,7 @@
     "module": "about_dialog",
     "tier": 1,
     "group": "Overlays, menus and dialogs",
-    "summary": "the application's About dialog: icon, name, version, developer, website and issue links, release notes, credits and legal text, localized.",
+    "summary": "AppAbout Settings page and overflow dialog with app artwork, description, version, licence and external links. EnzAboutDialog supports developer, website and issue links, release notes, credits and legal text, localized.",
     "api": ["about_dialog::enz_about_dialog", "about_dialog::EnzAboutDialog"],
     "keywords": ["about box", "about dialog", "about window", "application info", "credits", "license dialog", "release notes", "report an issue", "version dialog", "what's new"],
     "wiring_contract": false

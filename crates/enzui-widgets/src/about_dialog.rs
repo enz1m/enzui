@@ -1,3 +1,5 @@
+//! [`AppAbout`] shares the app icon, description, version, licence and external links between a Settings page and an overflow dialog.
+//!
 //! The application's About dialog: icon, name, version, developer, links,
 //! release notes, credits and legal text.
 //!
@@ -8,6 +10,9 @@
 //! (icon, name, developer, version) and the Website and Report-an-Issue buttons
 //! stay in view; release notes, credits and legal text scroll below them. Every
 //! label is localized.
+
+mod application;
+pub use application::{AboutAction, AboutLink, AppAbout, about_page};
 
 use crate::button::ButtonKind;
 use crate::scroll_view::{enz_scroll_view, key_scroll_forward};

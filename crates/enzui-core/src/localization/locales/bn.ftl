@@ -1,3 +1,9 @@
+enzui-about-page = পরিচিতি
+enzui-about-version = সংস্করণ
+enzui-about-license = লাইসেন্স
+enzui-about-development = উন্নয়ন
+enzui-about-source = সোর্স কোড
+enzui-about-browser = (ব্রাউজারে খোলে)
 enzui-about-dialog-about = প্রায় { $name }
 enzui-about-dialog-artists = শিল্পী
 enzui-about-dialog-close = বন্ধ করুন
