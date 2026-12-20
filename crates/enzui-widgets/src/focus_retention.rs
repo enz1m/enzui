@@ -155,7 +155,7 @@ impl<T> Operation<T> for FocusProbe {
     }
 }
 
-fn focused_cursor_in(tree: &Tree) -> Option<text_input::Cursor> {
+pub(crate) fn focused_cursor_in(tree: &Tree) -> Option<text_input::Cursor> {
     type InputState =
         text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 

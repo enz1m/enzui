@@ -226,7 +226,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                         ..tokens.content
                     }
                 } else {
-                    tokens.content
+                    tokens.content.radius_corners(geometry.content_corner_radii)
                 },
                 Length::Fill,
                 Length::Fill,

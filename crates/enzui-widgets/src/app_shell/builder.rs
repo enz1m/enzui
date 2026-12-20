@@ -696,6 +696,22 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             );
             geometry.shows_toggle = false;
         }
+        // Only corners bordering both window edges share the outer arc's centre.
+        if !(self.layout.sidebar_beside_content() && geometry.sidebar.is_inline())
+            && !(self.secondary_content.is_some() && geometry.secondary_content_fits)
+            && self.tokens.content.radius.is_none()
+            && self.tokens.content.radius_corners.is_none()
+        {
+            let inner = (tokens.window_radius - tokens.effective_edge_inset()).max(0.0);
+            if self.layout.floats_titlebar()
+                || (self.titlebar.is_none() && self.subtitlebar.is_none())
+            {
+                geometry.content_corner_radii[..2].fill(inner);
+            }
+            if self.footer.is_none() {
+                geometry.content_corner_radii[2..].fill(inner);
+            }
+        }
         if self.immersive_fullscreen() {
             geometry.sidebar = SidebarPresentation::Hidden;
             geometry.sidebar_width = 0.0;
@@ -709,5 +725,43 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             geometry.secondary_content_fits = false;
         }
         geometry
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_width_content_tracks_the_window_inset() {
+        let shell = |tokens| {
+            enz_app_shell(|| -> Element<'static, ()> { iced::widget::Space::new().into() })
+                .layout(ShellLayout::FloatingTitlebarSidebar)
+                .tokens(tokens)
+                .forced(SidebarPresentation::Hidden)
+        };
+        let tokens = ShellTokens::inset_panes().radius(20.).edge_inset(5.);
+        assert_eq!(
+            shell(tokens).geometry_for(800.).content_corner_radii,
+            [15.; 4]
+        );
+        assert_eq!(
+            shell(tokens.edge_inset(25.))
+                .geometry_for(800.)
+                .content_corner_radii,
+            [0.; 4]
+        );
+        let pinned = tokens.content_style(PaneStyle::blended().radius(3.));
+        assert_eq!(
+            shell(pinned).geometry_for(800.).content_corner_radii,
+            [3.; 4]
+        );
+        assert_eq!(
+            shell(tokens)
+                .forced(SidebarPresentation::Inline)
+                .geometry_for(800.)
+                .content_corner_radii,
+            [18.; 4]
+        );
     }
 }
