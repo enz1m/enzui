@@ -104,6 +104,7 @@ pub fn enz_schedule<'a, Message>(
         initial_scroll_minute: None,
         hour_label: Box::new(default_hour_label),
         compact: false,
+        all_day_label: None,
         label: None,
         id_prefix: None,
     }
@@ -166,6 +167,7 @@ pub struct EnzSchedule<'a, Message> {
     initial_scroll_minute: Option<i32>,
     hour_label: Box<dyn Fn(i32) -> String + 'a>,
     compact: bool,
+    all_day_label: Option<String>,
     label: Option<String>,
     id_prefix: Option<String>,
 }
@@ -313,7 +315,35 @@ impl<'a, Message> EnzSchedule<'a, Message> {
                 .gutter_width
                 .max(width.ceil() + 2.0 * HOUR_LABEL_INSET_PX);
         }
+        if self.blocks.iter().any(|b| b.all_day) {
+            let all_day_typography = typography
+                .pin_size_px(self.tokens.unwrap_or_default().block_subtitle_size);
+            let width = crate::text_measure::enz_text_measure_width(
+                &self.resolved_all_day_label(),
+                all_day_typography,
+            );
+            config.gutter_width = config
+                .gutter_width
+                .max(width.ceil() + 2.0 * HOUR_LABEL_INSET_PX);
+        }
         config
+    }
+
+    /// Override the gutter label for the all-day band (defaults to `"all-day"`, or `"all"` when compact).
+    #[must_use]
+    pub fn all_day_label(mut self, label: impl Into<String>) -> Self {
+        self.all_day_label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn resolved_all_day_label(&self) -> String {
+        self.all_day_label.clone().unwrap_or_else(|| {
+            if self.compact {
+                "all".to_owned()
+            } else {
+                "all-day".to_owned()
+            }
+        })
     }
 
     /// Accessible group name; defaults to `"Schedule"`.
@@ -1085,11 +1115,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzSchedule<'_, M
                 }
                 label(
                     r,
-                    if self.compact {
-                        "all".to_owned()
-                    } else {
-                        "all-day".to_owned()
-                    },
+                    self.resolved_all_day_label(),
                     Point::new(
                         frame.gutter.x + frame.gutter.width - 6.0,
                         frame.all_day_band.center_y(),
@@ -1426,4 +1452,21 @@ impl<'a, Message: 'a> From<EnzSchedule<'a, Message>> for Element<'a, Message> {
 #[must_use]
 pub fn default_time_range(start_minute: i32, end_minute: i32) -> String {
     enzui_core::localized!("enzui-time-range", "start" => format_localized_clock(start_minute), "end" => format_localized_clock(end_minute))
+}
+
+#[cfg(test)]
+mod all_day_label_tests {
+    use super::*;
+
+    #[test]
+    fn all_day_label_defaults_and_overrides() {
+        let default_schedule = enz_schedule(vec![], vec![], |_| ());
+        assert_eq!(default_schedule.resolved_all_day_label(), "all-day");
+
+        let compact_schedule = enz_schedule(vec![], vec![], |_| ()).compact(true);
+        assert_eq!(compact_schedule.resolved_all_day_label(), "all");
+
+        let localized_schedule = enz_schedule(vec![], vec![], |_| ()).all_day_label("Ganztägig");
+        assert_eq!(localized_schedule.resolved_all_day_label(), "Ganztägig");
+    }
 }
