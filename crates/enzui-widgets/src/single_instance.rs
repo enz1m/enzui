@@ -147,6 +147,80 @@ impl SingleInstance {
         Self::from_start(started, intent.clone())
     }
 
+    /// Claims `application_id` on the session bus or forwards this launch to
+    /// the running owner, failing instead of falling back to an unshared
+    /// standalone instance.
+    ///
+    /// Use this in apps that persist state so a transient D-Bus failure or
+    /// refused handoff never creates a second writer.
+    ///
+    /// # Errors
+    /// The startup activation token is invalid, the session bus is
+    /// unreachable, or the running owner refused the launch.
+    pub fn try_start(application_id: &str) -> Result<InstanceStart, ApplicationServiceError> {
+        let launch = launch_request_from_env();
+        Self::try_start_with_intent(application_id, &launch.intent)
+    }
+
+    /// [`Self::try_start`] with an explicit launch `intent`.
+    ///
+    /// # Errors
+    /// The startup activation token is invalid, the session bus is
+    /// unreachable, or the running owner refused the launch.
+    pub fn try_start_with_intent(
+        application_id: &str,
+        intent: &ApplicationIntent,
+    ) -> Result<InstanceStart, ApplicationServiceError> {
+        let mut token = InboundActivationToken::from_env()
+            .map_err(|_| ApplicationServiceError::InvalidRequest)?;
+        let started = ApplicationService::connect_or_forward_with_token(
+            application_id,
+            Some(intent),
+            &mut token,
+        );
+        Self::from_try_start(started, intent.clone())
+    }
+
+    /// [`Self::try_start`] on the bus at `address` with an explicit launch
+    /// `intent`, for a sandbox or a test bus.
+    ///
+    /// # Errors
+    /// The bus at `address` is unreachable or the running owner refused the
+    /// launch.
+    pub fn try_start_on(
+        application_id: &str,
+        address: &str,
+        intent: &ApplicationIntent,
+    ) -> Result<InstanceStart, ApplicationServiceError> {
+        let mut token = None;
+        let started = ApplicationService::connect_or_forward_with_token_to_address(
+            application_id,
+            address,
+            Some(intent),
+            &mut token,
+        );
+        Self::from_try_start(started, intent.clone())
+    }
+
+    fn from_try_start(
+        started: Result<ApplicationStart, ApplicationServiceError>,
+        intent: ApplicationIntent,
+    ) -> Result<InstanceStart, ApplicationServiceError> {
+        match started? {
+            ApplicationStart::Reused => Ok(InstanceStart::Forwarded),
+            ApplicationStart::Owner(service) => {
+                Ok(InstanceStart::Owner(Self::from_service(service), intent))
+            }
+        }
+    }
+
+    /// Wraps an already-claimed [`ApplicationService`] (for example from
+    /// `enzui_agent_app::claim_background`) as a shared [`SingleInstance`].
+    #[must_use]
+    pub fn from_service(service: ApplicationService) -> Self {
+        Self::with_service(Some(service))
+    }
+
     /// An instance no later launch reaches, as when there is no session bus.
     #[must_use]
     pub fn standalone() -> Self {
@@ -281,5 +355,38 @@ mod fallback_tests {
                 InstanceStart::Owner(..)
             ));
         }
+    }
+
+    #[test]
+    fn try_start_never_falls_back_to_standalone_on_bus_or_forward_errors() {
+        for error in [
+            Error::Connect("no bus".into()),
+            Error::Timeout,
+            Error::Runtime("no runtime".into()),
+            Error::Forward("busy".into()),
+            Error::NameNotAcquired("taken".into()),
+            Error::InvalidRequest,
+        ] {
+            assert!(
+                SingleInstance::from_try_start(Err(error), ApplicationIntent::Activate).is_err()
+            );
+        }
+        assert!(matches!(
+            SingleInstance::from_try_start(
+                Ok(ApplicationStart::Reused),
+                ApplicationIntent::Activate
+            ),
+            Ok(InstanceStart::Forwarded)
+        ));
+    }
+
+    #[test]
+    fn try_start_on_unreachable_bus_returns_error() {
+        let result = SingleInstance::try_start_on(
+            "dev.enzim.TestSingleWriter",
+            "unix:path=/nonexistent/enzui-single-writer-test.sock",
+            &ApplicationIntent::Activate,
+        );
+        assert!(result.is_err());
     }
 }
