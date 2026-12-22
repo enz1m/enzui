@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Let a search provider take text the user typed for a result (`SearchProvider::takes_text`, `SearchActivation::text`) and be asked before anything is typed. `SingleInstance` can serve one too.
 - Add `EnzSettingsDialog::page_sidebar`, a settings window with its pages on the left and one size for every page, and a page picker in a narrow window.
 - Add `EnzEditableShortcuts::card`, the shortcut rows in one card for a page that shows its own title.
 - Add `enz_row_section` and `enz_row_page`: a title above and a note below a row card, and a settings page of such sections. Row card lines start where the rows' labels do.

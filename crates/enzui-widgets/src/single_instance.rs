@@ -28,12 +28,14 @@
 
 use std::time::Instant;
 
+use enzui_core::activation::dbus::search::{SearchActivation, SearchInbox, SearchProvider};
 use enzui_core::activation::dbus::{
     ApplicationService, ApplicationServiceError, ApplicationStart, ApplicationWake,
 };
 use enzui_core::activation::lifecycle::{LifecycleCallers, StopControl};
 use enzui_core::activation::{
-    ActivationBroker, ApplicationIntent, InboundActivationToken, launch_request_from_env,
+    ActivationBroker, ActivationContext, ApplicationIntent, InboundActivationToken,
+    launch_request_from_env,
 };
 use iced::{Subscription, Task, window};
 
@@ -71,6 +73,7 @@ impl std::fmt::Debug for InstanceStart {
 pub struct SingleInstance {
     service: Option<ApplicationService>,
     broker: ActivationBroker,
+    searches: Option<SearchInbox>,
 }
 
 impl std::fmt::Debug for SingleInstance {
@@ -231,6 +234,7 @@ impl SingleInstance {
         Self {
             service,
             broker: ActivationBroker::default(),
+            searches: None,
         }
     }
 
@@ -298,6 +302,43 @@ impl SingleInstance {
         }
     }
 
+    /// Answers the desktop's Search with `provider`, on this instance's own
+    /// bus name. A choice wakes [`Self::subscription`] like a forwarded
+    /// launch; take it with [`Self::drain_searches`]. The provider must never
+    /// bring up UI. Without a session bus nothing asks it.
+    ///
+    /// # Errors
+    /// The interface could not be served, or is already served.
+    pub fn serve_search(
+        &mut self,
+        provider: SearchProvider,
+    ) -> Result<(), ApplicationServiceError> {
+        if let Some(service) = &self.service {
+            self.searches = Some(service.serve_search(provider)?);
+        }
+        Ok(())
+    }
+
+    /// What the user chose in the desktop's Search, and the task that raises
+    /// `window` (the most recently opened one when `None`) for it.
+    pub fn drain_searches<Message>(
+        &mut self,
+        window: Option<window::Id>,
+    ) -> (Vec<SearchActivation>, Task<Message>)
+    where
+        Message: Send + 'static,
+    {
+        let Some(searches) = &self.searches else {
+            return (Vec::new(), Task::none());
+        };
+        let mut chosen = searches.drain(&mut self.broker, Instant::now(), DRAIN_LIMIT);
+        let raises: Vec<_> = chosen
+            .iter_mut()
+            .map(|activation| raise(window, activation.context.take()))
+            .collect();
+        (chosen, Task::batch(raises))
+    }
+
     /// The forwarded launches: what each asked to open, and the task that
     /// raises `window` (the most recently opened one when `None`) with the
     /// launcher's activation token, so the compositor brings it forward.
@@ -313,22 +354,28 @@ impl SingleInstance {
         };
         let calls = service.drain(&mut self.broker, Instant::now(), DRAIN_LIMIT);
         let mut intents = Vec::with_capacity(calls.len());
-        let mut raise = Vec::new();
+        let mut raises = Vec::new();
         for call in calls {
             intents.push(call.intent);
-            let mut context = call.context;
-            let target = match window {
-                Some(window) => Task::done(Some(window)),
-                None => window::latest(),
-            };
-            raise.push(target.then(move |window| match (window, context.take()) {
-                (Some(window), Some(context)) => context.activate(window, Instant::now()).discard(),
-                (Some(window), None) => window::gain_focus(window),
-                (None, _) => Task::none(),
-            }));
+            raises.push(raise(window, call.context));
         }
-        (intents, Task::batch(raise))
+        (intents, Task::batch(raises))
     }
+}
+
+fn raise<Message: Send + 'static>(
+    window: Option<window::Id>,
+    mut context: Option<ActivationContext>,
+) -> Task<Message> {
+    let target = match window {
+        Some(window) => Task::done(Some(window)),
+        None => window::latest(),
+    };
+    target.then(move |window| match (window, context.take()) {
+        (Some(window), Some(context)) => context.activate(window, Instant::now()).discard(),
+        (Some(window), None) => window::gain_focus(window),
+        (None, _) => Task::none(),
+    })
 }
 
 #[cfg(test)]
