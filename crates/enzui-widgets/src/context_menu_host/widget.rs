@@ -272,7 +272,10 @@ where
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        // An open menu needs no request to open it, and a window-level host then
+        // carries the id its invoking row already advertises.
         if self.is_available()
+            && !self.is_presenting()
             && let Some(id) = self.advertised_id()
         {
             let semantics =
