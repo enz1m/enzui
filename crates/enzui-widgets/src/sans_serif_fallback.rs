@@ -7,7 +7,8 @@
 //! weight coverage. If every shaping check fails, the first structurally suitable
 //! candidate remains the best-effort choice.
 //!
-//! [`ensure_sans_serif_fallback`] installs once on first framework text construction.
+//! [`ensure_sans_serif_fallback`] prefers the interface font, so plain iced text
+//! matches framework text, and installs again when that font changes.
 //! Installation is disabled on macOS and Windows. A product renderer’s font feature
 //! graph may differ from the headless test graph, so headless success alone does
 //! not prove deployed font selection. [`sans_serif_resolves`] checks font-database
@@ -175,11 +176,13 @@ pub fn sans_serif_resolves() -> bool {
     })
 }
 
-/// Install a selected family into the process font system and return its name.
+/// Point the process sans-serif generic at the interface font and return its name.
 ///
-/// Returns `None` without mutation on macOS and Windows, or when no upright
-/// proportional candidate exists. Other platforms resolve on each direct call.
-/// Use [`ensure_sans_serif_fallback`] for process-wide once-only installation.
+/// Text drawn with `Font::DEFAULT` then matches the text enzUI draws. When the
+/// theme names no family, or one that is not installed, the family comes from
+/// [`resolve_sans_serif_family`]. Returns `None` without mutation on macOS and
+/// Windows, or when no upright proportional candidate exists.
+/// Use [`ensure_sans_serif_fallback`] to install only when the interface font changed.
 ///
 /// # Panics
 ///
@@ -191,12 +194,18 @@ pub fn install_sans_serif_fallback() -> Option<String> {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
+        use enzui_theme::{FontFamily, FontRole, text_defaults};
         use iced::advanced::graphics::text::font_system;
 
         let mut system = font_system().write().expect("font system poisoned");
         let db = system.raw().db();
-        let chosen = resolve_sans_serif_family(db)?;
-        system.raw().db_mut().set_sans_serif_family(chosen.clone());
+        let interface = match text_defaults::published_family(FontRole::Ui) {
+            FontFamily::Named(name) => canonical_family_name(db, &name)
+                .filter(|name| family_has_upright_proportional_face(db, name)),
+            FontFamily::Generic(_) => None,
+        };
+        let chosen = interface.or_else(|| resolve_sans_serif_family(db))?;
+        system.set_sans_serif_family(&chosen);
         Some(chosen)
     }
 }
@@ -211,23 +220,34 @@ pub fn seam_reached_count() -> u64 {
     SEAM_REACHED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Run fallback installation once per process and count every seam call.
+/// Install the sans-serif family on first use and again whenever the published
+/// text defaults change, and count every seam call.
 ///
-/// Framework text constructors call this automatically. Subsequent calls increment
-/// the diagnostic tally without acquiring the font-system lock or resolving again.
+/// Framework text constructors call this automatically. Other calls only
+/// increment the diagnostic tally and compare a counter.
 ///
 /// # Panics
 ///
-/// Propagates an installation panic, including a poisoned font-system lock. Subsequent
-/// calls panic if a prior installation panic poisoned the once gate.
+/// Propagates an installation panic, including a poisoned font-system lock.
+/// Later calls panic too, because the install lock is then poisoned.
 pub fn ensure_sans_serif_fallback() {
-    use std::sync::Once;
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    };
 
-    // Count outside Once so diagnostics can observe each construction seam.
-    SEAM_REACHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Count every call so diagnostics can observe each construction seam.
+    SEAM_REACHED.fetch_add(1, Ordering::Relaxed);
 
-    static INSTALL_ONCE: Once = Once::new();
-    INSTALL_ONCE.call_once(|| {
+    static INSTALLED: AtomicU64 = AtomicU64::new(u64::MAX);
+    static INSTALLING: Mutex<()> = Mutex::new(());
+    let generation = enzui_theme::text_defaults::generation();
+    if INSTALLED.load(Ordering::Acquire) == generation {
+        return;
+    }
+    let _installing = INSTALLING.lock().expect("sans-serif install poisoned");
+    if INSTALLED.load(Ordering::Acquire) != generation {
         let _ = install_sans_serif_fallback();
-    });
+        INSTALLED.store(generation, Ordering::Release);
+    }
 }

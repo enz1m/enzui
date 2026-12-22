@@ -1342,7 +1342,7 @@ impl EnzText {
         // lacking cosmic-text's default the generic resolves to nothing and
         // fallback picks a face with no Latin letters, so labels painted zero
         // glyphs while laying out normally. The framework installs the
-        // fallback itself; idempotent behind a `Once`.
+        // fallback itself, and only again when the interface font changes.
         crate::sans_serif_fallback::ensure_sans_serif_fallback();
 
         // The same accessor the tests observe, so a resolution defect breaks
