@@ -760,9 +760,14 @@ impl StepperChrome {
         } else {
             let lbl = self.label;
             let cap_enabled = enabled;
-            let caption_size = geo_pinned.map_or(12.0, |t| t.label_size);
+            let caption_size =
+                geo_pinned.map_or_else(|| enzui_theme::text_scale::ui_px(12.0), |t| t.label_size);
             let caption = text_widget(lbl)
                 .size(caption_size)
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Medium,
+                ))
                 .style(move |theme: &iced::Theme| text_widget::Style {
                     color: Some({
                         let t = resolve(theme);
