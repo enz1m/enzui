@@ -897,7 +897,12 @@ struct SpinBoxControl<'a, Message> {
     value_width: Option<f32>,
 }
 
-pub(crate) fn measure_value_text(content: &str, size: f32, weight: iced::font::Weight) -> f32 {
+fn value_font() -> iced::Font {
+    // Tabular figures: the value keeps its width as it steps.
+    crate::text::ui_font(enzui_theme::WeightRung::Medium).tabular()
+}
+
+fn measure_value_text(content: &str, size: f32) -> f32 {
     use iced::advanced::graphics::text::Paragraph as GraphicsParagraph;
     use iced::advanced::text::Paragraph;
     if content.is_empty() {
@@ -908,12 +913,7 @@ pub(crate) fn measure_value_text(content: &str, size: f32, weight: iced::font::W
         bounds: Size::new(f32::INFINITY, size.max(1.0)),
         size: size.into(),
         line_height: iced::advanced::text::LineHeight::default(),
-        // Tabular figures: the value keeps its width as it steps.
-        font: iced::Font {
-            weight,
-            ..iced::Font::default()
-        }
-        .tabular(),
+        font: value_font(),
         align_x: iced::advanced::text::Alignment::Left,
         align_y: iced::alignment::Vertical::Top,
         shaping: iced::advanced::text::Shaping::Advanced,
@@ -932,7 +932,7 @@ impl<'a, Message> SpinBoxControl<'a, Message> {
 
     fn layout_size(&self, limits: &layout::Limits) -> Size {
         let t = self.geometry();
-        let measured = measure_value_text(&self.display, t.body_size, iced::font::Weight::Medium);
+        let measured = measure_value_text(&self.display, t.body_size);
         let content_w = measured + t.value_inset + 1.0;
         let mut eff_value_w = t.value_min_width.max(content_w);
         if let Some(explicit) = self.value_width {
@@ -1654,7 +1654,7 @@ where
                 bounds: Size::new(r.width, r.height),
                 size: g.glyph_size.into(),
                 line_height: text::LineHeight::Absolute(r.height.into()),
-                font: iced::Font::default(),
+                font: crate::text::ui_font(enzui_theme::WeightRung::Regular),
                 align_x: text::Alignment::Center,
                 align_y: iced::alignment::Vertical::Center,
                 shaping: text::Shaping::Advanced,
@@ -1674,8 +1674,7 @@ where
         let content = editing.map_or_else(|| self.display.clone(), |edit| edit.draft.clone());
         if let Some(edit) = editing {
             // The old value selected, or a caret after what is typed.
-            let width =
-                measure_value_text(&content, g.body_size, iced::font::Weight::Medium).min(value_w);
+            let width = measure_value_text(&content, g.body_size).min(value_w);
             let centre = value_rect.center_x();
             let line = g.body_size * 1.3;
             let top = bounds.center_y() - line / 2.0;
@@ -1705,11 +1704,7 @@ where
             bounds: Size::new(value_w, bounds.height),
             size: g.body_size.into(),
             line_height: text::LineHeight::Absolute(bounds.height.into()),
-            font: iced::Font {
-                weight: iced::font::Weight::Medium,
-                ..iced::Font::default()
-            }
-            .tabular(),
+            font: value_font(),
             align_x: text::Alignment::Center,
             align_y: iced::alignment::Vertical::Center,
             shaping: text::Shaping::Advanced,

@@ -154,8 +154,9 @@ where
             )
         };
 
-        let label_size = sz.label_size();
+        let label_size = enzui_theme::text_scale::ui_px(sz.label_size());
         let label_text = text(label)
+            .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
             .size(label_size)
             .style(move |theme: &iced::Theme| iced::widget::text::Style {
                 color: Some({

@@ -12,9 +12,9 @@
 use crate::color::darken;
 use crate::focus_button::FocusStatus;
 use enzui_theme::Palette;
-use iced::font::Weight;
+use enzui_theme::WeightRung;
 use iced::widget::button::Style;
-use iced::{Border, Color, Element, Font, Padding};
+use iced::{Border, Color, Element, Padding};
 
 /// Palette role used for link ink; Accent by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -73,12 +73,12 @@ pub enum LinkWeight {
 }
 
 impl LinkWeight {
-    fn as_font_weight(self) -> Weight {
+    fn rung(self) -> WeightRung {
         match self {
-            Self::Regular => Weight::Normal,
-            Self::Medium => Weight::Medium,
-            Self::Semibold => Weight::Semibold,
-            Self::Bold => Weight::Bold,
+            Self::Regular => WeightRung::Regular,
+            Self::Medium => WeightRung::Medium,
+            Self::Semibold => WeightRung::Semibold,
+            Self::Bold => WeightRung::Bold,
         }
     }
 }
@@ -329,10 +329,7 @@ impl<'a, Message: Clone + 'a> EnzLink<'a, Message> {
         let a11y_description = self.description.clone();
         let drawn_text = self.label.clone();
         let decoration = self.decoration;
-        let label_font = Font {
-            weight: weight.as_font_weight(),
-            ..Font::DEFAULT
-        };
+        let label_font = crate::text::ui_font(weight.rung());
         let label_widget = iced::widget::text(self.label)
             .font(label_font)
             .size(enzui_theme::text_scale::ui_px(size.text_size()));

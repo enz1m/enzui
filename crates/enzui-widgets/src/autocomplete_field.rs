@@ -678,6 +678,7 @@ where
         let on_input: std::rc::Rc<dyn Fn(String) -> Message + 'a> =
             std::rc::Rc::from(builder.on_input);
         let mut input = iced::widget::text_input(&builder.placeholder, builder.value)
+            .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
             .id(node_id.clone())
             .size(tokens.text_size)
             .padding(Padding::from([tokens.padding_y(), 0.0]))
@@ -723,6 +724,7 @@ where
             };
             let disp_resolve = resolve.clone();
             text(shown)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(tokens.text_size)
                 .style(move |theme: &iced::Theme| {
                     let p = disp_resolve(theme);
@@ -807,6 +809,7 @@ where
             chrome_child = 1;
             Some(
                 text(builder.label.clone())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
                         color: Some(label_resolve(theme).text_muted),
@@ -822,6 +825,7 @@ where
             .map(|err| {
                 let err_resolve = resolve.clone();
                 text(err.into_owned())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(11.0))
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
                         color: Some(err_resolve(theme).error),
@@ -974,11 +978,14 @@ where
                 self.empty_text.clone()
             };
             let notice_resolve = resolve.clone();
-            let cell = container(text(notice.clone()).size(tokens.text_size).style(
-                move |theme: &iced::Theme| iced::widget::text::Style {
-                    color: Some(notice_resolve(theme).text_muted),
-                },
-            ))
+            let cell = container(
+                text(notice.clone())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+                    .size(tokens.text_size)
+                    .style(move |theme: &iced::Theme| iced::widget::text::Style {
+                        color: Some(notice_resolve(theme).text_muted),
+                    }),
+            )
             .width(Length::Fill)
             .height(tokens.height)
             .center_y(tokens.height)

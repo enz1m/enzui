@@ -740,6 +740,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
         let on_input: Rc<dyn Fn(String) -> Message + 'a> = Rc::from(self.on_input);
         let middle: Element<'a, Message> = if enabled {
             let mut input = text_input(&self.placeholder, self.value)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(text_size)
                 .padding(Padding::from([size_tokens.padding_y(), 0.0]))
                 .width(Length::Fill)
@@ -785,6 +786,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
             };
             let disp_pinned = pinned.clone();
             iced::widget::text(shown)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(text_size)
                 .style(move |theme: &iced::Theme| {
                     let p = disp_pinned
@@ -965,6 +967,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
             let err_pinned = pinned;
             Some(
                 text(err)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| TextStyle {
                         color: Some(dim_if(
@@ -982,6 +985,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
             let desc_pinned = pinned;
             Some(
                 text(desc)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| TextStyle {
                         color: Some(dim_if(

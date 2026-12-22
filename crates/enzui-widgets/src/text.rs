@@ -73,6 +73,11 @@ impl From<iced::widget::text::Shaping> for TextShaping {
 /// Proportional factor used by [`line_box_px`] before rounding and clamping.
 pub const LINE_BOX_FACTOR: f32 = 1.35;
 
+/// The interface face, for text a widget lays out or draws itself.
+pub(crate) fn ui_font(weight: enzui_theme::WeightRung) -> Font {
+    enzui_theme::text_defaults::font(FontRole::Ui, weight)
+}
+
 /// Round `size_px * LINE_BOX_FACTOR` and clamp to the logical pixel bounds
 /// [`MIN_LINE_BOX_PX`]`..=`[`MAX_LINE_BOX_PX`]. NaN and negative infinity map
 /// to the minimum; positive infinity maps to the maximum.

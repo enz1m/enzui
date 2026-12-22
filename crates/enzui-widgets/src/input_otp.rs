@@ -389,7 +389,11 @@ impl<'a, Message: Clone + 'a> EnzInputOtp<'a, Message> {
                             !enabled,
                         )),
                     };
-                    text(c).size(geo.char_size).style(ch_col).into()
+                    text(c)
+                        .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+                        .size(geo.char_size)
+                        .style(ch_col)
+                        .into()
                 }
                 None => Space::new().into(),
             };
@@ -437,6 +441,7 @@ impl<'a, Message: Clone + 'a> EnzInputOtp<'a, Message> {
         let content: Element<'a, Message> = if renders_input {
             let typed = std::rc::Rc::clone(&on_input);
             let mut input = text_input("", &value_owned)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(geo.char_size)
                 .width(Length::Fixed(total_w))
                 .padding(iced::Padding::from([editor_pad_y, 0.0]))

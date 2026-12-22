@@ -148,6 +148,7 @@ impl<'a, Message: Clone + 'a> EnzChipInput<'a, Message> {
             .map(|(index, chip)| chip_view(chip, index, enabled, &self.on_event, tokens.text_size))
             .collect();
         let mut input = text_input(&self.placeholder, self.draft)
+            .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
             .size(tokens.text_size)
             .padding(Padding::from([tokens.padding_y(), 0.0]))
             .width(Length::Fill)
@@ -254,9 +255,13 @@ fn chip_view<'a, Message: Clone + 'a>(
     on_event: &Rc<dyn Fn(ChipInputEvent) -> Message + 'a>,
     text_size: f32,
 ) -> Element<'a, Message> {
-    let mut body = row![text(chip.to_owned()).size(text_size - 1.0)]
-        .spacing(4)
-        .align_y(iced::alignment::Vertical::Center);
+    let mut body = row![
+        text(chip.to_owned())
+            .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+            .size(text_size - 1.0)
+    ]
+    .spacing(4)
+    .align_y(iced::alignment::Vertical::Center);
     if enabled {
         // A small filled circle with the cross inside, as mail recipient
         // tokens and input chips draw their remove action.

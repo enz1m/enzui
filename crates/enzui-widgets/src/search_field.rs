@@ -163,6 +163,7 @@ fn placeholder_with_composition<'a, Message: 'a>(
     composition: Option<std::rc::Rc<std::cell::Cell<bool>>>,
 ) -> Element<'a, Message> {
     iced::widget::text(placeholder)
+        .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
         .size(text_size)
         .wrapping(PLACEHOLDER_WRAPPING)
         .ellipsis(PLACEHOLDER_ELLIPSIS)
@@ -867,6 +868,7 @@ where
             // overlays: `text_input` value rendering paints (caller-identical
             // appearances).
             let mut input = text_input("", w.value)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .align_x(crate::text::TextAlign::Start.into_horizontal())
                 .size(tokens.text_size)
                 .padding(Padding::from([padding_y, 0.0]))
@@ -965,6 +967,7 @@ where
             } else {
                 let disp_pinned = pinned_input;
                 iced::widget::text(w.value.to_owned())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(tokens.text_size)
                     .wrapping(PLACEHOLDER_WRAPPING)
                     .ellipsis(PLACEHOLDER_ELLIPSIS)

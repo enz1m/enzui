@@ -848,6 +848,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
             let dimmed = !self.enabled;
             let middle: Element<'a, Message> = if renders_input {
                 let mut input = text_input(self.placeholder.as_ref(), self.value.as_ref())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .padding(Padding::from([size_tokens.padding_y(), 0.0]))
                     .size(size_tokens.text_size)
                     .width(Length::Fill)
@@ -928,6 +929,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
                 let is_placeholder = self.value.is_empty();
                 let disp_pinned = pinned_palette.clone();
                 text(shown)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(size_tokens.text_size)
                     .width(Length::Fill)
                     .style(move |theme: &iced::Theme| {
@@ -1028,6 +1030,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         } else if editable {
             // Editable path: a real, focusable TextInput.
             let mut input = text_input(self.placeholder.as_ref(), self.value.as_ref())
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .padding(pad)
                 .size(size_tokens.text_size)
                 .width(Length::Fill)
@@ -1116,28 +1119,28 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
             };
             let is_placeholder = self.value.is_empty();
             let disp_pinned = pinned_palette.clone();
-            let display =
-                text(shown)
-                    .size(size_tokens.text_size)
-                    .style(move |theme: &iced::Theme| {
-                        let p = pick(theme, disp_pinned.clone());
-                        iced::widget::text::Style {
-                            color: Some(if disabled {
-                                if is_placeholder {
-                                    crate::color::disabled_text_ink(&p, p.surface_alt)
-                                } else {
-                                    crate::color::with_opacity(
-                                        p.text,
-                                        crate::theme_lookup::opacity(theme).disabled(),
-                                    )
-                                }
-                            } else if is_placeholder {
-                                p.text_muted
+            let display = text(shown)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+                .size(size_tokens.text_size)
+                .style(move |theme: &iced::Theme| {
+                    let p = pick(theme, disp_pinned.clone());
+                    iced::widget::text::Style {
+                        color: Some(if disabled {
+                            if is_placeholder {
+                                crate::color::disabled_text_ink(&p, p.surface_alt)
                             } else {
-                                p.text
-                            }),
-                        }
-                    });
+                                crate::color::with_opacity(
+                                    p.text,
+                                    crate::theme_lookup::opacity(theme).disabled(),
+                                )
+                            }
+                        } else if is_placeholder {
+                            p.text_muted
+                        } else {
+                            p.text
+                        }),
+                    }
+                });
             let box_pinned = pinned_palette.clone();
             let disabled_input: Element<'a, Message> = iced::widget::container(display)
                 .width(Length::Fill)
@@ -1195,6 +1198,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         let caption_el: Option<Element<'a, Message>> = if let Some(err) = self.error_text {
             let err_pinned = pinned_palette;
             let message: Element<'a, Message> = text(err.clone())
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(enzui_theme::text_scale::ui_px(12.0))
                 .style(move |theme: &iced::Theme| iced::widget::text::Style {
                     color: Some(pick(theme, err_pinned.clone()).error),
@@ -1214,6 +1218,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
             let desc_pinned = pinned_palette;
             Some(
                 text(desc)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
                         color: Some(pick(theme, desc_pinned.clone()).text_muted),
