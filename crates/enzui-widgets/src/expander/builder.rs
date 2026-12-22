@@ -16,6 +16,7 @@ const SUBTITLE_HEADER_PADDING: f32 = 10.0;
 #[must_use]
 pub struct EnzExpander<'a, Message> {
     pub(crate) title: String,
+    pub(crate) title_weight: enzui_theme::WeightRung,
     pub(crate) subtitle: String,
     pub(crate) icon: String,
     /// App-owned leading icon slot. When set, wins over `icon`;
@@ -70,6 +71,7 @@ pub fn enz_expander<'a, Message: Clone + 'a>(
 ) -> EnzExpander<'a, Message> {
     EnzExpander {
         title: title.into(),
+        title_weight: enzui_theme::WeightRung::Semibold,
         subtitle: String::new(),
         icon: String::new(),
         icon_source: None,
@@ -92,6 +94,13 @@ pub fn enz_expander<'a, Message: Clone + 'a>(
 }
 
 impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
+    /// Title weight; Semibold by default. Use Medium beside
+    /// [`crate::sidebar_row`] rows, whose labels are Medium.
+    pub fn title_weight(mut self, weight: enzui_theme::WeightRung) -> Self {
+        self.title_weight = weight;
+        self
+    }
+
     /// Optional muted subtitle line, rendered below the title.
     pub fn subtitle(mut self, s: impl Into<String>) -> Self {
         self.subtitle = s.into();
@@ -415,7 +424,7 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
         let title_widget = crate::enz_text::enz_text(self.title)
             .size(crate::enz_text::TextSize::Callout)
             .size_px(geom.title_size)
-            .weight_rung(enzui_theme::WeightRung::Semibold)
+            .weight_rung(self.title_weight)
             .color_resolved(move |theme| {
                 if section_active {
                     resolve(theme).title_color
