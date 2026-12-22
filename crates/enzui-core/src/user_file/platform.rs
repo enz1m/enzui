@@ -172,6 +172,12 @@ impl Parent {
         rustix::fs::unlinkat(&self.fd, name, AtFlags::empty()).map_err(io::Error::from)
     }
 
+    fn is_fuse(&self) -> io::Result<bool> {
+        rustix::fs::fstatfs(&self.fd)
+            .map(|filesystem| filesystem.f_type == libc::FUSE_SUPER_MAGIC)
+            .map_err(io::Error::from)
+    }
+
     fn sync(&self) -> io::Result<()> {
         #[cfg(test)]
         if let Some(error) = fault::take_parent_sync() {
@@ -424,6 +430,13 @@ impl Candidate<'_> {
         Ok(())
     }
 
+    fn rename_over(&mut self, destination: &OsStr) -> io::Result<()> {
+        self.verify()?;
+        rustix::fs::renameat(&self.parent.fd, &self.name, &self.parent.fd, destination)?;
+        self.active = false;
+        Ok(())
+    }
+
     fn cleanup(&mut self) -> io::Result<()> {
         #[cfg(test)]
         fault::run_before_cleanup();
@@ -461,7 +474,7 @@ impl Write for StagedWriter<'_> {
 // A symbolic final component is refused rather than resolved: only an exact
 // regular inode can authorize a later conditional replacement.
 pub(super) fn open_retained(path: &Path, policy: SavePolicy) -> io::Result<RetainedDestination> {
-    let destination = Destination::resolve(path, policy)?;
+    let destination = Destination::resolve(&granted_path(path), policy)?;
     if !destination.links.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -557,6 +570,10 @@ pub(super) fn document_portal_selection(path: &Path) -> Option<std::borrow::Cow<
     document_portal_selection_at(path, runtime_mount.as_deref())
 }
 
+fn granted_path(path: &Path) -> std::borrow::Cow<'_, Path> {
+    document_portal_selection(path).unwrap_or(std::borrow::Cow::Borrowed(path))
+}
+
 fn document_portal_selection_at<'a>(
     path: &'a Path,
     runtime_mount: Option<&Path>,
@@ -605,9 +622,11 @@ fn document_portal_selection_at<'a>(
 pub(super) fn save_new_document_portal_file(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
     let destination = Destination::resolve(path, SavePolicy::CreateNew)
         .map_err(|error| SaveError::before(classify_resolution(&error), error))?;
-    let filesystem = rustix::fs::fstatfs(&destination.parent.fd)
-        .map_err(|error| SaveError::before(SaveOperation::OpenParent, io::Error::from(error)))?;
-    if filesystem.f_type != libc::FUSE_SUPER_MAGIC {
+    if !destination
+        .parent
+        .is_fuse()
+        .map_err(|error| SaveError::before(SaveOperation::OpenParent, error))?
+    {
         return Err(SaveError::before(
             SaveOperation::CreateStage,
             io::Error::from_raw_os_error(libc::EOPNOTSUPP),
@@ -653,6 +672,35 @@ fn save_named_create(
     verify_published(&stage, destination)
         .and_then(|()| verify_path_parent(path, parent_id))
         .map_err(|error| SaveError::after(SaveOperation::Revalidate, error))
+}
+
+// The Documents portal refuses `O_TMPFILE` and hard links, and loses track of the
+// displaced file after an exchange, so a granted file is replaced by renaming a
+// named stage over it.
+fn replacement_stage<'a>(
+    path: &Path,
+    destination: &'a Destination,
+) -> io::Result<(File, Option<Candidate<'a>>)> {
+    let parent = &destination.parent;
+    match parent.create_unnamed() {
+        Ok(stage) => Ok((stage, None)),
+        Err(error)
+            if destination.existing().is_some() && needs_named_stage(path, parent, &error) =>
+        {
+            named_stage(parent).map(|(stage, candidate)| (stage, Some(candidate)))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn needs_named_stage(path: &Path, parent: &Parent, error: &io::Error) -> bool {
+    #[cfg(test)]
+    if fault::take_named_stage() {
+        return true;
+    }
+    error.raw_os_error() == Some(libc::EOPNOTSUPP)
+        && document_portal_selection(path).is_some()
+        && parent.is_fuse().unwrap_or(false)
 }
 
 fn named_stage(parent: &Parent) -> io::Result<(File, Candidate<'_>)> {
@@ -705,6 +753,8 @@ pub(super) fn save_with_file(
     new_file_mode: u32,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> Result<File, PublishFailure> {
+    let granted = granted_path(path);
+    let path = granted.as_ref();
     let destination = Destination::resolve(path, policy)
         .map_err(|error| before(classify_resolution(&error), error))?;
     let expected = match expected {
@@ -748,9 +798,7 @@ pub(super) fn save_with_file(
             ),
         ));
     }
-    let mut stage = destination
-        .parent
-        .create_unnamed()
+    let (mut stage, mut named) = replacement_stage(path, &destination)
         .map_err(|error| before(SaveOperation::CreateStage, error))?;
     // `File` has no user-space buffer, so the direct `&mut File` writer
     // owns its own flush semantics; the dyn-`Write` wrapper flushes its
@@ -777,17 +825,18 @@ pub(super) fn save_with_file(
     };
     verify_parent().map_err(|error| before(SaveOperation::Revalidate, error))?;
 
-    if destination.existing().is_none() {
+    if named.is_some() || destination.existing().is_none() {
         #[cfg(test)]
         fault::run_before_publish();
         #[cfg(test)]
         if let Some(error) = fault::take_rename() {
             return Err(before(SaveOperation::Publish, error));
         }
-        destination
-            .parent
-            .link_file(&stage, &destination.name)
-            .map_err(|error| before(SaveOperation::Publish, error))?;
+        match named.as_mut() {
+            Some(candidate) => candidate.rename_over(&destination.name),
+            None => destination.parent.link_file(&stage, &destination.name),
+        }
+        .map_err(|error| before(SaveOperation::Publish, error))?;
         if let Err(error) = verify_published(&stage, &destination).and_then(|()| verify_parent()) {
             let staged = staged_naming(&stage, &destination, None);
             return Err(retain_unknown_stage(
@@ -1050,6 +1099,7 @@ pub(crate) mod fault {
         static ROLLBACK: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
         static PARENT_SYNC: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
         static TMPFILE: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
+        static NAMED_STAGE: Cell<bool> = const { Cell::new(false) };
         static EMPTY_LINK: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
         static FCHOWN: RefCell<Option<Result<(), io::ErrorKind>>> = const { RefCell::new(None) };
         static RANDOM_NAMES: RefCell<Vec<OsString>> = const { RefCell::new(Vec::new()) };
@@ -1093,6 +1143,13 @@ pub(crate) mod fault {
     }
     pub(super) fn take_tmpfile() -> Option<io::Error> {
         TMPFILE.with(|s| s.take().map(|k| make(k, "O_TMPFILE")))
+    }
+    pub(super) fn refuse_unnamed_stage() {
+        TMPFILE.with(|slot| slot.set(Some(io::ErrorKind::Unsupported)));
+        NAMED_STAGE.with(|slot| slot.set(true));
+    }
+    pub(super) fn take_named_stage() -> bool {
+        NAMED_STAGE.with(Cell::take)
     }
     pub(super) fn fail_empty_link(kind: io::ErrorKind) {
         EMPTY_LINK.with(|slot| slot.set(Some(kind)));
@@ -1200,6 +1257,26 @@ mod tests {
         let destination = Destination::resolve(&path, SavePolicy::CreateNew).unwrap();
         save_named_create(&path, &destination, b"attachment").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"attachment");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn named_stage_replaces_the_file_and_leaves_nothing_behind() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("document.pdf");
+        std::fs::write(&path, b"original").unwrap();
+        let mut document = crate::user_file::DocumentAuthority::open_existing(&path).unwrap();
+
+        fault::refuse_unnamed_stage();
+        document
+            .replace_with(|_| Err(io::Error::other("interrupted")))
+            .unwrap_err();
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+
+        fault::refuse_unnamed_stage();
+        document.replace(b"annotated").unwrap();
+        document.replace(b"annotated again").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"annotated again");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
