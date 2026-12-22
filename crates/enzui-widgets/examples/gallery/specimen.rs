@@ -114,6 +114,7 @@ impl Knobs {
                     .collect(),
                 move |index| Message::Knob(key, Knob::Pick(index)),
             )
+            .id_prefix(key)
             .size(TextFieldSize::Sm)
             .selected(Some(index))
             .into_element();
@@ -131,6 +132,7 @@ impl Knobs {
                     )
                 },
             )
+            .id_prefix(key)
             .size(TextFieldSize::Sm)
             .width(180)
             .into_element()
@@ -155,6 +157,7 @@ impl Knobs {
                         key,
                         Knob::Number(value)
                     ))
+                    .id_prefix(key)
                     .step(step)
                     .into_element()
                 )
@@ -185,6 +188,7 @@ impl Knobs {
             enz_text_field(label, default, self.text(key, default), move |text| {
                 Message::Knob(key, Knob::Text(text))
             })
+            .id_prefix(key)
             .size(TextFieldSize::Sm)
             .into_element(),
         )
