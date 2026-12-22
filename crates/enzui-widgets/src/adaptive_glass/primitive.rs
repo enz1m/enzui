@@ -491,10 +491,27 @@ impl primitive::Primitive for GlassPrimitive {
         if source.size().width < size.width || source.size().height < size.height {
             return;
         }
+        // Only what the shape can sample; the rest of the frame stays put.
+        let seen = instance.scissor;
+        if seen.width == 0 || seen.height == 0 {
+            return;
+        }
+        let at = |texture| wgpu::TexelCopyTextureInfo {
+            origin: wgpu::Origin3d {
+                x: seen.x,
+                y: seen.y,
+                z: 0,
+            },
+            ..wgpu::Texture::as_image_copy(texture)
+        };
         encoder.copy_texture_to_texture(
-            source.as_image_copy(),
-            targets[0].texture.as_image_copy(),
-            size,
+            at(source),
+            at(&targets[0].texture),
+            wgpu::Extent3d {
+                width: seen.width,
+                height: seen.height,
+                depth_or_array_layers: 1,
+            },
         );
         if instance.blur {
             for (i, group) in filters.iter().enumerate() {
