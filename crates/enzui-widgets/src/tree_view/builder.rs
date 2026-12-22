@@ -119,7 +119,7 @@ pub fn enz_tree_view<Message: Clone>(items: Vec<EnzTreeItem>) -> EnzTreeView<'st
         direction: None,
         disclosure_size: DISCLOSURE_SIZE,
         row_padding_x: ROW_PADDING_X,
-        body_size: BODY_SIZE,
+        body_size: enzui_theme::text_scale::ui_px(BODY_SIZE),
         panel_radius: PANEL_RADIUS,
         row_radius: None,
         viewport_radius: None,
