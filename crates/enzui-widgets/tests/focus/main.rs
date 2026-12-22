@@ -17,4 +17,7 @@
     reason = "a test crate reports by panicking and printing, and none of it is public API"
 )]
 
+mod caret_across_rebuild;
+#[path = "../common/pinned_test_renderer.rs"]
+mod pinned_test_renderer;
 mod ring_modality_additional_widgets;

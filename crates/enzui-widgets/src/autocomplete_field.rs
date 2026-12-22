@@ -559,7 +559,6 @@ where
         let responsive_enabled = self.responsive;
         let responsive_interactive = self.enabled;
         let responsive_active = !self.value.is_empty();
-        let responsive_value = self.value.to_owned();
         let responsive_label = self.accessible_label();
         let responsive_shortcut = self.shortcut.clone();
         let responsive_palette = self.palette.clone();
@@ -616,7 +615,6 @@ where
             responsive_interactive,
             responsive_enabled,
             responsive_active,
-            responsive_value,
             field_id,
             trigger_id,
             trigger_semantics,

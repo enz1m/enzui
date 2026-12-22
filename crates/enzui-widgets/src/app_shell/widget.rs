@@ -6,15 +6,10 @@ use iced::advanced::widget::{self, operation, tree};
 use iced::widget::text_input;
 
 #[derive(Debug, Clone)]
-struct RetainedTextInput {
+struct RetainedFocus {
     id: widget::Id,
-    cursor: RetainedCursor,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum RetainedCursor {
-    Index(usize),
-    Selection { start: usize, end: usize },
+    /// The cursor of a text input.
+    cursor: Option<text_input::Cursor>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,7 +93,7 @@ impl SidebarMotionFrame {
 struct AppShellState {
     docked_driver: iced::advanced::renderer::NodeId,
     toggle_driver: iced::advanced::renderer::NodeId,
-    retained_text_input: Option<RetainedTextInput>,
+    retained_focus: Option<RetainedFocus>,
     presented_from: std::cell::Cell<[Option<f32>; 2]>,
     // Cache element construction within this widget instance, independently of live layout progress.
     last_built_width: Option<f32>,
@@ -131,7 +126,7 @@ impl Default for AppShellState {
         Self {
             docked_driver: crate::motion::next_scene_node(),
             toggle_driver: crate::motion::next_scene_node(),
-            retained_text_input: None,
+            retained_focus: None,
             presented_from: std::cell::Cell::new([None, None]),
             last_built_width: None,
             last_built_inline_mounted: None,
@@ -535,11 +530,11 @@ impl AppShellState {
 }
 
 #[derive(Default)]
-// Preserve text focus without overriding a deliberate focus move to another control.
+// Preserve focus without overriding a deliberate focus move to another control.
 struct FocusProbe {
     any_focused: bool,
-    focused_input: Option<(widget::Id, String)>,
-    pending_input: Option<(Option<widget::Id>, String)>,
+    focused: Option<widget::Id>,
+    pending_input: Option<Option<widget::Id>>,
 }
 
 impl<T> Operation<T> for FocusProbe {
@@ -551,9 +546,9 @@ impl<T> Operation<T> for FocusProbe {
         &mut self,
         id: Option<&widget::Id>,
         _bounds: Rectangle,
-        state: &mut dyn operation::text_input::TextInput,
+        _state: &mut dyn operation::text_input::TextInput,
     ) {
-        self.pending_input = Some((id.cloned(), state.text().into_owned()));
+        self.pending_input = Some(id.cloned());
     }
 
     fn focusable(
@@ -565,20 +560,19 @@ impl<T> Operation<T> for FocusProbe {
         if state.is_focused() {
             self.any_focused = true;
 
-            if let Some((input_id, text)) = self.pending_input.take()
-                && input_id.as_ref() == id
-            {
-                let Some(id) = input_id else {
-                    debug_assert!(
-                        false,
-                        "EnzAppShell cannot retain a focused text input across a subtree rebuild \
-                         without a stable Id; assign `.id(Id::new(\"…\"))` (or use an enzUI \
-                         field's stable label-derived id) so focus and caret loss is loud rather \
-                         than silent"
-                    );
-                    return;
-                };
-                self.focused_input = Some((id, text));
+            let input = self
+                .pending_input
+                .take()
+                .filter(|input| input.as_ref() == id);
+            debug_assert!(
+                input != Some(None),
+                "EnzAppShell cannot retain a focused text input across a subtree rebuild \
+                 without a stable Id; assign `.id(Id::new(\"…\"))` (or use an enzUI \
+                 field's stable label-derived id) so focus and caret loss is loud rather \
+                 than silent"
+            );
+            if input.is_some() || self.focused.is_none() {
+                self.focused = id.cloned();
             }
         } else {
             self.pending_input = None;
@@ -586,54 +580,23 @@ impl<T> Operation<T> for FocusProbe {
     }
 }
 
-struct TextInputPresence<'a> {
-    target: &'a widget::Id,
+struct FocusTarget<'a> {
+    id: &'a widget::Id,
     found: bool,
 }
 
-impl<T> Operation<T> for TextInputPresence<'_> {
+impl<T> Operation<T> for FocusTarget<'_> {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
         operate(self);
     }
 
-    fn text_input(
+    fn focusable(
         &mut self,
         id: Option<&widget::Id>,
         _bounds: Rectangle,
-        _state: &mut dyn operation::text_input::TextInput,
+        _state: &mut dyn operation::Focusable,
     ) {
-        self.found |= id == Some(self.target);
-    }
-}
-
-fn focused_cursor_in(tree: &Tree) -> Option<text_input::Cursor> {
-    type InputState =
-        text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
-
-    if tree.tag == tree::Tag::of::<InputState>() {
-        let state = tree.state.downcast_ref::<InputState>();
-        if state.is_focused() {
-            return Some(state.cursor());
-        }
-    }
-
-    tree.children.iter().find_map(focused_cursor_in)
-}
-
-fn retained_cursor(cursor: text_input::Cursor, text: &str) -> RetainedCursor {
-    // Cursor state counts graphemes; restoration operations take byte offsets.
-    let byte = |grapheme: usize| {
-        unicode_segmentation::UnicodeSegmentation::grapheme_indices(text, true)
-            .nth(grapheme)
-            .map_or(text.len(), |(byte, _)| byte)
-    };
-
-    match cursor.state(&text_input::Value::new(text)) {
-        text_input::cursor::State::Index(position) => RetainedCursor::Index(byte(position)),
-        text_input::cursor::State::Selection { start, end } => RetainedCursor::Selection {
-            start: byte(start),
-            end: byte(end),
-        },
+        self.found |= id == Some(self.id);
     }
 }
 
@@ -704,13 +667,11 @@ fn checkpoint_child<Message>(
     tree: &mut Tree,
     layout: Layout,
     renderer: &iced::Renderer,
-) -> Option<RetainedTextInput> {
+) -> Option<RetainedFocus> {
     let probe = probe_child(content, tree, layout, renderer);
-    let (id, text) = probe.focused_input?;
-    let cursor = focused_cursor_in(tree)?;
-    Some(RetainedTextInput {
-        id,
-        cursor: retained_cursor(cursor, &text),
+    Some(RetainedFocus {
+        id: probe.focused?,
+        cursor: crate::focus_retention::focused_cursor_in(tree),
     })
 }
 
@@ -961,7 +922,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         let available = limits.max().width;
         let geometry = self.shell.geometry_for(available);
         let state = tree.state.downcast_mut::<AppShellState>();
-        let retained = state.retained_text_input.clone();
+        let retained = state.retained_focus.clone();
         let motion = state.motion_frame(
             geometry,
             self.shell.layout,
@@ -1057,7 +1018,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
             state.last_built_toggle = Some(motion_toggle);
         }
 
-        // Restore only a surviving input when no replacement control already owns focus.
+        // Restore only a surviving control when no replacement control already owns focus.
         if let Some(retained) = retained {
             let probe = probe_child(
                 &mut self.content,
@@ -1066,8 +1027,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
                 renderer,
             );
             if !probe.any_focused {
-                let mut presence = TextInputPresence {
-                    target: &retained.id,
+                let mut target = FocusTarget {
+                    id: &retained.id,
                     found: false,
                 };
                 operate_child(
@@ -1075,10 +1036,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
                     &mut tree.children[0],
                     child_layout,
                     renderer,
-                    &mut presence,
+                    &mut target,
                 );
 
-                if presence.found {
+                if target.found {
                     let mut focus = operation::focusable::focus::<()>(retained.id.clone());
                     operate_child(
                         &mut self.content,
@@ -1088,41 +1049,23 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
                         &mut focus,
                     );
 
-                    match retained.cursor {
-                        RetainedCursor::Index(position) => {
-                            let mut cursor = operation::text_input::move_cursor_to::<()>(
-                                retained.id.clone(),
-                                crate::focus_retention::line_position(position),
-                            );
-                            operate_child(
-                                &mut self.content,
-                                &mut tree.children[0],
-                                child_layout,
-                                renderer,
-                                &mut cursor,
-                            );
-                        }
-                        RetainedCursor::Selection { start, end } => {
-                            let mut cursor = operation::text_input::select_range::<()>(
-                                retained.id.clone(),
-                                crate::focus_retention::line_position(start),
-                                crate::focus_retention::line_position(end),
-                            );
-                            operate_child(
-                                &mut self.content,
-                                &mut tree.children[0],
-                                child_layout,
-                                renderer,
-                                &mut cursor,
-                            );
-                        }
+                    if let Some(cursor) = retained.cursor {
+                        let mut restore = crate::focus_retention::RestoreCursor {
+                            target: &retained.id,
+                            cursor,
+                        };
+                        operate_child(
+                            &mut self.content,
+                            &mut tree.children[0],
+                            child_layout,
+                            renderer,
+                            &mut restore,
+                        );
                     }
                 }
             }
 
-            tree.state
-                .downcast_mut::<AppShellState>()
-                .retained_text_input = checkpoint_child(
+            tree.state.downcast_mut::<AppShellState>().retained_focus = checkpoint_child(
                 &mut self.content,
                 &mut tree.children[0],
                 child_layout,
@@ -1200,9 +1143,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         if operation.is_native_reconciliation() {
             return;
         }
-        tree.state
-            .downcast_mut::<AppShellState>()
-            .retained_text_input = checkpoint_child(
+        tree.state.downcast_mut::<AppShellState>().retained_focus = checkpoint_child(
             &mut self.content,
             &mut tree.children[0],
             child_layout,
@@ -1287,9 +1228,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         }
         Self::end_page_handoff_frame(tree, event, shell);
         if !event_cannot_mutate_focus_state::<Message>(event) {
-            tree.state
-                .downcast_mut::<AppShellState>()
-                .retained_text_input = checkpoint_child(
+            tree.state.downcast_mut::<AppShellState>().retained_focus = checkpoint_child(
                 &mut self.content,
                 &mut tree.children[0],
                 child_layout,

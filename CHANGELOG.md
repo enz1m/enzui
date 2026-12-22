@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the caret where typing left it when a message above a field comes or goes. The first letter typed could end up last, also in password fields. Text areas and buttons keep focus as well.
 - Keep a row in the accessibility tree while a window-level context menu host shows its menu.
 - Add `EnzPreferencesRow::radio`, a settings row that is one choice of several and can have buttons of its own.
 - Add `EnzSettingsDialog::subpage`, a page opened from within a settings page, with its own title and a Back button, and `EnzSettingsDialog::pinned` for content that stays above the scrolling part of a page.

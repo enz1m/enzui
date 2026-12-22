@@ -762,7 +762,6 @@ where
         let responsive_label = w.placeholder.clone();
         let responsive_shortcut = w.shortcut.clone();
         let responsive_active = !w.value.is_empty();
-        let responsive_value = w.value.to_owned();
         let query_is_blank = w.value.trim().is_empty();
         let responsive_interactive = w.enabled;
         let responsive_presentation = w.presentation;
@@ -1281,7 +1280,6 @@ where
             responsive_interactive,
             responsive_enabled,
             responsive_active,
-            responsive_value,
             probe_id,
             collapsed_trigger_id,
             trigger_semantics,

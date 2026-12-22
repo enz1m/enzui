@@ -140,7 +140,7 @@ struct State {
     trigger_focus: FocusState,
     window_key: u64,
     pending_focus: PendingFocus,
-    retained_caret: Option<crate::focus_retention::RetainedCursor>,
+    retained_caret: Option<iced::widget::text_input::Cursor>,
     // Routed focus can precede layout; operations must use the child that was laid out.
     layout_had_field: bool,
     // Escape preserves focus; typing can reopen widget-owned results.
@@ -159,7 +159,6 @@ pub(crate) struct ResponsiveSearch<'a, Message> {
     enabled: bool,
     responsive: bool,
     active_query: bool,
-    value: String,
     field_id: Id,
     trigger_id: Id,
     trigger_semantics: Semantics,
@@ -186,7 +185,6 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
         enabled: bool,
         responsive: bool,
         active_query: bool,
-        value: String,
         field_id: Id,
         trigger_id: Id,
         trigger_semantics: Semantics,
@@ -219,7 +217,6 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
             enabled,
             responsive,
             active_query,
-            value,
             field_id,
             trigger_id,
             trigger_semantics,
@@ -536,26 +533,15 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
                 let mut focus = operation::focusable::focus::<()>(self.field_id.clone());
                 self.operate_field(tree, Layout::of(&child), renderer, &mut focus);
                 // `focus(id)` moves iced's caret to the end. Collapse must be
-                // presentation-only, so put the exact byte index/range
+                // presentation-only, so put the exact cursor
                 // captured before hiding back after focus.
-                if let Some(caret) = tree.state.downcast_ref::<State>().retained_caret {
-                    match caret {
-                        crate::focus_retention::RetainedCursor::Index(position) => {
-                            let mut cursor = operation::text_input::move_cursor_to::<()>(
-                                self.field_id.clone(),
-                                crate::focus_retention::line_position(position),
-                            );
-                            self.operate_field(tree, Layout::of(&child), renderer, &mut cursor);
-                        }
-                        crate::focus_retention::RetainedCursor::Selection { start, end } => {
-                            let mut selection = operation::text_input::select_range::<()>(
-                                self.field_id.clone(),
-                                crate::focus_retention::line_position(start),
-                                crate::focus_retention::line_position(end),
-                            );
-                            self.operate_field(tree, Layout::of(&child), renderer, &mut selection);
-                        }
-                    }
+                if let Some(cursor) = tree.state.downcast_ref::<State>().retained_caret {
+                    let target = self.field_id.clone();
+                    let mut restore = crate::focus_retention::RestoreCursor {
+                        target: &target,
+                        cursor,
+                    };
+                    self.operate_field(tree, Layout::of(&child), renderer, &mut restore);
                 }
             }
             PendingFocus::Trigger if active == 1 => {
@@ -1078,7 +1064,7 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
             )
         {
             tree.state.downcast_mut::<State>().retained_caret =
-                crate::focus_retention::focused_retained_cursor(&tree.children[0], &self.value);
+                crate::focus_retention::focused_cursor_in(&tree.children[0]);
             self.close(tree, shell);
             return;
         }
@@ -1098,7 +1084,7 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
                 )
             {
                 tree.state.downcast_mut::<State>().retained_caret =
-                    crate::focus_retention::focused_retained_cursor(&tree.children[0], &self.value);
+                    crate::focus_retention::focused_cursor_in(&tree.children[0]);
                 self.close(tree, shell);
                 return;
             }
