@@ -430,9 +430,15 @@ impl Candidate<'_> {
         Ok(())
     }
 
-    fn rename_over(&mut self, destination: &OsStr) -> io::Result<()> {
+    fn rename_to(&mut self, destination: &OsStr, flags: RenameFlags) -> io::Result<()> {
         self.verify()?;
-        rustix::fs::renameat(&self.parent.fd, &self.name, &self.parent.fd, destination)?;
+        rustix::fs::renameat_with(
+            &self.parent.fd,
+            &self.name,
+            &self.parent.fd,
+            destination,
+            flags,
+        )?;
         self.active = false;
         Ok(())
     }
@@ -675,8 +681,8 @@ fn save_named_create(
 }
 
 // The Documents portal refuses `O_TMPFILE` and hard links, and loses track of the
-// displaced file after an exchange, so a granted file is replaced by renaming a
-// named stage over it.
+// displaced file after an exchange, so a granted file is written to a named stage
+// that is then renamed to its name.
 fn replacement_stage<'a>(
     path: &Path,
     destination: &'a Destination,
@@ -684,9 +690,7 @@ fn replacement_stage<'a>(
     let parent = &destination.parent;
     match parent.create_unnamed() {
         Ok(stage) => Ok((stage, None)),
-        Err(error)
-            if destination.existing().is_some() && needs_named_stage(path, parent, &error) =>
-        {
+        Err(error) if needs_named_stage(path, parent, &error) => {
             named_stage(parent).map(|(stage, candidate)| (stage, Some(candidate)))
         }
         Err(error) => Err(error),
@@ -833,7 +837,14 @@ pub(super) fn save_with_file(
             return Err(before(SaveOperation::Publish, error));
         }
         match named.as_mut() {
-            Some(candidate) => candidate.rename_over(&destination.name),
+            Some(candidate) => candidate.rename_to(
+                &destination.name,
+                if destination.existing().is_some() {
+                    RenameFlags::empty()
+                } else {
+                    RenameFlags::NOREPLACE
+                },
+            ),
             None => destination.parent.link_file(&stage, &destination.name),
         }
         .map_err(|error| before(SaveOperation::Publish, error))?;
@@ -1261,10 +1272,11 @@ mod tests {
     }
 
     #[test]
-    fn named_stage_replaces_the_file_and_leaves_nothing_behind() {
+    fn named_stage_saves_the_file_and_leaves_nothing_behind() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("document.pdf");
-        std::fs::write(&path, b"original").unwrap();
+        fault::refuse_unnamed_stage();
+        crate::user_file::save(&path, SavePolicy::ReplaceOrCreate, b"original").unwrap();
         let mut document = crate::user_file::DocumentAuthority::open_existing(&path).unwrap();
 
         fault::refuse_unnamed_stage();
