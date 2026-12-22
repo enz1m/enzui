@@ -380,6 +380,20 @@ impl Destination {
         Ok(())
     }
 
+    // Replacing a file needs only a writable folder, which would ignore the
+    // file's own write protection.
+    fn verify_writable(&self) -> io::Result<()> {
+        if self.existing().is_some() {
+            rustix::fs::accessat(
+                &self.parent.fd,
+                &self.name,
+                rustix::fs::Access::WRITE_OK,
+                AtFlags::empty(),
+            )?;
+        }
+        Ok(())
+    }
+
     fn verify_links(&self) -> io::Result<()> {
         for link in &self.links {
             link.verify()?;
@@ -761,6 +775,9 @@ pub(super) fn save_with_file(
     let path = granted.as_ref();
     let destination = Destination::resolve(path, policy)
         .map_err(|error| before(classify_resolution(&error), error))?;
+    destination
+        .verify_writable()
+        .map_err(|error| before(SaveOperation::InspectDestination, error))?;
     let expected = match expected {
         Some(expected) => Some(ExpectedIdentity {
             file: expected

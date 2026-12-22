@@ -26,3 +26,19 @@ fn intermediate_directory_symlinks_are_refused() {
     );
     assert_eq!(fs::read(real.join("document")).expect("old"), b"old");
 }
+
+#[test]
+fn write_protected_files_are_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let dir = scratch("write-protected");
+    let path = dir.path().join("document");
+    fs::write(&path, b"old").expect("seed");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("protect");
+
+    let error = save(&path, SavePolicy::ReplaceOrCreate, b"new").expect_err("write protection");
+    assert_eq!(error.io_error().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read(&path).expect("old"), b"old");
+}
