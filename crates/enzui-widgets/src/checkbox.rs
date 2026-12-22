@@ -263,8 +263,8 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
         self
     }
 
-    /// Let a label that is too long for its room continue on the next line
-    /// instead of ending in an ellipsis.
+    /// Let a label or description that is too long for its room continue on the
+    /// next line instead of ending in an ellipsis.
     pub fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
         self
@@ -414,24 +414,29 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
         }
         if !self.description.is_empty() {
             let desc_size = sz.description_size();
+            let description = tight(
+                enz_text(self.description.to_string()).size_px(desc_size),
+                line_height,
+            );
+            let description = if self.wrap {
+                description.wrap(true)
+            } else {
+                description.single_line_elided()
+            };
             text_col = text_col.push(
-                tight(
-                    enz_text(self.description.to_string()).size_px(desc_size),
-                    line_height,
-                )
-                .single_line_elided()
-                .color_resolved(move |theme: &iced::Theme| {
-                    let t = resolve(theme);
-                    if enabled {
-                        t.description_color
-                    } else {
-                        with_opacity(
-                            t.description_color,
-                            crate::color::disabled_alpha(t.disabled_alpha),
-                        )
-                    }
-                })
-                .into_element(),
+                description
+                    .color_resolved(move |theme: &iced::Theme| {
+                        let t = resolve(theme);
+                        if enabled {
+                            t.description_color
+                        } else {
+                            with_opacity(
+                                t.description_color,
+                                crate::color::disabled_alpha(t.disabled_alpha),
+                            )
+                        }
+                    })
+                    .into_element(),
             );
         }
 
