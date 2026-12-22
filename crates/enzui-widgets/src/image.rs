@@ -21,6 +21,7 @@
 //! | `EnzImageFit::Contain` | `Contain` |
 //! | `EnzImageFit::Fill` | `Fill` |
 //! | `EnzImageFit::None` | `None` |
+//! | `EnzImageFit::ScaleDown` | `ScaleDown` |
 //!
 //! An already-decoded source (raw RGBA, encoded bytes, a cached handle) goes
 //! through [`enz_image_handle`] instead of a path.
@@ -90,6 +91,8 @@ pub enum EnzImageFit {
     Fill,
     /// Draw at native size with no scaling.
     None,
+    /// Like [`Contain`](Self::Contain), but never larger than the picture is.
+    ScaleDown,
 }
 
 impl EnzImageFit {
@@ -100,6 +103,7 @@ impl EnzImageFit {
             EnzImageFit::Contain => ContentFit::Contain,
             EnzImageFit::Fill => ContentFit::Fill,
             EnzImageFit::None => ContentFit::None,
+            EnzImageFit::ScaleDown => ContentFit::ScaleDown,
         }
     }
 }

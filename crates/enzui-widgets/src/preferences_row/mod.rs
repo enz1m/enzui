@@ -230,6 +230,7 @@ pub struct EnzPreferencesRow<'a, Message> {
     id_prefix: Option<String>,
     kind: Option<Kind<'a, Message>>,
     suffixes: Vec<Element<'a, Message>>,
+    trailing: Option<Element<'a, Message>>,
     tokens: Option<PreferencesRowTokens>,
 }
 
@@ -255,6 +256,7 @@ pub fn enz_preferences_row<'a, Message: Clone + 'a>(
         id_prefix: None,
         kind: None,
         suffixes: Vec::new(),
+        trailing: None,
         tokens: None,
     }
 }
@@ -374,6 +376,14 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
         self.suffixes.push(control.into());
         self
     }
+    /// Puts a control after the row's own, such as a menu with more actions.
+    ///
+    /// It stands beside the row: a press, hover fill and focus of the row stop
+    /// before it, and it stays at the row's end in a narrow window.
+    pub fn trailing(mut self, control: impl Into<Element<'a, Message>>) -> Self {
+        self.trailing = Some(control.into());
+        self
+    }
     /// Sets the shared entry/password size tier, defaulting to [`Md`](crate::text_field::TextFieldSize::Md), the size of a standalone field.
     /// The field height contributes to the row floor; it does not change accessory widths.
     pub fn field_size(mut self, size: crate::text_field::TextFieldSize) -> Self {
@@ -486,11 +496,25 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
     }
 
     /// Convert into an iced [`Element`].
+    pub fn into_element(mut self) -> Element<'a, Message> {
+        let trailing = self.trailing.take();
+        let rtl = enzui_core::placement::resolve_direction(self.direction)
+            == enzui_core::placement::Direction::RightToLeft;
+        let row = self.into_row();
+        match trailing {
+            Some(control) => iced::widget::row![container(row).width(Length::Fill), control]
+                .align_y(Alignment::Center)
+                .mirrored(rtl)
+                .into(),
+            None => row,
+        }
+    }
+
     #[allow(
         clippy::missing_panics_doc,
         reason = "panics only on a broken invariant: the chevron is pushed just before it is taken"
     )]
-    pub fn into_element(self) -> Element<'a, Message> {
+    fn into_row(self) -> Element<'a, Message> {
         let t = self.tokens.unwrap_or_default();
         let enabled = self.enabled;
         let has_subtitle = !self.subtitle.is_empty();

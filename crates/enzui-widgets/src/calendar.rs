@@ -49,7 +49,7 @@ pub use spans::{
 pub(crate) use tokens::*;
 pub use tokens::{CalendarTokens, CellMetrics, DayEmphasis};
 
-/// Default day-cell edge length in pixels: 34.
+/// Default day-cell edge length in pixels at the default text size: 34.
 pub const CELL_SIZE: f32 = 34.0;
 
 /// Month-chooser cell corner radius in pixels; day highlights use cell geometry.
@@ -162,7 +162,7 @@ pub fn enz_calendar<'a, Message>(
         on_event: std::rc::Rc::new(on_event),
         on_day_context: None,
         tokens: None,
-        cell_size: CELL_SIZE,
+        cell_size: enzui_theme::text_scale::ui_px(CELL_SIZE),
         fill_width: false,
         round_days: false,
         cell_spacing: 0.0,
@@ -260,7 +260,8 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
 
     /// Day-cell edge length, or height in fill-width mode, in pixels.
     ///
-    /// Defaults to 34; nonpositive or nonfinite inputs fall back to 34. Cells below
+    /// Defaults to 34 at the default text size, growing with larger text;
+    /// nonpositive or nonfinite inputs fall back to 34. Cells below
     /// the framework hit-target floor miss WCAG 2.2 SC 2.5.8 and are declared as
     /// small targets, as reported by [`Self::cell_size_is_below_the_hit_floor`];
     /// see the module header's hazard section.

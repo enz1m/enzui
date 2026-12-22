@@ -529,6 +529,7 @@ impl<'a> From<Specimen<'a>> for Element<'a, Message> {
         if !specimen.code.is_empty() {
             body = body.push(
                 enzui_widgets::code_block::enz_code_block(specimen.code)
+                    .id_prefix(name)
                     .language("rust")
                     .copied(specimen.copied)
                     .on_copy_requested(move |code| Message::CopyCode(name, code))

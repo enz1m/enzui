@@ -531,7 +531,7 @@
     "group": "Text input and forms",
     "summary": "a label-aligned form that **co-measures** its labels into one shared label track (no caller pixel widths) and stacks label-over-field below a breakpoint; the measured counterpart to the spacing-only form_layout.",
     "api": ["enz_form", "EnzForm"],
-    "keywords": ["QFormLayout", "align labels", "data entry form", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "two column form", "wrap long rows"],
+    "keywords": ["QFormLayout", "align labels", "data entry form", "date and time row", "date with time", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "starts ends row", "two column form", "two fields on one line", "wrap long rows"],
     "wiring_contract": false
   },
   {
@@ -540,7 +540,7 @@
     "group": "Text input and forms",
     "summary": "spacing-only vertical stack of opaque form rows; each row owns its own label alignment (reach for form when labels should line up).",
     "api": ["enz_form_layout", "EnzFormLayout"],
-    "keywords": ["QFormLayout", "align labels", "data entry form", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "two column form", "wrap long rows"],
+    "keywords": ["QFormLayout", "align labels", "data entry form", "date and time row", "date with time", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "starts ends row", "two column form", "two fields on one line", "wrap long rows"],
     "wiring_contract": false
   },
   {
@@ -1742,6 +1742,15 @@
     "wiring_contract": false
   },
   {
+    "module": "file_preview",
+    "tier": 1,
+    "group": "Media and imagery",
+    "summary": "a file's thumbnail or type icon in a fixed area, as a card with details, or two cards to compare. Works for every file type.",
+    "api": ["enz_file_preview", "enz_file_comparison", "enz_file_card", "EnzFileCard", "EnzFilePreview"],
+    "keywords": ["compare two files", "file card", "file comparison", "file thumbnail", "quick look header", "side by side previews", "thumbnail or icon"],
+    "wiring_contract": false
+  },
+  {
     "module": "qr",
     "tier": 1,
     "group": "Media and imagery",
@@ -1804,6 +1813,51 @@
     "summary": "pinned header/action chrome around one scrolling dialog body; derives the body cap from measured chrome.",
     "api": ["enz_capped_dialog_body"],
     "keywords": ["action row", "buttons scroll away", "dialog", "dialog actions", "dialog body", "dialog buttons that scroll away", "dialog footer", "dialog form", "field id collision", "focus the first invalid field", "form dialog", "form modal", "form secure field reveal", "input dialog", "modal form", "namespace field ids", "password field in a form", "pinned actions", "pinned footer", "show password in a dialog", "two forms at once"],
+    "wiring_contract": false
+  },
+  {
+    "module": "task_dialog",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "one task or question in a small window: title, explanation, scrolling content and pinned buttons. The step window on top of Settings, such as Add account.",
+    "api": ["enz_task_dialog", "EnzTaskDialog"],
+    "keywords": ["add account window", "dialog on top of settings", "replace file dialog", "sheet over a window", "step dialog", "task window", "titled dialog with buttons"],
+    "wiring_contract": false
+  },
+  {
+    "module": "dialog_actions",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "a dialog's buttons, in one line or as equal cells when the labels don't fit.",
+    "api": ["enz_dialog_actions"],
+    "keywords": ["align dialog buttons", "button bar", "button row", "buttons wrap", "dialog buttons", "equal width buttons", "response buttons"],
+    "wiring_contract": false
+  },
+  {
+    "module": "properties_dialog",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "what one file is: picture, name and tabs that stay put while the content below them changes.",
+    "api": ["enz_properties_dialog", "EnzPropertiesDialog"],
+    "keywords": ["file properties", "get info", "item details window", "preview header with tabs", "tabs in a dialog"],
+    "wiring_contract": false
+  },
+  {
+    "module": "row_card",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "settings rows in one filled card, with a line between them.",
+    "api": ["enz_row_card"],
+    "keywords": ["boxed list", "grouped rows", "inset grouped list", "lines between settings rows", "rows in a card", "settings rows card"],
+    "wiring_contract": false
+  },
+  {
+    "module": "steady_pages",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "tab content that keeps the height of its tallest page.",
+    "api": ["enz_steady_pages", "EnzSteadyPages"],
+    "keywords": ["dialog jumps when changing tabs", "same height tabs", "stable tab height", "tallest page"],
     "wiring_contract": false
   },
   {

@@ -3,6 +3,11 @@
 use super::*;
 use iced::widget::column;
 
+/// Line height of the header's text, relative to its size.
+const SUBTITLE_LINE_HEIGHT: f32 = 1.4;
+/// Space above and below a header with a title and a subtitle.
+const SUBTITLE_HEADER_PADDING: f32 = 10.0;
+
 // ---------------------------------------------------------------------------
 // Builder
 // ---------------------------------------------------------------------------
@@ -418,6 +423,14 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
                     crate::theme_lookup::resolve(theme, |p| p.text_muted)
                 }
             });
+        // A second line needs a taller header than the title alone.
+        let header_height = if self.subtitle.is_empty() {
+            geom.header_height
+        } else {
+            let lines = (geom.title_size + geom.subtitle_size) * SUBTITLE_LINE_HEIGHT;
+            geom.header_height
+                .max(lines + 2.0 * SUBTITLE_HEADER_PADDING)
+        };
         let stack: Element<'a, Message> = if self.subtitle.is_empty() {
             title_widget.into()
         } else {
@@ -515,8 +528,6 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
             .spacing(geom.content_gap)
             .align_y(Alignment::Center);
 
-        let header_height = geom.header_height;
-
         // Accessibility: the header is a keyboard-focusable disclosure control.
         // `accessible-expandable` follows `section_active`; `expanded` follows
         // the effective (gated) state.
@@ -612,7 +623,12 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
         // measure its preferred height and interpolate between 0 and that
         // value. The wrapper clips the overflow during the transition.
         let body_padding = Padding {
-            top: geom.content_gap,
+            // Under the card's divider the content keeps one inset all round.
+            top: if self.variant == ExpanderVariant::Card {
+                geom.content_inset
+            } else {
+                geom.content_gap
+            },
             right: geom.content_inset,
             bottom: geom.content_inset,
             left: geom.content_inset,

@@ -168,7 +168,7 @@
 //! | `shortcut recorder`, `keybinding input`, `record shortcut`, `capture chord`, `hotkey input` | [`key_capture_chip`](mod@key_capture_chip) - a controlled chip that records a keyboard chord. |
 //! | `edit shortcuts`, `rebind key`, `rebind keys`, `shortcut settings`, `keybinding conflict`, `shortcuts editor`, `keybinding editor`, `editable shortcuts`, `reset shortcuts` | [`editable_shortcuts`](mod@editable_shortcuts) - a SettingsPage-compatible pane that borrows one authoritative resolved shortcut catalog, reuses [`key_capture_chip`](mod@key_capture_chip), names conflict/validation feedback, supplies per-action reset, and exposes Reset all as a pinned Settings footer action. The app owns action names and reserved-chord policy; `enzui_core::EditableShortcutCatalog` owns overrides, live resolution, conflict checks and persistence. |
 //! | `key binding`, `dispatch shortcut`, `global shortcut`, `shortcut dispatcher`, `hotkey handler`, `alternate shortcut`, `shortcut alias`, `shortcut catalog`, `contextual shortcut` | **not a widget** - see [`enzui_core::shortcut`] and its `ShortcutBinding` catalog model (different crate). `ShortcutBinding` is the authoritative catalog row when one command has primary + alternate chords, section/description help metadata, or a live-context gate; `dispatch_shortcut_command` matches it and `shortcut_help` derives one help row per command. The older `Action` / `dispatch_shortcut` pair deliberately remains the simpler one-chord/one-message API. A hand-rolled chord that ignores `repeat` re-fires on every OS key repeat. |
-//! | `measured form`, `shared label track`, `align labels`, `label column`, `two column form`, `QFormLayout`, `field growth`, `wrap long rows`, `stack label over field`, `form measured labels` | [`form`](mod@form) - a label-aligned form that **co-measures every label** into one shared label track (a caller assigns no pixel width and measures no translated label), gives the field track the rest, and stacks label-over-field below a width breakpoint ([`FormWrap`], the analogue of Qt's `RowWrapPolicy`). [`form_multi_field`] puts several fields beside one label; [`form_row`] is the full-width escape hatch. Labelled rows publish a `Role::Group` named by the caption. This is the measured counterpart to the spacing-only [`form_layout`](mod@form_layout). |
+//! | `measured form`, `shared label track`, `align labels`, `label column`, `two column form`, `QFormLayout`, `field growth`, `wrap long rows`, `stack label over field`, `form measured labels`, `date and time row`, `starts ends row`, `date with time`, `two fields on one line` | [`form`](mod@form) - a label-aligned form that **co-measures every label** into one shared label track (a caller assigns no pixel width and measures no translated label), gives the field track the rest, and stacks label-over-field below a width breakpoint ([`FormWrap`], the analogue of Qt's `RowWrapPolicy`). [`form_multi_field`] puts several fields beside one label; [`form_row`] is the full-width escape hatch and [`form_break`] sets groups of rows apart. Labelled rows publish a `Role::Group` named by the caption. This is the measured counterpart to the spacing-only [`form_layout`](mod@form_layout). |
 //! | `form`, `settings form`, `label aligned form`, `data entry form`, `form layout`, `spacing only form`, `form row gap` | [`form_layout`](mod@form_layout) - a **spacing-only** vertical stack of opaque form rows (SwiftUI `Form`): it owns the row gap and the form inset, and each row owns its own label alignment. Reach for [`form`](mod@form) when the labels across rows should share one measured column. |
 //! | `form modal`, `dialog form`, `modal form`, `input dialog`, `form dialog`, `password field in a form`, `form secure field reveal`, `show password in a dialog`, `two forms at once`, `field id collision`, `namespace field ids`, `focus the first invalid field` | [`form_dialog`](mod@form_dialog) - a dynamic form presented over EnzModalHost. A [`FieldKind::Secure`](enzui_core::form::FieldKind::Secure) field renders the real [`secure_field`](mod@secure_field) with its reveal toggle, and the reveal state is **session-owned** ([`FormSession::is_revealed`](enzui_core::form::FormSession::is_revealed) / [`toggle_reveal`](enzui_core::form::FormSession::toggle_reveal)): hidden on open, reset by `retarget`, isolated per presentation, and reported to the app as `FormDialogEvent::RevealToggled(FieldId)` - an event that carries the id and never the secret, so a reveal adds no route for the value to reach a host's `Message` log (`Edited` still carries typed text; that is the field's job). Secure edits and prefills use [`FieldValue::Secure`](enzui_core::form::FieldValue::Secure): clones of events, sessions, and submissions share one protected allocation, every formatter redacts it, and the allocation is wiped when the final owner drops. A secure field immediately moves a compatibility `FieldValue::Text` input into protected custody and never stores the ordinary variant, while ordinary text fields keep their existing independent-clone behavior. For tall forms, `.max_height(..)` keeps title/actions pinned and scrolls only the field body through [`capped_dialog_body`](mod@capped_dialog_body) - a viewport-derived cap (subtract the modal surface's own padding) that the narrow-viewport gate holds. A [`FieldKind::Choice`](enzui_core::form::FieldKind::Choice) field round-trips its `ChoiceOption` value, not its label: the drafted value is resolved to a position each frame, so two options sharing a label keep the stored one marked. The field-id namespace has one owner - set it with `FormPresenter::with_field_id_scope` and render through `EnzFormDialog::presenter`, and a rejected submit focuses the same ids the fields were drawn with; configuring `field_id_scope` on the dialog alone leaves the presenter aiming at ids no control carries. |
 //! | `settings group`, `preferences card`, `AdwPreferencesGroup`, `settings section`, `preferences group`, `compact preferences group`, `settings group heading weight`, `divider between settings groups`, `settings page sections`, `separate setting groups` | [`preferences_group`](mod@preferences_group) - a settings group (title + description) card. [`EnzPreferencesGroup::compact`](preferences_group::EnzPreferencesGroup::compact) uses Body/Semibold headings; semantic title size and weight setters and forwarded typography scales affect the shared card header. Build a settings page from several groups with [`enz_preferences_page`], which puts a divider between them. |
@@ -325,6 +325,12 @@
 //! | `modal container`, `dialog surface`, `modal box`, `modal surface` | [`modal_surface`](mod@modal_surface) - a flat modal container surface. |
 //! | `dialog`, `dialog body`, `dialog actions`, `dialog footer`, `pinned footer`, `pinned actions`, `action row`, `buttons scroll away`, `dialog buttons that scroll away` | [`capped_dialog_body`](mod@capped_dialog_body) - the opt-in layout for a hand-built [`modal_surface`](mod@modal_surface): fixed header/footer chrome around one scrolling body. It caps the whole stack and derives the body's room from the **measured** chrome, never a guessed footer height. |
 //! | `confirmation`, `are you sure`, `yes no dialog`, `AlertDialog`, `confirm delete`, `confirm dialog` | [`confirm_dialog`](mod@confirm_dialog) - the canonical \"are you sure?\" preset over EnzModalHost (shadcn `AlertDialog`). |
+//! | `task window`, `step dialog`, `add account window`, `dialog on top of settings`, `replace file dialog`, `titled dialog with buttons`, `sheet over a window` | [`task_dialog`](mod@task_dialog) - a titled window for one task or question, hosted over the window it came from. |
+//! | `dialog buttons`, `button row`, `button bar`, `buttons wrap`, `align dialog buttons`, `response buttons`, `equal width buttons` | [`dialog_actions`](mod@dialog_actions) - a dialog's buttons, in one line or as equal cells. |
+//! | `file properties`, `get info`, `item details window`, `preview header with tabs`, `tabs in a dialog` | [`properties_dialog`](mod@properties_dialog) - picture, name and tabs with a steady height. |
+//! | `rows in a card`, `settings rows card`, `boxed list`, `grouped rows`, `lines between settings rows`, `inset grouped list` | [`row_card`](mod@row_card) - settings rows in one filled card with a line between them. |
+//! | `dialog jumps when changing tabs`, `same height tabs`, `stable tab height`, `tallest page` | [`steady_pages`](mod@steady_pages) - tab content as tall as its tallest page. |
+//! | `file card`, `thumbnail or icon`, `file comparison`, `compare two files`, `side by side previews`, `quick look header`, `file thumbnail` | [`file_preview`](mod@file_preview) - a file's thumbnail or type icon, alone, as a card or compared. |
 //! | `save changes`, `save before closing`, `unsaved changes dialog`, `save discard cancel`, `three action dialog`, `save all discard`, `close with unsaved changes`, `discard changes prompt` | [`save_changes_dialog`](mod@save_changes_dialog) - the canonical three-action \"Save changes before closing?\" preset over EnzModalHost. Right-aligned standard-size Discard / Cancel / Save All in one fixed order: the safe Save All is trailing so a bare Enter fires it, the destructive Discard is leading so Enter never reaches it, and Escape / scrim are Cancel. |
 //! | `about dialog`, `about window`, `about box`, `application info`, `credits`, `version dialog`, `license dialog`, `release notes`, `what's new`, `report an issue` | [`about_dialog`](mod@about_dialog) - the application's About dialog hosted over its view: header (icon, name, developer, version), Website and Report-an-Issue buttons reported as [`AboutDialogEvent::OpenUrl`](about_dialog::AboutDialogEvent::OpenUrl), and scrolling What's New, Credits and Legal sections; every label is localized. |
 //! | `shortcuts window`, `keyboard shortcuts dialog`, `help shortcuts`, `shortcuts dialog`, `shortcuts page`, `keyboard shortcuts settings page` | [`shortcuts_dialog`](mod@shortcuts_dialog) - keyboard-shortcut help as either content-only (`into_content`) or a modal surface hosted over EnzModalHost. |
@@ -751,6 +757,7 @@
 //! - [`avatar`](mod@avatar) - a styled avatar/user-icon component.
 //! - [`icon`](mod@icon) - bundled Lucide icon widget.
 //! - [`file_icon`](mod@file_icon) - a file's icon from the desktop icon theme, with the bundled glyph as fallback.
+//! - [`file_preview`](mod@file_preview) - a file's thumbnail or type icon in a fixed area, as a card with details, or two cards to compare. Works for every file type.
 //! - [`qr`](mod@qr) - a themed QR code widget.
 //! - [`annotation_overlay`](mod@annotation_overlay) - a reusable annotation surface over a picture - draw, preview, commit, hit-test.
 //! - [`glyph_selection`](mod@glyph_selection) - text selection over a page raster's glyph boxes.
@@ -767,6 +774,11 @@
 //! - [`modal_host`](mod@modal_host) - the layer that owns modality and exit motion - scrim, background inertness, Escape, dismissal routing, and visual retention until settlement. **Several dialogs:** [`DialogStack<Key>`](modal_host::DialogStack) keeps an app's open dialogs and their focus - Escape closes the topmost, closing one closes those over it, `hand_off` replaces one with the next - and renders them over the page with every host level kept mounted. **Exit wiring:** store modal data in [`ModalPresentation`], keep rebuilding its retained value, pass `is_open()` to `EnzModalHost::presentation_open`, and route `on_exit_settled_with` back to `finish_exit(key)`. The exiting subtree is paint-only: no focus stop, dialog role, Escape capture or background inertness. **Focus wiring:** prefer the owned lifecycle [`ModalFocusLifecycle`] - `ModalFocusLifecycle::open(scope_key, invoker)` captures the invoker and returns the initial-focus operation, bind the host to it with `EnzModalHost::scoped_to(&lifecycle)` so the surface scope has one source and cannot drift from the traversal target, and `reduce(event)` answers every `ModalHostEvent` with framework-owned focus work: Tab traversal **scoped to this presentation** (never the unscoped app traversal that leaks focus behind the scrim), invoker restoration at *logical* dismissal (not after exit), and `close_for_host()` for a host-driven/model-unavailable close that must not steal focus. The low-level `initial_focus_operation(scope)` / `scoped_focus_operation(event, scope)` / `restore_focus_operation(event, invoker)` stay public as an escape hatch for a custom host; a host wired with none of them presents a dialog with focus nowhere (measured: zero focused nodes after build).
 //! - [`modal_surface`](mod@modal_surface) - flat modal container surface.
 //! - [`capped_dialog_body`](mod@capped_dialog_body) - pinned header/action chrome around one scrolling dialog body; derives the body cap from measured chrome.
+//! - [`task_dialog`](mod@task_dialog) - one task or question in a small window: title, explanation, scrolling content and pinned buttons. The step window on top of Settings, such as Add account.
+//! - [`dialog_actions`](mod@dialog_actions) - a dialog's buttons, in one line or as equal cells when the labels don't fit.
+//! - [`properties_dialog`](mod@properties_dialog) - what one file is: picture, name and tabs that stay put while the content below them changes.
+//! - [`row_card`](mod@row_card) - settings rows in one filled card, with a line between them.
+//! - [`steady_pages`](mod@steady_pages) - tab content that keeps the height of its tallest page.
 //! - [`confirm_dialog`](mod@confirm_dialog) - the canonical "are you sure?" preset over EnzModalHost.
 //! - [`save_changes_dialog`](mod@save_changes_dialog) - the three-action "Save changes before closing?" preset over EnzModalHost.
 //! - [`popover`](mod@popover) - a floating panel attached to a control or a window-space rectangle, holding any content; dismissed by an outside press or Escape.
@@ -1187,6 +1199,7 @@ pub mod date_range_picker;
 pub mod decorative;
 pub mod desktop_glass;
 pub mod diagnostics_overlay;
+pub mod dialog_actions;
 pub mod disclosure;
 pub mod divider;
 pub mod document_tab;
@@ -1232,6 +1245,7 @@ pub mod file_chooser;
 pub mod file_drag;
 pub mod file_drop;
 pub mod file_icon;
+pub mod file_preview;
 pub mod find_replace_bar;
 pub mod find_surface;
 pub mod flow;
@@ -1306,6 +1320,10 @@ pub mod markdown;
 pub mod marquee_area;
 pub mod match_ink;
 pub mod progress_text;
+pub mod properties_dialog;
+pub mod row_card;
+pub mod steady_pages;
+pub mod task_dialog;
 pub mod text_drag;
 // The material paint boundary EnzSurface::material composes. Internal: a
 // caller reaches the capability through the surface, not through a second
@@ -1603,6 +1621,10 @@ pub use carousel::{EnzCarousel, body_slot_height, enz_carousel};
 pub use cartesian_chart::{EnzCartesianChart, enz_cartesian_chart};
 pub use center::{enz_center, enz_hcenter, enz_vcenter};
 pub use chart_legend::{ChartLegendEntry, EnzChartLegend, enz_chart_legend};
+pub use dialog_actions::{DialogAction, dialog_action, enz_dialog_actions};
+pub use file_preview::{
+    EnzFileCard, EnzFilePreview, enz_file_card, enz_file_comparison, enz_file_preview,
+};
 pub use layout_spill_probe::{LayoutSpillProbe, layout_spill_probe, spill_amount};
 // finding 10 - the typed-row API is the **primary** facade export.
 // `enz_chart_tooltip_rows` pairs each entry with its value in a
@@ -1686,7 +1708,9 @@ pub use find_surface::{EnzFindSurface, FindSurfaceEvent, FindSurfaceState, enz_f
 pub use flow::{EnzFlow, FlowDirection, enz_flow};
 pub use flow_item::{EnzFlowItem, enz_flow_item};
 pub use focus_dismiss::{DismissBounds as LayoutBounds, track_bounds};
-pub use form::{EnzForm, FormRow, FormWrap, enz_form, form_field, form_multi_field, form_row};
+pub use form::{
+    EnzForm, FormRow, FormWrap, enz_form, form_break, form_field, form_multi_field, form_row,
+};
 pub use form_dialog::{
     EnzFormDialog, FormDialogEvent, MultilineBridge, enz_form_dialog, field_group_semantics,
     field_semantics, form_dialog_host, form_semantics,
@@ -1695,13 +1719,17 @@ pub use form_layout::{DEFAULT_FORM_PADDING, DEFAULT_ROW_SPACING, EnzFormLayout, 
 pub use frame_clock::{EnzFrameClock, FrameClockPhase, enz_frame_clock, frame_clock_phase};
 pub use full_screen_overlay::{EnzFullScreenOverlay, enz_full_screen_overlay};
 pub use progress_text::{EnzProgressText, enz_progress_text};
+pub use properties_dialog::{EnzPropertiesDialog, enz_properties_dialog};
 pub use qr::{EnzQr, EnzQrData, EnzQrError, enz_qr};
 pub use responsive::{EnzResponsive, enz_responsive};
+pub use row_card::enz_row_card;
+pub use steady_pages::{EnzSteadyPages, enz_steady_pages};
 pub use table::{
     CellCoord, ColumnFold, EnzTable, FoldCandidate, FoldPlan, FoldedField, InlineEdit,
     RealizationInfo, SortCommand, TableViewport, TableViewportState, enz_table, plan_columns,
     priority_order,
 };
+pub use task_dialog::{EnzTaskDialog, enz_task_dialog};
 pub use text::{EnzText, TextAlign, TextShaping, TextSize, TextTone, enz_text};
 // `Sampled` is the framework's answer to "no measurement yet", re-exported
 // at the crate root because app code reaches for it far from `gauge`.

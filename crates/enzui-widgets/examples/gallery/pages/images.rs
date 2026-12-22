@@ -2,13 +2,14 @@ use crate::*;
 use enzui_widgets::image::{EnzImageFit, enz_image_handle};
 use iced::widget::{column, row};
 
-const FITS: [EnzImageFit; 4] = [
+const FITS: [EnzImageFit; 5] = [
     EnzImageFit::Cover,
     EnzImageFit::Contain,
     EnzImageFit::Fill,
     EnzImageFit::None,
+    EnzImageFit::ScaleDown,
 ];
-const FIT_NAMES: &[&str] = &["Cover", "Contain", "Fill", "None"];
+const FIT_NAMES: &[&str] = &["Cover", "Contain", "Fill", "None", "ScaleDown"];
 const SVGS: [(&str, &[u8], bool); 3] = [
     ("Illustration", include_bytes!("../../app.svg"), false),
     ("Symbolic", SYMBOLIC_SVG.as_bytes(), true),

@@ -34,7 +34,7 @@ thread_local! {
     static DECIMALS: Kept<Locale, DecimalFormatter> = const { std::cell::RefCell::new(Vec::new()) };
     static DATES: Kept<(Locale, DateStyle), FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static FULL_DATES: Kept<Locale, FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMDE>> =
+    static WEEKDAY_DATES: Kept<(Locale, DateStyle), FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMDE>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static MONTH_DAYS: Kept<Locale, FixedCalendarDateTimeFormatter<Gregorian, fieldsets::MD>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -89,6 +89,8 @@ pub enum DateStyle {
     Short,
     /// Abbreviated month with day and year.
     Medium,
+    /// Abbreviated weekday and month with day and year.
+    MediumWeekday,
     /// Full month with day and year.
     Long,
     /// Full weekday, month, day and year.
@@ -191,11 +193,16 @@ impl Locale {
     /// Returns an error for a date outside ICU's range or unavailable locale data.
     pub fn format_date(&self, date: Date, style: DateStyle) -> Result<String, LocalizationError> {
         let date = icu_date(date)?;
-        if style == DateStyle::Full {
-            let formatter = kept(&FULL_DATES, self.clone(), || {
+        if matches!(style, DateStyle::MediumWeekday | DateStyle::Full) {
+            let formatter = kept(&WEEKDAY_DATES, (self.clone(), style), || {
+                let fields = if style == DateStyle::Full {
+                    fieldsets::YMDE::long()
+                } else {
+                    fieldsets::YMDE::medium()
+                };
                 FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new(
                     self.0.clone().into(),
-                    fieldsets::YMDE::long(),
+                    fields,
                 )
                 .map_err(format_error)
             })?;
@@ -203,7 +210,7 @@ impl Locale {
         }
         let fields = match style {
             DateStyle::Short => fieldsets::YMD::short(),
-            DateStyle::Medium => fieldsets::YMD::medium(),
+            DateStyle::Medium | DateStyle::MediumWeekday => fieldsets::YMD::medium(),
             DateStyle::Long | DateStyle::Full => fieldsets::YMD::long(),
         };
         let formatter = kept(&DATES, (self.clone(), style), || {

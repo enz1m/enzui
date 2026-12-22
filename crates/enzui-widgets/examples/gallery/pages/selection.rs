@@ -1,7 +1,8 @@
 use crate::specimen::SIZE_NAMES;
 use crate::*;
 use enzui_widgets::TextFieldSize;
-use iced::widget::column;
+use enzui_widgets::enz_toolbar_icon;
+use iced::widget::{column, container};
 
 const FRUITS: [&str; 11] = [
     "Apple",
@@ -204,6 +205,48 @@ impl Gallery {
                 ))
                 .into_element()
             },
+            self.specimen(
+                "enz_row_card",
+                "Settings rows in one filled card, with a line between them. A row can carry a switch and a button after it.",
+                enzui_widgets::enz_row_card([
+                    (
+                        0,
+                        enz_preferences_row("Pictures")
+                            .subtitle("Home · 128 photos")
+                            .icon("folder")
+                            .id_prefix("row-card-pictures")
+                            .switch(self.notify, Message::Notify)
+                            .trailing(
+                                container(
+                                    enz_toolbar_icon("ellipsis", Message::Clicked("Actions"))
+                                        .aria_label("Actions for Pictures"),
+                                )
+                                .padding(iced::Padding::ZERO.right(8.0)),
+                            )
+                            .into_element(),
+                    ),
+                    (
+                        1,
+                        enz_preferences_row("Camera")
+                            .subtitle("Home · 12 photos")
+                            .icon("folder")
+                            .id_prefix("row-card-camera")
+                            .action("Import", Message::Clicked("Import"))
+                            .into_element(),
+                    ),
+                ]),
+            )
+            .code_text(
+                "use enzui_widgets::{enz_preferences_row, enz_row_card};\n\n\
+                 enz_row_card(folders.iter().map(|folder| {\n    \
+                     let row = enz_preferences_row(&folder.name)\n        \
+                         .switch(folder.shown, Message::Show)\n        \
+                         .trailing(menu);\n    \
+                     (folder.id, row.into_element())\n\
+                 }))"
+                    .to_owned(),
+            )
+            .into_element(),
         ]
         .spacing(32)
         .width(Length::Fill)

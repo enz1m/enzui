@@ -4,6 +4,15 @@
 
 - End hover, tooltips and the pressed state of clickable rows when a reorder drag starts, instead of leaving them on after the drop.
 - Add `FadeTooltip::insets` to keep a tooltip clear of a window's transparent margin.
+- Add `task_dialog`, a titled window for one task or question over the window it came from, and `dialog_actions`, whose buttons become equal cells when their labels don't fit one line.
+- Add `properties_dialog`, with a picture, a name and tabs that stay in place while the content below changes, and `steady_pages`, which keeps the height of the tallest tab.
+- Add `file_preview`: a file's thumbnail or type icon in a fixed area, as a card with details, or as two cards to compare.
+- Add `row_card`, settings rows in one filled card with a line between them, and `EnzPreferencesRow::trailing` for a menu or button after a row's switch.
+- Add `form_break` to set groups of form rows apart, keep a caption beside the first line of its controls, and move controls that share a row below each other when one would be too narrow to read.
+- Add `EnzImageFit::ScaleDown` and `DateStyle::MediumWeekday`.
+- Make date fields and the calendar follow the desktop text size.
+- Move a banner's action below its text when they would crowd each other, starting where the text starts.
+- Give an expander with a subtitle a taller header, and a card expander's content the same inset on every side.
 - Show matching files sooner when typing in a large file chooser folder.
 - Start apps sooner on systems with large font collections.
 - Speed up Replace All in large editable documents with many matches.
