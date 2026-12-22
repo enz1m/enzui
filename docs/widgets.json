@@ -404,7 +404,16 @@
     "group": "Text input and forms",
     "summary": "a text field that turns typed or pasted text into removable chips (tags, recipients).",
     "api": ["enz_chip_input", "EnzChipInput"],
-    "keywords": ["chip input", "comma separated input", "keyword entry", "multi value input", "recipients field", "tag input", "tags field", "token field"],
+    "keywords": ["chip input", "comma separated input", "custom name format", "insert variable", "keyword entry", "multi value input", "name template", "placeholder in text", "recipients field", "rename pattern", "tag input", "tags field", "text with tokens", "token field"],
+    "wiring_contract": false
+  },
+  {
+    "module": "token_field",
+    "tier": 1,
+    "group": "Text input and forms",
+    "summary": "a text field whose text holds removable tokens (a file name with a number in it).",
+    "api": ["enz_token_field", "EnzTokenField"],
+    "keywords": ["custom name format", "insert variable", "name template", "placeholder in text", "rename pattern", "text with tokens", "token field"],
     "wiring_contract": false
   },
   {

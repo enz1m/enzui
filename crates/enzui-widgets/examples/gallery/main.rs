@@ -148,6 +148,8 @@ enum Message {
     Price((f32, f32)),
     LineHeight(f64),
     Tags(enzui_widgets::chip_input::ChipInputEvent),
+    FileName(enzui_widgets::token_field::TokenFieldEvent),
+    AddToken(&'static str),
     Time(enzui_widgets::time_picker::TimePickerEvent),
     Notes(enzui_widgets::rich_edit::RichEditAction),
     Tab(usize),
@@ -225,6 +227,7 @@ struct Gallery {
     line_height: f64,
     tags: Vec<String>,
     tag_draft: String,
+    file_name: enzui_widgets::token_field::TokenText<&'static str>,
     time: enzui_core::time_of_day::TimeOfDay,
     time_draft: String,
     time_open: bool,
@@ -521,6 +524,7 @@ impl Gallery {
             line_height: 1.5,
             tags: vec!["rust".to_owned(), "linux".to_owned()],
             tag_draft: String::new(),
+            file_name: enzui_widgets::token_field::TokenText::from_token("Old name"),
             time: enzui_core::time_of_day::TimeOfDay::hm(9, 30).expect("time"),
             time_draft: String::from("09:30"),
             time_open: false,
@@ -841,6 +845,11 @@ impl Gallery {
                 &event,
                 enzui_widgets::chip_input::DEFAULT_SEPARATORS,
             ),
+            Message::FileName(event) => return self.file_name.update(event, "gallery-file-name"),
+            Message::AddToken(token) => {
+                let _ = self.file_name.insert(token);
+                return self.file_name.focus("gallery-file-name");
+            }
             Message::Notes(action) => {
                 let _ = self.notes.update(action);
             }

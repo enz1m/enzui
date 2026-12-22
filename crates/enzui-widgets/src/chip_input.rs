@@ -194,11 +194,15 @@ impl<'a, Message: Clone + 'a> EnzChipInput<'a, Message> {
             .then(|| self.chips.len().checked_sub(1))
             .flatten()
             .map(|last| (self.on_event)(ChipInputEvent::Remove(last)));
-        let input: Element<'a, Message> = Element::new(BackspaceGuard {
-            child: input.into(),
-            remove_last,
-        });
-        let content = ChipFlow { input, chips };
+        let mut input = EdgeGuard::new(input.into(), self.draft);
+        input.on_backspace = remove_last;
+        let content = ChipFlow {
+            order: (1..=chips.len()).chain([0]).collect(),
+            children: std::iter::once(Element::new(input)).chain(chips).collect(),
+            gap: FLOW_SPACING,
+            last_min: MIN_INPUT_WIDTH,
+            lead: 0.0,
+        };
         let mut semantics = Semantics::new(Role::Group);
         if let Some(label) = self.label {
             semantics = semantics.label(label);
@@ -338,14 +342,56 @@ fn chip_view<'a, Message: Clone + 'a>(
 const REMOVE_SIZE: f32 = 16.0;
 const REMOVE_ICON: f32 = 10.0;
 
-/// Hands Backspace in an empty, focused draft to "remove the last chip"
-/// before the text input, which would otherwise take it.
-struct BackspaceGuard<'a, Message> {
+/// Takes the keys that leave a focused text input over its edges, before
+/// the input, which would ignore them: Backspace and Left at the start,
+/// Delete and Right at the end, and Home and End.
+pub(crate) struct EdgeGuard<'a, Message> {
     child: Element<'a, Message>,
-    remove_last: Option<Message>,
+    value: text_input::Value,
+    pub(crate) on_backspace: Option<Message>,
+    pub(crate) on_left: Option<Message>,
+    pub(crate) on_delete: Option<Message>,
+    pub(crate) on_right: Option<Message>,
+    pub(crate) on_home: Option<Message>,
+    pub(crate) on_end: Option<Message>,
+    /// Told the focused input's caret, as a byte position, when it moves.
+    pub(crate) on_caret: Option<Rc<dyn Fn(usize) -> Message + 'a>>,
+    /// The caret last told to the application.
+    pub(crate) caret: Option<usize>,
 }
 
-impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for BackspaceGuard<'_, Message> {
+impl<'a, Message> EdgeGuard<'a, Message> {
+    pub(crate) fn new(child: Element<'a, Message>, value: &str) -> Self {
+        Self {
+            child,
+            value: text_input::Value::new(value),
+            on_backspace: None,
+            on_left: None,
+            on_delete: None,
+            on_right: None,
+            on_home: None,
+            on_end: None,
+            on_caret: None,
+            caret: None,
+        }
+    }
+
+    /// The focused input's caret, `None` while it has a selection.
+    fn focused_caret(&self, tree: &Tree) -> Option<usize> {
+        type Input =
+            text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
+        if tree.tag != iced::advanced::widget::tree::Tag::of::<Input>() {
+            return None;
+        }
+        let state = tree.state.downcast_ref::<Input>();
+        match state.cursor().state(&self.value) {
+            text_input::cursor::State::Index(index) if state.is_focused() => Some(index),
+            _ => None,
+        }
+    }
+}
+
+impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for EdgeGuard<'_, Message> {
     fn tag(&self) -> iced::advanced::widget::tree::Tag {
         self.child.as_widget().tag()
     }
@@ -403,19 +449,40 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for BackspaceG
         viewport: &Rectangle,
     ) {
         if let Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Backspace),
+            key: iced::keyboard::Key::Named(key),
+            modifiers,
             ..
         }) = event
-            && let Some(message) = &self.remove_last
-            && crate::field_chrome::focused_input_in::<iced::Renderer>(tree) == Some(true)
+            && modifiers.is_empty()
+            && let Some(caret) = self.focused_caret(tree)
         {
-            shell.publish(message.clone());
-            shell.capture_event();
-            return;
+            use iced::keyboard::key::Named;
+            let message = match key {
+                Named::Backspace if caret == 0 => self.on_backspace.as_ref(),
+                Named::ArrowLeft if caret == 0 => self.on_left.as_ref(),
+                Named::Delete if caret == self.value.len() => self.on_delete.as_ref(),
+                Named::ArrowRight if caret == self.value.len() => self.on_right.as_ref(),
+                Named::Home => self.on_home.as_ref(),
+                Named::End => self.on_end.as_ref(),
+                _ => None,
+            };
+            if let Some(message) = message {
+                shell.publish(message.clone());
+                shell.capture_event();
+                return;
+            }
         }
         self.child
             .as_widget_mut()
             .update(tree, event, layout, cursor, renderer, shell, viewport);
+        if let Some(on_caret) = &self.on_caret
+            && let Some(caret) = self.focused_caret(tree)
+        {
+            let byte = self.value.until(caret).to_string().len();
+            if self.caret != Some(byte) {
+                shell.publish(on_caret(byte));
+            }
+        }
     }
 
     fn draw(
@@ -481,35 +548,24 @@ const MIN_INPUT_WIDTH: f32 = 120.0;
 /// The gap between chips, and between lines.
 const FLOW_SPACING: f32 = 6.0;
 
-/// Lays the chips out in lines and the input after them, filling the rest of
-/// the last line. The input is the first child in the tree, so adding or
-/// removing a chip never moves its state (focus, caret, typed text).
-struct ChipFlow<'a, Message> {
-    input: Element<'a, Message>,
-    chips: Vec<Element<'a, Message>>,
-}
-
-impl<'a, Message> ChipFlow<'a, Message> {
-    /// The children in tree order: the input, then the chips.
-    fn children(&self) -> impl Iterator<Item = &Element<'a, Message>> {
-        std::iter::once(&self.input).chain(self.chips.iter())
-    }
-
-    fn children_mut(&mut self) -> Vec<&mut Element<'a, Message>> {
-        std::iter::once(&mut self.input)
-            .chain(self.chips.iter_mut())
-            .collect()
-    }
+/// Lays its children out in lines, the last one filling the rest of the last
+/// line. Text inputs come first among the children, so adding or removing a
+/// chip never moves their state (focus, caret, typed text).
+pub(crate) struct ChipFlow<'a, Message> {
+    pub(crate) children: Vec<Element<'a, Message>>,
+    /// Indices into `children`, in reading order.
+    pub(crate) order: Vec<usize>,
+    pub(crate) gap: f32,
+    /// The narrowest the last child gets before it moves to a line of its own.
+    pub(crate) last_min: f32,
+    /// Space before each line. The first child starts at the edge instead and
+    /// keeps the space itself, so a press there reaches it.
+    pub(crate) lead: f32,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Message> {
     fn diff(&mut self, tree: &mut Tree) {
-        let mut children = self.children_mut();
-        tree.diff_children_custom(
-            &mut children,
-            |tree, child| tree.diff(child.as_widget_mut()),
-            |child| Tree::new(child.as_widget()),
-        );
+        tree.diff_children(&mut self.children);
     }
 
     fn size(&self) -> Size<Length> {
@@ -530,38 +586,29 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
         let mut placed: Vec<(usize, iced::Point, Size, usize)> = Vec::new();
         let mut lines: Vec<(f32, f32)> = Vec::new();
         let (mut x, mut y, mut line_height) = (0.0_f32, 0.0_f32, 0.0_f32);
-        for (index, chip) in self.chips.iter_mut().enumerate() {
-            let size = chip
-                .as_widget_mut()
-                .measure(&mut tree.children[index + 1], renderer, &unbounded(width))
-                .size();
-            if x > 0.0 && x + size.width > width {
-                lines.push((y, line_height));
-                y += line_height + FLOW_SPACING;
-                x = 0.0;
-                line_height = 0.0;
+        let last = self.order.len().saturating_sub(1);
+        for (place, &index) in self.order.iter().enumerate() {
+            let mut start_line = |x: &mut f32, line_height: &mut f32| {
+                lines.push((y, *line_height));
+                y += *line_height + FLOW_SPACING;
+                *x = self.lead;
+                *line_height = 0.0;
+            };
+            if place == last && x > self.lead && width - x < self.last_min {
+                start_line(&mut x, &mut line_height);
             }
-            placed.push((index + 1, iced::Point::new(x, y), size, lines.len()));
-            x += size.width + FLOW_SPACING;
+            let room = width - if place == last { x } else { self.lead };
+            let size = self.children[index]
+                .as_widget_mut()
+                .measure(&mut tree.children[index], renderer, &unbounded(room))
+                .size();
+            if x > self.lead && x + size.width > width {
+                start_line(&mut x, &mut line_height);
+            }
+            placed.push((index, iced::Point::new(x, y), size, lines.len()));
+            x += size.width + self.gap;
             line_height = line_height.max(size.height);
         }
-        if x > 0.0 && width - x < MIN_INPUT_WIDTH {
-            lines.push((y, line_height));
-            y += line_height + FLOW_SPACING;
-            x = 0.0;
-            line_height = 0.0;
-        }
-        let input = self
-            .input
-            .as_widget_mut()
-            .measure(
-                &mut tree.children[0],
-                renderer,
-                &unbounded((width - x).max(0.0)),
-            )
-            .size();
-        placed.push((0, iced::Point::new(x, y), input, lines.len()));
-        line_height = line_height.max(input.height);
         lines.push((y, line_height));
         // Centre every child on its line.
         for (index, position, size, line) in placed {
@@ -583,7 +630,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
         viewport: &Rectangle,
     ) {
         for ((child, child_tree), child_layout) in self
-            .children()
+            .children
+            .iter()
             .zip(tree.children.iter())
             .zip(layout.children(&tree.children))
         {
@@ -607,7 +655,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.children()
+        self.children
+            .iter()
             .zip(tree.children.iter())
             .zip(layout.children(&tree.children))
             .map(|((child, child_tree), child_layout)| {
@@ -632,21 +681,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
         operation: &mut dyn Operation,
     ) {
         operation.container(None, layout.bounds(), viewport);
-        // Reading order: the chips, then the input.
         operation.traverse(&mut |operation| {
-            let mut layouts: Vec<_> = layout.iter_mut(&mut tree.children).collect();
-            let (input_layout, input_tree) = layouts.remove(0);
-            for (chip, (chip_layout, chip_tree)) in self.chips.iter_mut().zip(layouts) {
-                chip.as_widget_mut()
-                    .operate(chip_tree, chip_layout, viewport, renderer, operation);
+            let mut layouts: Vec<Option<_>> =
+                layout.iter_mut(&mut tree.children).map(Some).collect();
+            for &index in &self.order {
+                let Some((child_layout, child_tree)) = layouts[index].take() else {
+                    continue;
+                };
+                self.children[index].as_widget_mut().operate(
+                    child_tree,
+                    child_layout,
+                    viewport,
+                    renderer,
+                    operation,
+                );
             }
-            self.input.as_widget_mut().operate(
-                input_tree,
-                input_layout,
-                viewport,
-                renderer,
-                operation,
-            );
         });
     }
 
@@ -660,9 +709,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let mut children = self.children_mut();
-        for (child, (child_layout, child_tree)) in
-            children.iter_mut().zip(layout.iter_mut(&mut tree.children))
+        for (child, (child_layout, child_tree)) in self
+            .children
+            .iter_mut()
+            .zip(layout.iter_mut(&mut tree.children))
         {
             child.as_widget_mut().update(
                 child_tree,
@@ -693,13 +743,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
             frame_children,
             ..
         } = tree;
-        let mut children = self.children_mut();
         let mut route = 0;
         while route < frame_children.len() {
             let index = frame_children[route];
             let child_layout = layout.child(child_trees, index);
             let child_tree = &mut child_trees[index];
-            children[index].as_widget_mut().update_frame(
+            self.children[index].as_widget_mut().update_frame(
                 child_tree,
                 event,
                 child_layout,
@@ -708,7 +757,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
                 shell,
                 viewport,
             );
-            child_tree.refresh_frame_interest(children[index].as_widget());
+            child_tree.refresh_frame_interest(self.children[index].as_widget());
             if child_tree.has_frame_interest() {
                 route += 1;
             } else {
@@ -726,8 +775,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ChipFlow<'_, Mess
         translation: Vector,
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        std::iter::once(&mut self.input)
-            .chain(self.chips.iter_mut())
+        self.children
+            .iter_mut()
             .zip(layout.iter_mut(&mut tree.children))
             .flat_map(|(child, (child_layout, child_tree))| {
                 child.as_widget_mut().overlay(

@@ -25,6 +25,7 @@ impl Gallery {
             self.range_slider_specimen(),
             self.stepper_specimen(),
             self.chip_input_specimen(),
+            self.token_field_specimen(),
             self.otp_specimen(),
             self.rating_input_specimen(),
             self.specimen(
@@ -554,6 +555,47 @@ impl Gallery {
             quoted(placeholder),
             if enabled { "" } else { "\n    .enabled(false)" },
         ))
+        .into_element()
+    }
+
+    fn token_field_specimen(&self) -> Element<'_, Message> {
+        let used = |token| self.file_name.tokens().contains(&token);
+        let add = |token, icon| {
+            enz_button(token, Message::AddToken(token))
+                .icon(icon)
+                .size(ButtonSize::Sm)
+                .enabled(!used(token))
+                .into_element()
+        };
+        self.specimen(
+            "enz_token_field",
+            "Text with tokens in it. Type before, between and after them; Backspace and Delete remove one, Left and Right pass over it.",
+            column![
+                enzui_widgets::enz_token_field(
+                    "gallery-file-name",
+                    &self.file_name,
+                    |token| ((*token).to_owned(), if *token == "Number" { "hash" } else { "file-text" }),
+                    Message::FileName,
+                )
+                .label("New name")
+                .placeholder("Name")
+                .suffix(".jpg")
+                .into_element(),
+                row![add("Old name", "file-text"), add("Number", "hash")].spacing(8),
+            ]
+            .spacing(8)
+            .width(Length::Fill.max(420.0)),
+        )
+        .code_text(
+            "use enzui_widgets::enz_token_field;\n\n\
+             // In update:\n\
+             // Message::Name(event) => return self.name.update(event, \"new-name\"),\n\
+             enz_token_field(\"new-name\", &self.name, |piece| piece.describe(), Message::Name)\n    \
+                 .label(\"New name\")\n    \
+                 .suffix(\".jpg\")\n    \
+                 .into_element()"
+                .to_owned(),
+        )
         .into_element()
     }
 
