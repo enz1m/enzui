@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- End hover, tooltips and the pressed state of clickable rows when a reorder drag starts, instead of leaving them on after the drop.
 - Show matching files sooner when typing in a large file chooser folder.
 - Start apps sooner on systems with large font collections.
 - Speed up Replace All in large editable documents with many matches.

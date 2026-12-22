@@ -1466,27 +1466,21 @@ where
 
         // An opted-in interactive row receives the initial press so an
         // in-deadband gesture remains its ordinary click. Once our session is
-        // active, however, the release belongs to the reorder gesture. Consume
-        // it before forwarding to the child; otherwise a dragged sidebar row
-        // both reorders and navigates when the pointer comes up.
-        if (self.drag_through_children || self.drag_handles)
-            && !hosted
-            && matches!(
-                event,
-                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-            )
+        // active, the pointer belongs to the reorder gesture: the rows see it
+        // as gone, so hover and tooltips end, and the release clears a row's
+        // pressed state without activating it.
+        let dragging = !hosted
             && tree
                 .state
                 .downcast_ref::<ReorderState>()
                 .session
                 .as_ref()
-                .is_some_and(DragSession::is_active)
-        {
-            let state = tree.state.downcast_mut::<ReorderState>();
-            let _ = self.handle_terminal_event(event, state, shell, hosted);
-            shell.capture_event();
-            return;
-        }
+                .is_some_and(DragSession::is_active);
+        let row_cursor = if dragging {
+            mouse::Cursor::Unavailable
+        } else {
+            cursor
+        };
 
         // Forward events to children without collecting `layout.children()`
         // into a Vec. A `Vec<Layout>` at pointer-motion frequency
@@ -1503,11 +1497,23 @@ where
                 child_tree,
                 event,
                 child_layout,
-                cursor,
+                row_cursor,
                 renderer,
                 shell,
                 viewport,
             );
+        }
+        if dragging
+            && (self.drag_through_children || self.drag_handles)
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            )
+        {
+            let state = tree.state.downcast_mut::<ReorderState>();
+            let _ = self.handle_terminal_event(event, state, shell, hosted);
+            shell.capture_event();
+            return;
         }
 
         let press = enzui_core::focus::pointer_press_position(event, cursor);

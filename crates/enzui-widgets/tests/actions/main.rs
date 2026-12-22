@@ -21,6 +21,7 @@
 // Shared harness modules are path-included in each target. Only
 // `widget_population` needs an outer dead-code allowance.
 
+mod reorder_clickable_rows;
 mod stepper_typing;
 
 #[path = "../common/corner_probe.rs"]
