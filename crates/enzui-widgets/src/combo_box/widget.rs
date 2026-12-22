@@ -1185,7 +1185,7 @@ fn label_width(content: &str, size: f32) -> f32 {
         bounds: iced::Size::new(f32::INFINITY, f32::INFINITY),
         size: size.into(),
         line_height: iced::advanced::text::LineHeight::default(),
-        font: iced::Font::default(),
+        font: crate::text::ui_font(enzui_theme::WeightRung::Regular),
         align_x: iced::advanced::text::Alignment::Left,
         align_y: iced::alignment::Vertical::Top,
         shaping: iced::advanced::text::Shaping::Advanced,
