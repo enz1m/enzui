@@ -143,6 +143,7 @@ impl Gallery {
             .into_element(),
             self.task_dialog_specimen(),
             self.properties_specimen(),
+            self.settings_specimen(),
             self.comparison_specimen(),
         ]
         .spacing(32)
@@ -258,6 +259,74 @@ impl Gallery {
                 .set("page", "\"general\", \"General\", general")
                 .set("page", "\"permissions\", \"Permissions\", permissions")
                 .set("selected", "self.tab"),
+        )
+        .into_element()
+    }
+
+    fn settings_specimen(&self) -> Element<'_, Message> {
+        use enzui_widgets::settings_dialog::{
+            EnzSettingsPresentation, SettingsPage, enz_settings_dialog,
+        };
+        const PAGES: [&str; 4] = ["general", "folders", "alerts", "about"];
+        let k = &self.knobs;
+        let page = k.pick("settings.page", 0);
+        let narrow = k.flag("settings.narrow", false);
+        let rows = |rows: &[(&str, &str)]| -> Element<'_, Message> {
+            column(rows.iter().map(|(label, value)| {
+                enzui_widgets::labeled_content::enz_labeled_content(*label)
+                    .value(*value)
+                    .into_element()
+            }))
+            .width(iced::Length::Fill)
+            .into()
+        };
+        let dialog = enz_settings_dialog::<Message>(
+            true,
+            iced::Size::new(if narrow { 440.0 } else { 900.0 }, 640.0),
+        )
+        .page_sidebar()
+        .presentation(EnzSettingsPresentation::Dialog)
+        .page(
+            SettingsPage::new("general", "General").icon("settings"),
+            rows(&[("Week starts on", "Monday"), ("Time format", "24-hour")]),
+        )
+        .page(
+            SettingsPage::new("folders", "Folders").icon("folder"),
+            rows(&[("Pictures", "1,204 items")]),
+        )
+        .page(
+            SettingsPage::new("alerts", "Notifications").icon("bell"),
+            rows(&[("Remind me", "10 minutes before")]),
+        )
+        .page(
+            SettingsPage::new("about", "About")
+                .icon("info")
+                .at_end(true),
+            rows(&[("Version", "1.4")]),
+        )
+        .selected(PAGES.get(page).copied().unwrap_or_default())
+        .on_select(|id| {
+            let index = PAGES.iter().position(|page| *page == id).unwrap_or(0);
+            Message::Knob("settings.page", Knob::Pick(index))
+        });
+        self.specimen(
+            "enz_settings_dialog",
+            "An app’s settings: the pages on the left, one size for all of them, and a page picker in a narrow window.",
+            dialog.into_surface(Some(Box::new(|| Message::Clicked("Close")))),
+        )
+        .controls([k.flag_control("settings.narrow", "Narrow window", false)])
+        .code(
+            &code("enzui_widgets::settings_dialog", "enz_settings_dialog")
+                .arg("self.settings_open")
+                .arg("window")
+                .set("page_sidebar", "")
+                .set(
+                    "page",
+                    "SettingsPage::new(\"general\", \"General\").icon(\"settings\"), general",
+                )
+                .set("page", "about_page(), about")
+                .set("selected", "self.page")
+                .set("on_select", "Message::Page"),
         )
         .into_element()
     }

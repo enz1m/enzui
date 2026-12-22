@@ -130,6 +130,8 @@ impl AboutAction {
 /// Localized About page in Settings.
 pub fn about_page() -> SettingsPage {
     SettingsPage::new("about", text("enzui-about-page"))
+        .icon("info")
+        .at_end(true)
 }
 
 impl AppAbout {

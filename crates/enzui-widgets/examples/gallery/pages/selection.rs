@@ -207,8 +207,8 @@ impl Gallery {
             },
             self.specimen(
                 "enz_row_card",
-                "Settings rows in one filled card, with a line between them. A row can carry a switch and a button after it.",
-                enzui_widgets::enz_row_card([
+                "Settings rows in one filled card, with a line between them. A row can carry a switch and a button after it. A section adds a title and a note.",
+                enzui_widgets::enz_row_section(enzui_widgets::enz_row_card([
                     (
                         0,
                         enz_preferences_row("Pictures")
@@ -234,16 +234,20 @@ impl Gallery {
                             .action("Import", Message::Clicked("Import"))
                             .into_element(),
                     ),
-                ]),
+                ]))
+                .title("Folders")
+                .note("Hiding a folder keeps its photos on this computer."),
             )
             .code_text(
-                "use enzui_widgets::{enz_preferences_row, enz_row_card};\n\n\
-                 enz_row_card(folders.iter().map(|folder| {\n    \
+                "use enzui_widgets::{enz_preferences_row, enz_row_card, enz_row_section};\n\n\
+                 enz_row_section(enz_row_card(folders.iter().map(|folder| {\n    \
                      let row = enz_preferences_row(&folder.name)\n        \
                          .switch(folder.shown, Message::Show)\n        \
                          .trailing(menu);\n    \
                      (folder.id, row.into_element())\n\
-                 }))"
+                 })))\n\
+                 .title(\"Folders\")\n\
+                 .note(\"Hiding a folder keeps its photos on this computer.\")"
                     .to_owned(),
             )
             .into_element(),

@@ -13,6 +13,9 @@
 //! when pages change. Sheets keep their fixed resting height unless the caller
 //! asks for `fit_content(true)` explicitly and navigation resolves to None.
 //! Use distinct [`EnzSettingsDialog::page_id_prefix`] values for coexisting dialogs.
+//! [`EnzSettingsDialog::page_sidebar`] is the layout for an app's settings with
+//! several pages: a full-height page sidebar, one size for every page, and a
+//! page picker where the window is narrow.
 //! [`EnzSettingsDialog::compact`] selects Small geometry and a Title3/Semibold title.
 //! Space arbitrary body sections with a column gap (typically `SpaceToken::Md`);
 //! the preset's `content_spacing` separates chrome, not children within page bodies.
@@ -56,6 +59,7 @@ pub struct SettingsPage {
     title: String,
     icon: String,
     owns_scroll: bool,
+    at_end: bool,
 }
 
 impl SettingsPage {
@@ -66,6 +70,7 @@ impl SettingsPage {
             title: title.into(),
             icon: String::new(),
             owns_scroll: false,
+            at_end: false,
         }
     }
 
@@ -77,6 +82,15 @@ impl SettingsPage {
     #[must_use]
     pub fn owns_scroll(mut self, yes: bool) -> Self {
         self.owns_scroll = yes;
+        self
+    }
+
+    /// Place the page at the bottom of a [`EnzSettingsDialog::page_sidebar`],
+    /// apart from the others, as [`about_page`](crate::about_dialog::about_page)
+    /// is. Other navigation keeps the order the pages were added in.
+    #[must_use]
+    pub fn at_end(mut self, yes: bool) -> Self {
+        self.at_end = yes;
         self
     }
 
@@ -280,6 +294,7 @@ pub const fn settings_dismiss_policy() -> DismissPolicy {
     DismissPolicy::modal()
 }
 
+mod page_sidebar;
 include!("settings_dialog/geometry.rs");
 include!("settings_dialog/navigation.rs");
 
@@ -491,6 +506,7 @@ pub struct EnzSettingsDialog<'a, Message: Clone> {
     presentation: EnzSettingsPresentation,
     presentation_open: Option<bool>,
     on_exit_settled: Option<Box<dyn Fn() -> Message + 'a>>,
+    page_sidebar: bool,
 }
 
 /// Construct settings chrome for the supplied viewport.
@@ -541,6 +557,7 @@ pub fn enz_settings_dialog<'a, Message: Clone>(
         presentation: EnzSettingsPresentation::default(),
         presentation_open: None,
         on_exit_settled: None,
+        page_sidebar: false,
     }
 }
 
@@ -572,6 +589,31 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         self.title_size = crate::enz_text::TextSize::Title3;
         self.title_weight = enzui_theme::WeightRung::Semibold;
         self
+    }
+
+    /// Lay out a dialog of several pages as a settings window: the pages in a
+    /// full-height sidebar under the dialog's title, the open page's title and
+    /// content beside it, and one size (740 × 540, or what the window leaves)
+    /// for every page. A page marked [`SettingsPage::at_end`] sits at the
+    /// bottom of the sidebar.
+    ///
+    /// Where the sidebar doesn't fit, and in a sheet, one field above the page
+    /// names it and lists the others ([`SettingsNav::Picker`]), so there is no
+    /// drill-in list and [`Self::stacked_navigation`] has no effect.
+    ///
+    /// This sets the title typography, padding and height, and replaces the
+    /// size preset; call it before a setter that should win. With one page it
+    /// only sets those defaults.
+    pub fn page_sidebar(mut self) -> Self {
+        self.page_sidebar = true;
+        self.title_size = crate::enz_text::TextSize::Title3;
+        self.title_weight = enzui_theme::WeightRung::Semibold;
+        self.content_padding = 20.0;
+        self
+    }
+
+    fn has_page_sidebar(&self) -> bool {
+        self.page_sidebar && self.pages.len() > 1
     }
 
     /// Select the title's semantic size rung; defaults to Title2.
@@ -836,6 +878,15 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         if self.nav != SettingsNav::Automatic {
             return self.nav;
         }
+        if self.page_sidebar {
+            return if self.resolved_presentation() != EnzSettingsPresentation::Sheet
+                && self.panel_geometry().1 >= SETTINGS_WINDOW_MIN_SPLIT
+            {
+                SettingsNav::Sidebar
+            } else {
+                SettingsNav::Picker
+            };
+        }
         // A sheet spans the window; measure against the surface actually drawn,
         // so tabs that fit a small window stay tabs (the page list is only for
         // tabs that would be cut off).
@@ -885,6 +936,14 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
     /// to a list of page titles stacked above the page.
     fn panel_geometry(&self) -> (f32, f32, f32) {
         let (gutter, w, h) = settings_dialog_geometry_sized(self.window, self.size);
+        if self.has_page_sidebar() {
+            let (w, h) = SETTINGS_WINDOW_SIZE;
+            return (
+                gutter,
+                w.min((self.window.width - 2.0 * gutter).max(240.0)),
+                h.min((self.window.height - 2.0 * gutter).max(280.0)),
+            );
+        }
         let wants_rail = self.pages.len() > 1
             && matches!(self.nav, SettingsNav::Automatic | SettingsNav::Sidebar)
             && self.window.width >= 600.0
@@ -1021,6 +1080,9 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         mut self,
         on_done: Option<Box<dyn Fn() -> Message + 'a>>,
     ) -> Element<'a, Message> {
+        if self.has_page_sidebar() && self.resolved_nav() == SettingsNav::Sidebar {
+            return self.into_sidebar_surface(on_done);
+        }
         let surface_bg_pin = self.surface_background;
         let surface_border_pin = self.surface_border;
         let content_padding = self.content_padding;
@@ -1032,7 +1094,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
             enzui_core::localized!("enzui-settings-dialog-close", "title" => self.title);
         let prefix = self.id_prefix_in_force();
         // Dialogs size to the page for every navigation mode (see `fit_content`).
-        let fit_content = self.fit_content;
+        let fit_content = self.fit_content && !self.has_page_sidebar();
         let headerless = self.headerless && self.resolved_nav() == SettingsNav::None;
 
         let trailing: Option<Element<'a, Message>> = Some(
@@ -1169,6 +1231,22 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         sheet.into_element()
     }
 
+    fn title_text(&self, label: String) -> Element<'a, Message> {
+        let text_pin = self.text_color;
+        let mut title_font =
+            enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, self.title_weight);
+        if let Some(typography) = self.title_typography {
+            title_font.weight = typography.iced_weight(self.title_weight);
+        }
+        text(label)
+            .size(self.title_size.resolve_size(self.title_typography.as_ref()))
+            .font(title_font)
+            .style(move |t: &iced::Theme| iced::widget::text::Style {
+                color: Some(text_pin.unwrap_or_else(|| crate::theme_lookup::palette(t).text)),
+            })
+            .into()
+    }
+
     /// `edge_inset` is right padding the surface left out so the scroll
     /// viewport reaches its edge; everything but the scrolled content takes it
     /// here, and the scrolled content takes it as an inset. The header, and a
@@ -1194,7 +1272,6 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         };
         let pad = inset(edge_inset);
         let pad_header = inset(header_inset);
-        let text_pin = self.text_color;
         let content_padding = self.content_padding;
         let content_spacing = self.content_spacing;
 
@@ -1208,7 +1285,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         let fit = if promote_trailing {
             self.fit_content_explicit && self.fit_content && nav == SettingsNav::None
         } else {
-            self.fit_content
+            self.fit_content && !self.has_page_sidebar()
         };
         let page_height = if fit { Length::Shrink } else { Length::Fill };
         let prefix = self.id_prefix_in_force();
@@ -1226,7 +1303,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         };
         // A page opened from the stacked list is titled by the page, as on a
         // phone: "< Back   Notifications".
-        let header_title = if stacked && drilled_in {
+        let header_title = if (stacked || nav == SettingsNav::Picker) && drilled_in {
             self.pages
                 .get(selected_index)
                 .map_or_else(|| self.title.clone(), |(p, _)| p.title.clone())
@@ -1237,37 +1314,16 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         let actions = std::mem::take(&mut self.actions);
         let descriptors: Vec<SettingsPage> = self.pages.iter().map(|(p, _)| p.clone()).collect();
 
-        let mut title_font =
-            enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, self.title_weight);
-        if let Some(typography) = self.title_typography {
-            title_font.weight = typography.iced_weight(self.title_weight);
-        }
-        let title_el: Element<'a, Message> = text(header_title)
-            .size(self.title_size.resolve_size(self.title_typography.as_ref()))
-            .font(title_font)
-            .style(move |t: &iced::Theme| iced::widget::text::Style {
-                color: Some(text_pin.unwrap_or_else(|| crate::theme_lookup::palette(t).text)),
-            })
-            .into();
+        let title_el = self.title_text(header_title);
 
-        let back_control: Option<Element<'a, Message>> = match (drilled_in, on_back.clone()) {
-            (true, Some(msg)) => Some(
-                crate::button::enz_button_with(
-                    enzui_core::localization::text("enzui-settings-back"),
-                    Box::new(move || msg.clone()),
-                )
-                .kind(ButtonKind::Quiet)
-                .icon("navigation.back")
-                .aria_label(enzui_core::localization::text("enzui-settings-back"))
-                .id(back_button_id(&prefix))
-                .into(),
-            ),
+        let back: Option<Element<'a, Message>> = match (drilled_in, on_back.clone()) {
+            (true, Some(msg)) => Some(back_control(msg, &prefix)),
             _ => None,
         };
 
         let (header, standalone_trailing): (Element<'a, Message>, Option<Element<'a, Message>>) =
             if headerless {
-                let _ = (title_el, back_control);
+                let _ = (title_el, back);
                 let promoted = if promote_trailing {
                     header_trailing
                 } else {
@@ -1279,7 +1335,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
                 let mut r = row![]
                     .align_y(iced::Alignment::Center)
                     .spacing(content_spacing);
-                if let Some(back) = back_control {
+                if let Some(back) = back {
                     r = r.push(container(back).align_y(iced::alignment::Vertical::Center));
                 }
                 r = r.push(
@@ -1301,43 +1357,12 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         let footer: Option<Element<'a, Message>> = if actions.is_empty() {
             None
         } else {
-            let mut bar = crate::flow::enz_flow::<Message>()
-                .gap(crate::surface_stack::SpaceToken::Sm)
-                .align_items(iced::Alignment::Center);
-            for a in actions {
-                let id = footer_action_id(&prefix, &a.id);
-                let live = a.enabled && a.on_activate.is_some();
-                let mut b = match a.on_activate {
-                    Some(f) => crate::button::enz_button_with(a.label.clone(), f),
-                    None => crate::button::enz_inert_button(a.label.clone(), a.kind),
-                }
-                .kind(a.kind)
-                .enabled(live)
-                .aria_label(a.label)
-                .id(id);
-                if !a.icon.is_empty() {
-                    b = b
-                        .icon(a.icon)
-                        .icon_position(crate::button::ButtonIconPosition::Leading);
-                }
-                bar = bar.push(b.into_element());
-            }
-            let footer: Element<'a, Message> = column![
-                crate::divider::enz_divider().into_element(),
-                container(bar.into_element())
-                    .width(Length::Fill)
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .padding(iced::Padding {
-                        top: 0.0,
-                        right: 0.0,
-                        bottom: content_padding,
-                        left: 0.0,
-                    })
-            ]
-            .spacing(content_spacing)
-            .width(Length::Fill)
-            .into();
-            Some(footer)
+            Some(footer_bar(
+                actions,
+                &prefix,
+                content_padding,
+                content_spacing,
+            ))
         };
 
         // Realize bodies inside pane branches so the list-only step builds none.
@@ -1437,6 +1462,31 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
                 .spacing(content_spacing)
                 .width(Length::Fill)
                 .height(page_height)
+                .into()
+            }
+            SettingsNav::Picker => {
+                let mut col = column![header]
+                    .spacing(content_spacing)
+                    .width(Length::Fill)
+                    .height(page_height);
+                if !drilled_in {
+                    col = col.push(pad(page_picker(
+                        &descriptors,
+                        selected_index,
+                        &prefix,
+                        on_select,
+                    )));
+                }
+                let key = descriptors
+                    .get(selected_index)
+                    .map(|p| p.id.clone())
+                    .unwrap_or_default();
+                // Keyed by page, so a page opens at its top.
+                col.push(
+                    crate::keyed_column::keyed_column(vec![(key, scroll_body())])
+                        .width(Length::Fill)
+                        .height(page_height),
+                )
                 .into()
             }
             SettingsNav::Stacked if drilled_in => column![header, scroll_body()]
@@ -1589,6 +1639,63 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
     }
 }
 
+fn back_control<'a, Message: Clone + 'a>(message: Message, prefix: &str) -> Element<'a, Message> {
+    crate::button::enz_button_with(
+        enzui_core::localization::text("enzui-settings-back"),
+        Box::new(move || message.clone()),
+    )
+    .kind(ButtonKind::Quiet)
+    .icon("navigation.back")
+    .aria_label(enzui_core::localization::text("enzui-settings-back"))
+    .id(back_button_id(prefix))
+    .into()
+}
+
+/// The dialog-wide commands under a divider.
+fn footer_bar<'a, Message: Clone + 'a>(
+    actions: Vec<SettingsAction<'a, Message>>,
+    prefix: &str,
+    content_padding: f32,
+    content_spacing: f32,
+) -> Element<'a, Message> {
+    let mut bar = crate::flow::enz_flow::<Message>()
+        .gap(crate::surface_stack::SpaceToken::Sm)
+        .align_items(iced::Alignment::Center);
+    for a in actions {
+        let id = footer_action_id(prefix, &a.id);
+        let live = a.enabled && a.on_activate.is_some();
+        let mut b = match a.on_activate {
+            Some(f) => crate::button::enz_button_with(a.label.clone(), f),
+            None => crate::button::enz_inert_button(a.label.clone(), a.kind),
+        }
+        .kind(a.kind)
+        .enabled(live)
+        .aria_label(a.label)
+        .id(id);
+        if !a.icon.is_empty() {
+            b = b
+                .icon(a.icon)
+                .icon_position(crate::button::ButtonIconPosition::Leading);
+        }
+        bar = bar.push(b.into_element());
+    }
+    column![
+        crate::divider::enz_divider().into_element(),
+        container(bar.into_element())
+            .width(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: 0.0,
+                bottom: content_padding,
+                left: 0.0,
+            })
+    ]
+    .spacing(content_spacing)
+    .width(Length::Fill)
+    .into()
+}
+
 /// Derive a Back control ID from the dialog prefix.
 #[must_use]
 pub fn back_button_id(prefix: &str) -> iced::advanced::widget::Id {
@@ -1651,19 +1758,54 @@ fn tab_strip<'a, Message: Clone + 'a>(
     RevealSelectedTab::new(sw.into_element(), target_id).into()
 }
 
-fn page_rail<'a, Message: Clone + 'a>(
+/// One field naming the open page, with every page in its list.
+fn page_picker<'a, Message: Clone + 'a>(
+    pages: &[SettingsPage],
+    selected_index: usize,
+    prefix: &str,
+    on_select: OnSelect<'a, Message>,
+) -> Element<'a, Message> {
+    let ids: Vec<String> = pages.iter().map(|p| p.id.clone()).collect();
+    let icons: Vec<String> = pages.iter().map(|p| p.icon.clone()).collect();
+    let titles: Vec<String> = pages.iter().map(|p| p.title.clone()).collect();
+    let id = enzui_core::identity::derive_id(prefix, "pages");
+    let name = enzui_core::localization::text("enzui-settings-pages");
+    let Some(on_select) = on_select else {
+        return Space::new().into();
+    };
+    let first = ids.first().cloned().unwrap_or_default();
+    let fallback = std::rc::Rc::clone(&on_select);
+    crate::combo_box::enz_combo_box(
+        "",
+        titles.clone(),
+        titles.get(selected_index).cloned(),
+        move |_| fallback(first.clone()),
+    )
+    .selected_index(Some(selected_index))
+    .on_select_index(move |index| on_select(ids.get(index).cloned().unwrap_or_default()))
+    .option_icon(move |index| {
+        icons
+            .get(index)
+            .filter(|icon| !icon.is_empty())
+            .map(|icon| crate::icon::IconSource::from(icon.clone()))
+    })
+    .aria_label(name)
+    .id(id)
+    .into_element()
+}
+
+type OnSelect<'a, Message> = Option<std::rc::Rc<dyn Fn(String) -> Message + 'a>>;
+
+/// The pages `show` accepts as sidebar rows.
+fn page_rows<'a, Message: Clone + 'a>(
     pages: &[SettingsPage],
     selected_index: Option<usize>,
     prefix: &str,
-    on_select: Option<std::rc::Rc<dyn Fn(String) -> Message + 'a>>,
-    width: Length,
-    height: Length,
-    bottom_inset: f32,
-) -> Element<'a, Message> {
-    let mut col = crate::sidebar_content::enz_sidebar_content::<Message>()
-        .width(width)
-        .height(height);
-    for (i, p) in pages.iter().enumerate() {
+    on_select: &OnSelect<'a, Message>,
+    show: impl Fn(&SettingsPage) -> bool,
+) -> crate::sidebar_content::EnzSidebarContent<'a, Message> {
+    let mut col = crate::sidebar_content::enz_sidebar_content::<Message>();
+    for (i, p) in pages.iter().enumerate().filter(|(_, p)| show(p)) {
         let id = p.id.clone();
         let on_select = on_select.clone();
         let activate: Option<Box<dyn Fn() -> Message + 'a>> =
@@ -1688,6 +1830,21 @@ fn page_rail<'a, Message: Clone + 'a>(
         }
         col = col.push(r.into_element());
     }
+    col
+}
+
+fn page_rail<'a, Message: Clone + 'a>(
+    pages: &[SettingsPage],
+    selected_index: Option<usize>,
+    prefix: &str,
+    on_select: OnSelect<'a, Message>,
+    width: Length,
+    height: Length,
+    bottom_inset: f32,
+) -> Element<'a, Message> {
+    let col = page_rows(pages, selected_index, prefix, &on_select, |_| true)
+        .width(width)
+        .height(height);
     // The inset belongs inside the scrollable so its final row can reach it.
     enz_scroll_view(col.into_element())
         .width(width)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `EnzSettingsDialog::page_sidebar`, a settings window with its pages on the left and one size for every page, and a page picker in a narrow window.
+- Add `EnzEditableShortcuts::card`, the shortcut rows in one card for a page that shows its own title.
+- Add `enz_row_section` and `enz_row_page`: a title above and a note below a row card, and a settings page of such sections. Row card lines start where the rows' labels do.
+- Show up to eight options of a combo box before its list scrolls.
 - End hover, tooltips and the pressed state of clickable rows when a reorder drag starts, instead of leaving them on after the drop.
 - Add `FadeTooltip::insets` to keep a tooltip clear of a window's transparent margin.
 - Add `task_dialog`, a titled window for one task or question over the window it came from, and `dialog_actions`, whose buttons become equal cells when their labels don't fit one line.
