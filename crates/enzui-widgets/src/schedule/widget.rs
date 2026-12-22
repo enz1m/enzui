@@ -316,8 +316,8 @@ impl<'a, Message> EnzSchedule<'a, Message> {
                 .max(width.ceil() + 2.0 * HOUR_LABEL_INSET_PX);
         }
         if self.blocks.iter().any(|b| b.all_day) {
-            let all_day_typography = typography
-                .pin_size_px(self.tokens.unwrap_or_default().block_subtitle_size);
+            let all_day_typography =
+                typography.pin_size_px(self.tokens.unwrap_or_default().block_subtitle_size);
             let width = crate::text_measure::enz_text_measure_width(
                 &self.resolved_all_day_label(),
                 all_day_typography,
