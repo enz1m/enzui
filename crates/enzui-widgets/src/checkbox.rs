@@ -191,6 +191,7 @@ pub struct EnzCheckbox<'a, Message> {
     size: CheckboxSize,
     description: Cow<'a, str>,
     description_spacing: f32,
+    wrap: bool,
     enabled: bool,
     tokens: Option<CheckboxTokens>,
     id: Option<iced::advanced::widget::Id>,
@@ -217,6 +218,7 @@ pub fn enz_checkbox<'a, Message: 'a>(
         size: CheckboxSize::default(),
         description: Cow::Borrowed(""),
         description_spacing: DESCRIPTION_SPACING,
+        wrap: false,
         enabled: true,
         tokens: None,
         id: None,
@@ -258,6 +260,13 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
     /// default 0, the two lines set close as one block.
     pub fn description_spacing(mut self, spacing: f32) -> Self {
         self.description_spacing = enzui_core::metrics::FiniteNonNeg::new_or(spacing, 0.0).get();
+        self
+    }
+
+    /// Let a label that is too long for its room continue on the next line
+    /// instead of ending in an ellipsis.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
         self
     }
 
@@ -378,21 +387,29 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
             // typography scale and single-line + end-elision. The
             // `color_resolved` closure keeps the per-render token lookup,
             // including the 0.62 disabled alpha.
+            let label = tight(
+                enz_text(self.label.to_string()).size_px(label_size),
+                line_height,
+            );
+            let label = if self.wrap {
+                label.wrap(true)
+            } else {
+                label.single_line_elided()
+            };
             text_col = text_col.push(
-                tight(
-                    enz_text(self.label.to_string()).size_px(label_size),
-                    line_height,
-                )
-                .single_line_elided()
-                .color_resolved(move |theme: &iced::Theme| {
-                    let t = resolve(theme);
-                    if enabled {
-                        t.text_color
-                    } else {
-                        with_opacity(t.text_color, crate::color::disabled_alpha(t.disabled_alpha))
-                    }
-                })
-                .into_element(),
+                label
+                    .color_resolved(move |theme: &iced::Theme| {
+                        let t = resolve(theme);
+                        if enabled {
+                            t.text_color
+                        } else {
+                            with_opacity(
+                                t.text_color,
+                                crate::color::disabled_alpha(t.disabled_alpha),
+                            )
+                        }
+                    })
+                    .into_element(),
             );
         }
         if !self.description.is_empty() {

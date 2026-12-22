@@ -37,6 +37,7 @@ pub(crate) const RING_ROOM: f32 = 4.0;
 pub struct EnzTaskDialog<'a, Message> {
     title: String,
     subtitle: Option<String>,
+    leading: Option<Element<'a, Message>>,
     content: Option<Element<'a, Message>>,
     actions: Vec<DialogAction<Message>>,
     width: f32,
@@ -50,6 +51,7 @@ pub fn enz_task_dialog<'a, Message: Clone + 'a>(
     EnzTaskDialog {
         title: title.into(),
         subtitle: None,
+        leading: None,
         content: None,
         actions: Vec::new(),
         width: DEFAULT_WIDTH,
@@ -62,6 +64,13 @@ impl<'a, Message: Clone + 'a> EnzTaskDialog<'a, Message> {
     pub fn subtitle(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         self.subtitle = (!text.is_empty()).then_some(text);
+        self
+    }
+
+    /// Show `picture` before the title, such as a small preview of the file the
+    /// dialog is about.
+    pub fn leading(mut self, picture: impl Into<Element<'a, Message>>) -> Self {
+        self.leading = Some(picture.into());
         self
     }
 
@@ -118,6 +127,13 @@ impl<'a, Message: Clone + 'a> EnzTaskDialog<'a, Message> {
                     .into_element(),
             );
         }
+        let heading: Element<'a, Message> = match self.leading {
+            Some(picture) => iced::widget::row![picture, heading]
+                .spacing(SpaceToken::Md.px())
+                .align_y(iced::Alignment::Center)
+                .into(),
+            None => heading.into(),
+        };
         // The title keeps clear of the close button; the rest runs below it.
         let close_room = if closable {
             crate::modal_surface::CLOSE_CONTROL_SIZE

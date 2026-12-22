@@ -186,7 +186,7 @@ impl MenuEntryModel {
         self.radio
     }
 
-    /// Set the leading icon name.
+    /// Set the leading icon: a name, or the absolute path of an image file.
     #[must_use]
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = Some(icon.into());

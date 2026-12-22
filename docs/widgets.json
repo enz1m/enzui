@@ -408,6 +408,15 @@
     "wiring_contract": false
   },
   {
+    "module": "app_chooser",
+    "tier": 1,
+    "group": "Text input and forms",
+    "summary": "the list of an Open With dialog: apps that open the file, and a search through every installed app.",
+    "api": ["app_chooser::enz_app_chooser", "app_chooser::EnzAppChooser"],
+    "keywords": ["app chooser", "choose an application", "default app picker", "installed apps list", "open with", "other application"],
+    "wiring_contract": false
+  },
+  {
     "module": "token_field",
     "tier": 1,
     "group": "Text input and forms",
@@ -1830,7 +1839,7 @@
     "group": "Overlays, menus and dialogs",
     "summary": "one task or question in a small window: title, explanation, scrolling content and pinned buttons. The step window on top of Settings, such as Add account.",
     "api": ["enz_task_dialog", "EnzTaskDialog"],
-    "keywords": ["add account window", "dialog on top of settings", "replace file dialog", "sheet over a window", "step dialog", "task window", "titled dialog with buttons"],
+    "keywords": ["add account window", "app chooser", "choose an application", "default app picker", "dialog on top of settings", "installed apps list", "open with", "other application", "replace file dialog", "sheet over a window", "step dialog", "task window", "titled dialog with buttons"],
     "wiring_contract": false
   },
   {

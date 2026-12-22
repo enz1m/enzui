@@ -122,6 +122,8 @@ pub struct DesktopApp {
     pub mime_types: Vec<String>,
     /// `NoDisplay=true`: launchable, but not listed in menus.
     pub no_display: bool,
+    /// Whether `OnlyShowIn=` and `NotShowIn=` allow the entry on this desktop.
+    pub shown_here: bool,
 }
 
 /// The default application for a type and where it came from.
@@ -250,6 +252,21 @@ impl MimeApps {
             .flatten()
             .filter(|app| seen.insert(app.id.clone()))
             .collect())
+    }
+
+    /// Every application a person can start here, by name: installed, and
+    /// neither hidden from menus nor meant for another desktop.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::default_for`].
+    pub fn applications(&self, cancel: &CancelToken) -> Result<Vec<DesktopApp>, MimeError> {
+        let mut apps: Vec<_> = (self.installed(cancel)?.into_values())
+            .map(|located| located.app)
+            .filter(|app| !app.no_display && app.shown_here)
+            .collect();
+        apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+        Ok(apps)
     }
 
     /// The installed application with desktop ID `id`.
@@ -409,7 +426,7 @@ impl MimeApps {
                     if apps.contains_key(&id) || hidden.contains(&id) {
                         continue;
                     }
-                    match desktop_app(&path, &id)? {
+                    match desktop_app(&path, &id, &self.context.desktops)? {
                         Some(app) => {
                             let _ = apps.insert(
                                 id,
@@ -567,7 +584,11 @@ fn canonical_mime(mime: &str, aliases: &HashMap<String, String>) -> String {
     current.to_owned()
 }
 
-fn desktop_app(path: &Path, id: &str) -> Result<Option<DesktopApp>, MimeError> {
+fn desktop_app(
+    path: &Path,
+    id: &str,
+    desktops: &[String],
+) -> Result<Option<DesktopApp>, MimeError> {
     let Some(groups) = read_keyfile(path)? else {
         return Ok(None);
     };
@@ -575,6 +596,13 @@ fn desktop_app(path: &Path, id: &str) -> Result<Option<DesktopApp>, MimeError> {
         return Ok(None);
     };
     let flag = |key: &str| entry.get(key).is_some_and(|value| value == "true");
+    let here = |key: &str| {
+        let listed = split_list(entry.get(key)?);
+        Some(
+            (desktops.iter())
+                .any(|desktop| listed.iter().any(|name| name.eq_ignore_ascii_case(desktop))),
+        )
+    };
     if flag("Hidden")
         || entry.get("Type").map(String::as_str) != Some("Application")
         || (!flag("DBusActivatable")
@@ -597,6 +625,7 @@ fn desktop_app(path: &Path, id: &str) -> Result<Option<DesktopApp>, MimeError> {
             .map(|value| split_list(value))
             .unwrap_or_default(),
         no_display: flag("NoDisplay"),
+        shown_here: here("OnlyShowIn").unwrap_or(true) && !here("NotShowIn").unwrap_or(false),
     }))
 }
 

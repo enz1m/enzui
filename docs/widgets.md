@@ -12,7 +12,7 @@ block disagree. To change an entry, edit the doc block and regenerate:
 ENZUI_WRITE_WIDGET_DOC=1 cargo wt --test contracts widget_catalog_page
 ```
 
-This page lists all **248** tier-1 (supported public API) widget
+This page lists all **249** tier-1 (supported public API) widget
 modules, grouped by what you are trying to do. Tier 1 is derived, not
 typed: it is every `pub mod` in the crate minus the internal-composition
 and audit/probe lists, and `widget_catalog_partitions_tier1` makes a
@@ -241,6 +241,7 @@ responsive host.
 | `search box`, `search input`, `filter box`, `search bar`, `focus search field`, `autofocus search`, `focus on open`, `search field`, `keep a text field focused across a rebuild`, `search loses focus after the first letter`, `loses focus on first character`, `field loses focus when results appear`, `focus lost on rebuild`, `caret jumps to end`, `retain focus`, `preserve caret` | [`search_field`](../crates/enzui-widgets/src/search_field.rs) - a search-flavoured text input. **Focus survives a rebuild by default:** typing the first character usually flips the caller's view from an empty-query branch to a results branch, so an ancestor tag changes, `Tree::diff` discards the field's subtree, and the second character lands nowhere. `enz_search_field` reclaims its own focus **and its exact caret** through the crate's internal `focus_retention` seam - no shell, no `.id(..)` and no reducer arm required, and it holds when the caller wraps the field in a new container. `.retain_focus(false)` opts out. Any *other* text input in the same position still needs [`app_shell`](../crates/enzui-widgets/src/app_shell.rs)'s checkpoint and a stable `.id(..)`. **Focus contract (preferred):** for a search surface a shortcut toggles into view, call `.focus_on_mount(true)` - the field claims focus the first frame it is mounted and never again, the opening transition only, with no reducer arm to forget. **Manual alternative:** give the field an `.id(id)` and return `iced::widget::text_input::focus(id)` from the `update` arm that opens the surface. Either way, focus on the **opening transition only** - a toggle-shut or a re-entry while the field is already visible must not re-focus, or it steals the caret position mid-type. Do NOT set `focus_on_mount` on an always-visible field: it grabs focus at startup. |
 | `otp`, `one time code`, `pin entry`, `verification code`, `2fa code`, `input otp` | [`input_otp`](../crates/enzui-widgets/src/input_otp.rs) - a segmented one-time-code / PIN entry. |
 | `chip input`, `tag input`, `tags field`, `recipients field`, `keyword entry`, `multi value input`, `comma separated input` | [`chip_input`](../crates/enzui-widgets/src/chip_input.rs) - `enz_chip_input(chips, draft, on_event)` with [`chip_input::apply_chip_event`]: Enter or a separator (comma by default, typed or pasted) turns the draft into a chip once, Backspace in an empty focused draft removes the last chip, and each chip has a remove button named `Remove <chip>`. Chips wrap inside text-field chrome; the field is a `Group` named by `label`. |
+| `open with`, `app chooser`, `choose an application`, `default app picker`, `installed apps list`, `other application` | [`app_chooser`](../crates/enzui-widgets/src/app_chooser.rs) - `enz_app_chooser(id, &state, on_event)`: a search field that keeps the keyboard and one list, first the apps that open the file, then in a search every other installed app under its own heading. [`app_chooser::AppChooserState::update`](../crates/enzui-widgets/src/app_chooser.rs) returns the ID of the app to open on Enter or a double click. Host it in a [`task_dialog`](../crates/enzui-widgets/src/task_dialog.rs). |
 | `token field`, `name template`, `rename pattern`, `placeholder in text`, `text with tokens`, `custom name format`, `insert variable` | [`token_field`](../crates/enzui-widgets/src/token_field.rs) - `enz_token_field(id, value, describe, on_event)` edits a [`token_field::TokenText`]: text with tokens before, between and after it. Hand every event to [`token_field::TokenText::update`](../crates/enzui-widgets/src/token_field.rs); [`insert`](../crates/enzui-widgets/src/token_field.rs) puts a token at the caret and [`expand`](../crates/enzui-widgets/src/token_field.rs) writes the whole text. For a list of short values, use [`chip_input`](../crates/enzui-widgets/src/chip_input.rs). |
 | `emoji picker`, `emoji chooser`, `insert emoji`, `emoji keyboard`, `emoji search`, `recent emoji`, `smiley picker`, `emoji shortcode` | [`emoji_picker`](../crates/enzui-widgets/src/emoji_picker.rs) - `enz_emoji_picker(query, category, recents, on_event)` (feature `emoji-picker`): a search field (name words and `:shortcode:`, Enter picks the first match), category tabs and a grid of emoji buttons named by their Unicode names; `EmojiRecents` keeps the recently picked ones for the Recent tab. Emoji newer than Unicode 15.0 are left out unless `.newest_unicode(..)` says the fonts have them. |
 | `font chooser`, `font picker`, `font dialog`, `choose a font`, `font family list`, `font selector`, `typeface picker`, `installed fonts` | [`font_chooser`](../crates/enzui-widgets/src/font_chooser.rs) - `enz_font_chooser(&state, &choice, on_event)`: a search field and a virtualised list of the installed families (each drawn in its own font), the chosen family's styles, a size stepper and a preview; `FontChooserState::apply` folds the events into the state and the `FontChoice`, whose `font()` is the `iced::Font`. `FontChooserState::monospace_only(true)` lists fixed-width families for an editor or terminal. |
@@ -556,7 +557,7 @@ provide. Each row links the available siblings and explains when to use them.
 
 - [Text and typography](#text-and-typography) - 21 widgets
 - [Buttons and actions](#buttons-and-actions) - 12 widgets
-- [Text input and forms](#text-input-and-forms) - 31 widgets
+- [Text input and forms](#text-input-and-forms) - 32 widgets
 - [Selection and pickers](#selection-and-pickers) - 12 widgets
 - [Navigation and app shell](#navigation-and-app-shell) - 31 widgets
 - [Layout and spacing](#layout-and-spacing) - 17 widgets
@@ -652,6 +653,7 @@ rows do not each hand-roll it.
 | [`input_otp`](../crates/enzui-widgets/src/input_otp.rs) | segmented one-time-code / PIN entry; narrow hosts compress cells and gaps while keeping the complete code visible and retaining field height. | `enz_input_otp`, `EnzInputOtp` |
 | [`stepper`](../crates/enzui-widgets/src/stepper.rs) | bounded integer or decimal spinbox with ± buttons. | `enz_stepper`, `enz_stepper_u32`, `EnzStepper` |
 | [`chip_input`](../crates/enzui-widgets/src/chip_input.rs) | a text field that turns typed or pasted text into removable chips (tags, recipients). | `enz_chip_input`, `EnzChipInput` |
+| [`app_chooser`](../crates/enzui-widgets/src/app_chooser.rs) | the list of an Open With dialog: apps that open the file, and a search through every installed app. | `app_chooser::enz_app_chooser`, `app_chooser::EnzAppChooser` |
 | [`token_field`](../crates/enzui-widgets/src/token_field.rs) | a text field whose text holds removable tokens (a file name with a number in it). | `enz_token_field`, `EnzTokenField` |
 | [`emoji_picker`](../crates/enzui-widgets/src/emoji_picker.rs) | an emoji chooser with search by name and shortcode, category tabs and recently used emoji (feature `emoji-picker`). | `emoji_picker::enz_emoji_picker`, `emoji_picker::EnzEmojiPicker` |
 | [`font_chooser`](../crates/enzui-widgets/src/font_chooser.rs) | the installed font families (each name in its own font), their styles, a size and a live preview. | `font_chooser::enz_font_chooser`, `font_chooser::EnzFontChooser` |
@@ -983,7 +985,7 @@ not.
 
 ## What is not on this page
 
-The crate declares 323 `pub mod`s; 248 of them are tier 1 and listed
+The crate declares 324 `pub mod`s; 249 of them are tier 1 and listed
 above. The remainder are **internal-composition** modules (public only so
 widgets in this crate and the probe can compose them) and **audit/probe**
 modules (they power the test and A/B harness). Both lists, and the reason

@@ -1518,6 +1518,14 @@ pub fn overlay_scrollbar_style_over(
     scrollbar_style(theme, status, backdrop, false)
 }
 
+/// [`EnzScrollView::always_show_scrollbar`] for a scrollable built elsewhere.
+pub(crate) fn persistent_scrollbar_style(
+    theme: &iced::Theme,
+    status: iced::widget::scrollable::Status,
+) -> iced::widget::scrollable::Style {
+    scrollbar_style(theme, status, None, true)
+}
+
 fn scrollbar_style(
     theme: &iced::Theme,
     status: iced::widget::scrollable::Status,

@@ -591,7 +591,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(source) = icon_source {
             row = row.icon_source(source);
         } else if let Some(icon) = entry.icon_name() {
-            row = row.icon(icon.to_owned());
+            row = row.icon_source(icon_named(icon));
         }
         if let Some(color) = entry.icon_tint_color() {
             row = row.icon_tint(color);
@@ -630,7 +630,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(source) = item.icon_source.clone() {
             row = row.icon_source(source);
         } else if let Some(icon) = entry.icon_name() {
-            row = row.icon(icon.to_owned());
+            row = row.icon_source(icon_named(icon));
         }
         if let Some(shortcut) = entry.shortcut_hint() {
             row = row.trailing(shortcut.to_owned());
@@ -1103,4 +1103,13 @@ fn through_pass_throughs(
         tree = &tree.children[index];
     }
     (layout, tree)
+}
+// An absolute path names an image file; see `ContextMenuItem::icon_file`.
+fn icon_named(icon: &str) -> crate::icon::IconSource {
+    let path = std::path::Path::new(icon);
+    if path.is_absolute() {
+        crate::icon::IconSource::from_file(path)
+    } else {
+        icon.into()
+    }
 }

@@ -580,6 +580,17 @@ pub enum IconSource {
 }
 
 impl IconSource {
+    /// An icon in a file, such as an installed app's: an SVG in its own
+    /// colours, or a raster image.
+    #[must_use]
+    pub fn from_file(path: &std::path::Path) -> Self {
+        if path.extension().is_some_and(|extension| extension == "svg") {
+            Self::Svg(svg::Handle::from_path(path))
+        } else {
+            Self::Image(iced_image::Handle::from_path(path))
+        }
+    }
+
     /// Whether the source is a bundled Lucide name (`.icon("save")` shape).
     #[must_use]
     pub fn is_bundled(&self) -> bool {

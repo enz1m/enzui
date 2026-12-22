@@ -150,6 +150,7 @@ enum Message {
     Tags(enzui_widgets::chip_input::ChipInputEvent),
     FileName(enzui_widgets::token_field::TokenFieldEvent),
     AddToken(&'static str),
+    AppChooser(enzui_widgets::app_chooser::AppChooserEvent),
     Time(enzui_widgets::time_picker::TimePickerEvent),
     Notes(enzui_widgets::rich_edit::RichEditAction),
     Tab(usize),
@@ -228,6 +229,7 @@ struct Gallery {
     tags: Vec<String>,
     tag_draft: String,
     file_name: enzui_widgets::token_field::TokenText<&'static str>,
+    apps: enzui_widgets::app_chooser::AppChooserState,
     time: enzui_core::time_of_day::TimeOfDay,
     time_draft: String,
     time_open: bool,
@@ -525,6 +527,7 @@ impl Gallery {
             tags: vec!["rust".to_owned(), "linux".to_owned()],
             tag_draft: String::new(),
             file_name: enzui_widgets::token_field::TokenText::from_token("Old name"),
+            apps: pages::input::sample_apps(),
             time: enzui_core::time_of_day::TimeOfDay::hm(9, 30).expect("time"),
             time_draft: String::from("09:30"),
             time_open: false,
@@ -850,6 +853,7 @@ impl Gallery {
                 let _ = self.file_name.insert(token);
                 return self.file_name.focus("gallery-file-name");
             }
+            Message::AppChooser(event) => return self.apps.update(event, "gallery-apps").1,
             Message::Notes(action) => {
                 let _ = self.notes.update(action);
             }
