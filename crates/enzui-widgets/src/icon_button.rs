@@ -193,7 +193,6 @@ pub(crate) fn chip_paint(p: &Palette, pins: &ChipPins) -> IconButtonPaint {
 /// onto an inner container, so the button quad paints no fill and the focus
 /// ring's contrast is resolved against what it actually overlaps.
 pub(crate) fn leaf_style(
-    theme: &iced::Theme,
     paint: IconButtonPaint,
     status: FocusStatus,
     active: bool,
@@ -207,15 +206,10 @@ pub(crate) fn leaf_style(
     } else {
         state.fill
     };
-    let border = if matches!(status, FocusStatus::Focused) {
-        // Ring contrast is checked against the fill it is painted over.
-        crate::focus_button::icon_action_focus_ring(theme, bg, radius)
-    } else {
-        Border {
-            color: Color::TRANSPARENT,
-            width: 0.0,
-            radius: radius.into(),
-        }
+    let border = Border {
+        color: Color::TRANSPARENT,
+        width: 0.0,
+        radius: radius.into(),
     };
     ButtonStyle {
         background: Some(Background::Color(bg)),
@@ -485,20 +479,21 @@ fn build_with_activation<'a, Message: Clone + 'a>(
         }
         button = button.id(id);
     }
-    let button = button.style_focus(move |theme: &iced::Theme, status: FocusStatus| {
-        status_cell.set(status);
-        leaf_style(
-            theme,
-            style.paint(theme),
-            status,
-            toggled_on,
-            enabled,
-            radius,
-            // Build-time value: a builder-overridden inset leaves `0.0` in the
-            // resolved set, and re-reading it would paint the fill twice.
-            inset_fill,
-        )
-    });
+    let button = button.outset_focus_ring(true).style_focus(
+        move |theme: &iced::Theme, status: FocusStatus| {
+            status_cell.set(status);
+            leaf_style(
+                style.paint(theme),
+                status,
+                toggled_on,
+                enabled,
+                radius,
+                // Build-time value: a builder-overridden inset leaves `0.0` in the
+                // resolved set, and re-reading it would paint the fill twice.
+                inset_fill,
+            )
+        },
+    );
 
     // Fixed height (not `Fill`) keeps the hit rect deterministic inside a
     // `Shrink` parent.

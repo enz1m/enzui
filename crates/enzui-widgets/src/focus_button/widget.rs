@@ -603,6 +603,27 @@ where
             };
             if ring_bounds.width > 0.0 && ring_bounds.height > 0.0 {
                 renderer.with_layer(ring_bounds, |renderer| {
+                    if let Some(color) = theme.enz_focus_ring_inner_color(ring.color) {
+                        // Starts under the ring, so no fill shows between them.
+                        let under = ring.width / 2.0;
+                        let inner = |corner: f32| (corner - under).max(0.0);
+                        paint_focus_ring(
+                            renderer,
+                            ring_bounds,
+                            FocusRingQuad {
+                                ink: color,
+                                width: under + 1.0,
+                                radius: iced::border::Radius {
+                                    top_left: inner(ring.radius.top_left),
+                                    top_right: inner(ring.radius.top_right),
+                                    bottom_right: inner(ring.radius.bottom_right),
+                                    bottom_left: inner(ring.radius.bottom_left),
+                                },
+                                outset: -under,
+                                snap: style.snap,
+                            },
+                        );
+                    }
                     renderer.fill_quad(
                         renderer::Quad {
                             bounds: ring_bounds,

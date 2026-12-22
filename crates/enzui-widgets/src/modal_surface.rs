@@ -601,14 +601,10 @@ pub(crate) fn build_close_button<'a, Message: Clone + 'a>(
                 FocusStatus::Pressed => p.overlay_pressed(),
                 _ => Color::TRANSPARENT,
             };
-            let border = if matches!(status, FocusStatus::Focused) {
-                crate::focus_button::icon_action_focus_ring(theme, bg, radius)
-            } else {
-                Border {
-                    color: Color::TRANSPARENT,
-                    width: 0.0,
-                    radius: radius.into(),
-                }
+            let border = Border {
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: radius.into(),
             };
             iced::widget::button::Style {
                 background: Some(Background::Color(bg)),
@@ -619,6 +615,7 @@ pub(crate) fn build_close_button<'a, Message: Clone + 'a>(
     };
 
     crate::focus_button::focus_button_maybe_with(inner, Some(dismiss))
+        .outset_focus_ring(true)
         .style_focus(style_fn)
         .semantics(semantics)
         .id(btn_id)
