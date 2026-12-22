@@ -638,7 +638,11 @@ fn narrow_breakpoint(tokens: BannerTokens, has_icon: bool) -> f32 {
     } else {
         0.0
     };
-    tokens.padding_x * 2.0 + glyph + MIN_TEXT + DISMISS_GAP + DISMISS_SIZE
+    tokens.padding_x * 2.0
+        + glyph
+        + MIN_TEXT
+        + DISMISS_GAP
+        + enzui_theme::text_scale::ui_px(DISMISS_SIZE)
 }
 
 /// Build the exact trailing control row used both for rendering and intrinsic

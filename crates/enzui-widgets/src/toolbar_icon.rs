@@ -104,9 +104,9 @@ impl ToolbarIconVariant {
 
 /// Shared geometry authority for the titlebar row's icon-only affordances:
 /// collapsed search trigger, toolbar actions, sidebar disclosure, window
-/// controls. Preferred box + glyph size derive here; the a11y hit-target
-/// floor applies afterwards ([`effective_control_size`](Self::effective_control_size)),
-/// keeping row size separate from target minimum.
+/// controls. The fields hold the sizes at 100% text; the `effective_*` sizes
+/// grow with the text size, and the control also keeps the a11y hit-target
+/// floor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TitlebarAffordanceTokens {
     /// Preferred square control-box side before the hit-target floor.
@@ -126,12 +126,25 @@ impl TitlebarAffordanceTokens {
         slot_height: 32.0,
     };
 
-    /// Preferred size against the global interaction floor: larger visual
-    /// wins; the floor never becomes glyph size nor changes row geometry.
+    /// Control size at the current text size, against the global interaction
+    /// floor: larger visual wins; the floor never becomes glyph size nor
+    /// changes row geometry.
     #[must_use]
     pub fn effective_control_size(self) -> f32 {
-        self.control_size
+        enzui_theme::text_scale::ui_px(self.control_size)
             .max(enzui_theme::SizingTokens::default().min_hit_target)
+    }
+
+    /// Glyph size at the current text size.
+    #[must_use]
+    pub fn effective_glyph_size(self) -> f32 {
+        enzui_theme::text_scale::ui_px(self.glyph_size)
+    }
+
+    /// Slot height at the current text size.
+    #[must_use]
+    pub fn effective_slot_height(self) -> f32 {
+        enzui_theme::text_scale::ui_px(self.slot_height)
     }
 
     /// Height of a field or switcher in the titlebar row: its own height, but
@@ -242,11 +255,10 @@ impl ToolbarIconTokens {
             // behaviour every caller depends on.
             hover_fill_inset: 0.0,
             pressed_background: p.overlay_pressed(),
-            // One geometry authority; consumers apply the hit-target floor
-            // after this preferred size.
-            button_size: geometry.control_size,
-            slot_height: geometry.slot_height,
-            icon_size: geometry.glyph_size,
+            // One geometry authority, at the current text size.
+            button_size: geometry.effective_control_size(),
+            slot_height: geometry.effective_slot_height(),
+            icon_size: geometry.effective_glyph_size(),
             // Dedicated focus-ring token, matching the shared
             // `ButtonTokens::focus_ring` / `focus_ring_width` convention.
             focus_ring: p.focus_ring,
@@ -275,9 +287,11 @@ impl ToolbarIconTokens {
         use enzui_core::metrics::FiniteNonNeg;
         let geometry = TitlebarAffordanceTokens::DEFAULT;
         Self {
-            button_size: FiniteNonNeg::new_or(self.button_size, geometry.control_size).get(),
-            slot_height: FiniteNonNeg::new_or(self.slot_height, geometry.slot_height).get(),
-            icon_size: FiniteNonNeg::new_or(self.icon_size, geometry.glyph_size).get(),
+            button_size: FiniteNonNeg::new_or(self.button_size, geometry.effective_control_size())
+                .get(),
+            slot_height: FiniteNonNeg::new_or(self.slot_height, geometry.effective_slot_height())
+                .get(),
+            icon_size: FiniteNonNeg::new_or(self.icon_size, geometry.effective_glyph_size()).get(),
             focus_ring_width: FiniteNonNeg::new_or(self.focus_ring_width, 2.0).get(),
             // Zero inset is legitimate (the default no-op): preserve like the
             // other geometry; garbage falls back to `0.0`.
@@ -379,10 +393,14 @@ impl<'a, Message: Clone + 'a> EnzToolbarIcon<'a, Message> {
 
     /// Set the control's box and glyph size without pinning its colours
     /// (full [`ToolbarIconTokens`] would freeze them to one palette). A dense
-    /// surface such as a toast closes with a 24 px control. Non-finite or
-    /// negative sizes keep the default.
+    /// surface such as a toast closes with a 24 px control. Both are sizes at
+    /// 100% text and grow with the text size. Non-finite or negative sizes
+    /// keep the default.
     pub fn size(mut self, control: f32, glyph: f32) -> Self {
-        self.size_override = Some((control, glyph));
+        self.size_override = Some((
+            enzui_theme::text_scale::ui_px(control),
+            enzui_theme::text_scale::ui_px(glyph),
+        ));
         self
     }
 

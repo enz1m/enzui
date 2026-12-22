@@ -38,7 +38,7 @@ use iced::{Background, Border, Color, Element, Padding};
 pub const TRIGGER_RADIUS: f32 = 6.0;
 /// Default horizontal padding in logical pixels; Quiet uses its size tier instead.
 pub const TRIGGER_PADDING_X: f32 = 14.0;
-/// Chevron glyph size.
+/// Chevron glyph size at 100% text.
 pub const CHEVRON_ICON_SIZE: f32 = 10.0;
 /// Gap between the trigger and the popup. Placement accounts for the
 /// trigger height, so this value is the gap on its own.
@@ -47,7 +47,7 @@ pub const POPUP_GAP: f32 = 4.0;
 /// Default empty-label trigger icon, overridable with [`EnzMenuButton::trigger_icon`].
 pub const ICON_ONLY_TRIGGER_ICON: &str = "ellipsis-vertical";
 
-/// Empty-label trigger glyph size in logical pixels; Toolbar uses its own icon sizing.
+/// Empty-label trigger glyph size in logical pixels at 100% text; Toolbar uses its own icon sizing.
 pub const ICON_ONLY_TRIGGER_SIZE: f32 = 16.0;
 
 /// Events for the application to apply to its owned model and state.
@@ -321,7 +321,7 @@ pub fn enz_menu_button<'a, Message: Clone + 'a>(
         height: 30.0,
         radius: TRIGGER_RADIUS,
         radius_pinned: false,
-        arrow_width: 26.0,
+        arrow_width: enzui_theme::text_scale::ui_px(26.0),
         label_size: enzui_theme::text_scale::ui_px(13.0),
         popup_width: None,
         side: Side::Bottom,
@@ -794,7 +794,7 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
         let arrow_width = self.arrow_width;
 
         let chevron = crate::icon::enz_icon("navigation.down")
-            .size(CHEVRON_ICON_SIZE)
+            .size(enzui_theme::text_scale::ui_px(CHEVRON_ICON_SIZE))
             .tint_resolved(move |theme: &iced::Theme| {
                 let t = resolve(theme);
                 if menu_live {
@@ -981,7 +981,9 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
                     iced::widget::Stack::new()
                         .push(
                             container(menu_label)
-                                .padding(Padding::ZERO.right(8.0 + CHEVRON_ICON_SIZE)),
+                                .padding(Padding::ZERO.right(
+                                    8.0 + enzui_theme::text_scale::ui_px(CHEVRON_ICON_SIZE),
+                                )),
                         )
                         .push(
                             container(chevron.into_element::<Message>())
@@ -1014,7 +1016,7 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
             btn.into()
         } else {
             let icon_el = crate::icon::enz_icon(&icon_only_trigger)
-                .size(ICON_ONLY_TRIGGER_SIZE)
+                .size(enzui_theme::text_scale::ui_px(ICON_ONLY_TRIGGER_SIZE))
                 .tint_resolved(move |theme: &iced::Theme| {
                     let t = resolve(theme);
                     if menu_live {

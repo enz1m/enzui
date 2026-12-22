@@ -1121,7 +1121,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         let trailing: Option<Element<'a, Message>> = Some(
             Space::new()
                 .width(Length::Fixed(
-                    crate::modal_surface::CLOSE_CONTROL_SIZE
+                    crate::modal_surface::close_control_size()
                         + crate::modal_surface::close_inset(surface_radius),
                 ))
                 .into(),
@@ -1376,7 +1376,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
                 // As tall as the close button, so a header starting at the
                 // close button's inset shares its centre line.
                 let header = container(r)
-                    .height(Length::Fixed(crate::modal_surface::CLOSE_CONTROL_SIZE))
+                    .height(Length::Fixed(crate::modal_surface::close_control_size()))
                     .align_y(iced::alignment::Vertical::Center);
                 (pad_header(header.into()), None)
             };
@@ -1878,7 +1878,7 @@ fn page_rows<'a, Message: Clone + 'a>(
                     "navigation.forward",
                     enzui_core::placement::resolve_direction(None),
                 )
-                .size(14.0),
+                .size(enzui_theme::text_scale::ui_px(14.0)),
             );
         }
         if !p.icon.is_empty() {

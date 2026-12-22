@@ -1228,7 +1228,7 @@ where
             // inline field prefix. Read the existing icon-scale authority
             // directly; `tokens.icon_size` remains the field-size ladder used
             // by the expanded prefix and usability probe.
-            .size(crate::icon::DEFAULT_ICON_SIZE)
+            .size(crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size())
             .tint_resolved({
                 let palette = responsive_palette.clone();
                 move |theme| {

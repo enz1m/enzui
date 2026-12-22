@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `app_shell::titlebar_island_actions_width`, the width of the icon buttons that fit on a titlebar island.
+- Grow toolbar icons, the sidebar button, window controls and close buttons with the desktop text size, and the arrows of menu buttons and tree rows and the small icons in date, password and chip fields. `EnzToolbarIcon::size` takes sizes at 100% text. `window_controls::default_control_size`, `window_control_button::default_control_size`, `default_icon_size`, `modal_surface::close_control_size` and `close_icon_size` replace the constants of the same names.
 - Grow the icon and the arrow of an expander, the arrow of a disclosure row and the icon of a toast with the desktop text size, as buttons and sidebar rows do.
 - Let a title row grow with the desktop text size, so a field in it keeps its distance from the window edge. `title_bar::titlebar_height` gives the height.
 - Show no tooltip on the Close, Minimize and Maximize buttons of a window. Their accessible names stay, and `EnzWindowControls::tooltips` turns the tooltips on.

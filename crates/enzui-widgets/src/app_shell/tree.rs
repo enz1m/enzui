@@ -14,9 +14,27 @@ struct SidebarPanePresentation {
 const ISLAND_INSET: f32 = 4.0;
 /// The narrow drawer's lift off the dimmed window under it.
 const DRAWER_ELEVATION: u8 = 4;
-pub(crate) const ISLAND_HEIGHT: f32 =
-    crate::window_controls::DEFAULT_CONTROL_SIZE + 2.0 * ISLAND_INSET;
 pub(crate) const ISLAND_MARGIN: f32 = 8.0;
+
+pub(crate) fn island_height() -> f32 {
+    crate::window_controls::default_control_size() + 2.0 * ISLAND_INSET
+}
+
+/// The width of `slots` icon buttons on a titlebar island, `gap` apart, or of
+/// as many whole ones as fit, at least two.
+///
+/// The island shares a titlebar `titlebar_width` wide with the titlebar's
+/// content, half each when both want more. A folding action bar as wide as
+/// its half would leave the rest of an icon's place empty.
+#[must_use]
+pub fn titlebar_island_actions_width(titlebar_width: f32, slots: usize, gap: f32) -> f32 {
+    let control = crate::window_controls::default_control_size();
+    let row = |slots: usize| slots as f32 * control + slots.saturating_sub(1) as f32 * gap;
+    // The close button, the insets around it and the margins outside.
+    let room = titlebar_width / 2.0 - control - 3.0 * ISLAND_INSET - 2.0 * ISLAND_MARGIN;
+    let whole = ((room + gap) / (control + gap)).floor().max(2.0) as usize;
+    row(slots.min(whole))
+}
 
 impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     // Raw public token fields bypass setters; normalize before constructing layout.
@@ -766,7 +784,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             Some(controls) => {
                 let trailing = crate::window_controls::trailing_inset_for_square_corner(
                     self.tokens_normalized().titlebar_height,
-                    crate::window_controls::DEFAULT_CONTROL_SIZE,
+                    crate::window_controls::default_control_size(),
                 );
                 // The desktop's button layout decides the side, at the start
                 // or the end of the writing direction, as in a titlebar.
@@ -813,7 +831,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         body: Element<'a, Message>,
         style: enzui_theme::MaterialStyle,
     ) -> Element<'a, Message> {
-        let height = ISLAND_HEIGHT;
+        let height = island_height();
         let mut cluster = row![]
             .spacing(ISLAND_INSET)
             .align_y(iced::Alignment::Center);

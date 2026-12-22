@@ -108,6 +108,7 @@ pub use builder::*;
 pub use geometry::*;
 pub use presets::*;
 pub use toggle_assert::*;
+pub use tree::titlebar_island_actions_width;
 pub(crate) use widget::*;
 #[doc(hidden)]
 pub use widget::{MotionLayoutRoute, motion_layout_route};

@@ -41,7 +41,7 @@ pub struct SecureFieldTokens {
 impl Default for SecureFieldTokens {
     fn default() -> Self {
         Self {
-            eye_icon_size: 14.0,
+            eye_icon_size: enzui_theme::text_scale::ui_px(14.0),
             eye_inset: 8.0,
         }
     }

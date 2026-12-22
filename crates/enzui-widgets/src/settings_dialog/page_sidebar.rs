@@ -51,7 +51,7 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         let radius = self.surface_radius;
         let border = self.surface_border_width;
         let top = crate::modal_surface::close_inset(radius);
-        let header_height = crate::modal_surface::CLOSE_CONTROL_SIZE;
+        let header_height = crate::modal_surface::close_control_size();
         let spacing = enzui_theme::text_scale::ui_px(self.content_spacing);
         let rtl = enzui_core::placement::resolve_direction(None)
             == enzui_core::placement::Direction::RightToLeft;

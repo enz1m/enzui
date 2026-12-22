@@ -58,16 +58,16 @@ pub const CELL_RADIUS: f32 = 6.0;
 /// Corner radius of the calendar surface in pixels.
 pub const SURFACE_RADIUS: f32 = 10.0;
 
-/// Header navigation control height in pixels.
+/// Header navigation control height in pixels at 100% text.
 pub const NAV_SIZE: f32 = 26.0;
 
-/// Half the header control height, in pixels.
+/// Half the header control height in pixels, at the current text size.
 #[must_use]
-pub const fn nav_pill_radius() -> f32 {
-    NAV_SIZE / 2.0
+pub fn nav_pill_radius() -> f32 {
+    enzui_theme::text_scale::ui_px(NAV_SIZE) / 2.0
 }
 
-/// Chevron glyph size in pixels.
+/// Chevron glyph size in pixels at 100% text.
 pub const NAV_ICON_SIZE: f32 = 14.0;
 
 /// Maximum marker-dot diameter in pixels; the enclosing day is the hit target.
@@ -878,7 +878,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
         let title = focus_button_maybe_with(
             container(title)
                 .center_x(Length::Fill)
-                .center_y(NAV_SIZE)
+                .center_y(enzui_theme::text_scale::ui_px(NAV_SIZE))
                 .padding(Padding::from([0.0, 6.0])),
             title_message,
         )
@@ -907,7 +907,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             let on_event = std::rc::Rc::clone(&self.on_event);
             let available = self.enabled && self.controller.can_page_months(months);
             let glyph = crate::icon::enz_icon(icon)
-                .size(NAV_ICON_SIZE)
+                .size(enzui_theme::text_scale::ui_px(NAV_ICON_SIZE))
                 .tint_resolved({
                     let resolve = std::rc::Rc::clone(&resolve);
                     move |theme: &iced::Theme| {
@@ -931,10 +931,10 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             );
             focus_button_maybe_with(
                 container(glyph.into_element::<Message>())
-                    .width(NAV_SIZE)
-                    .height(NAV_SIZE)
-                    .center_x(NAV_SIZE)
-                    .center_y(NAV_SIZE),
+                    .width(enzui_theme::text_scale::ui_px(NAV_SIZE))
+                    .height(enzui_theme::text_scale::ui_px(NAV_SIZE))
+                    .center_x(enzui_theme::text_scale::ui_px(NAV_SIZE))
+                    .center_y(enzui_theme::text_scale::ui_px(NAV_SIZE)),
                 message,
             )
             .id(id)
@@ -966,7 +966,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                 container(title)
                     .width(Length::Fill)
                     .center_x(Length::Fill)
-                    .center_y(NAV_SIZE),
+                    .center_y(enzui_theme::text_scale::ui_px(NAV_SIZE)),
                 right_arrow,
             ]
             .align_y(iced::Alignment::Center),
@@ -987,7 +987,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             let target = self.controller.year_step_target(delta);
             let available = self.enabled && target.is_some();
             let glyph = crate::icon::enz_icon(icon)
-                .size(NAV_ICON_SIZE)
+                .size(enzui_theme::text_scale::ui_px(NAV_ICON_SIZE))
                 .tint_resolved({
                     let resolve = std::rc::Rc::clone(&resolve);
                     move |theme: &iced::Theme| {
@@ -1008,10 +1008,10 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             );
             focus_button_maybe_with(
                 container(glyph.into_element::<Message>())
-                    .width(NAV_SIZE)
-                    .height(NAV_SIZE)
-                    .center_x(NAV_SIZE)
-                    .center_y(NAV_SIZE),
+                    .width(enzui_theme::text_scale::ui_px(NAV_SIZE))
+                    .height(enzui_theme::text_scale::ui_px(NAV_SIZE))
+                    .center_x(enzui_theme::text_scale::ui_px(NAV_SIZE))
+                    .center_y(enzui_theme::text_scale::ui_px(NAV_SIZE)),
                 message,
             )
             .id(id)
@@ -1062,7 +1062,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                 container(year_label)
                     .width(Length::Fill)
                     .center_x(Length::Fill)
-                    .center_y(NAV_SIZE),
+                    .center_y(enzui_theme::text_scale::ui_px(NAV_SIZE)),
                 year_step(1, NAV_ICON_NEXT),
             ]
             .align_y(iced::Alignment::Center),

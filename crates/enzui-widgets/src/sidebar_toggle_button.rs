@@ -81,7 +81,7 @@ pub struct EnzSidebarToggleButton<'a, Message> {
 }
 
 /// Construct the button with a required press message. Defaults: 28px button,
-/// 16px icon, localized tooltip and label, theme-resolved colours.
+/// 16px icon at 100% text, localized tooltip and label, theme-resolved colours.
 pub fn enz_sidebar_toggle_button<Message>(
     on_press: Message,
 ) -> EnzSidebarToggleButton<'static, Message> {
@@ -92,7 +92,7 @@ pub fn enz_sidebar_toggle_button<Message>(
         tooltip_delay: None,
         icon: DEFAULT_ICON.into(),
         button_size: geometry.effective_control_size(),
-        icon_size: geometry.glyph_size,
+        icon_size: geometry.effective_glyph_size(),
         icon_color: None,
         hover_foreground: None,
         background: None,
@@ -145,7 +145,7 @@ impl<'a, Message: Clone + 'a> EnzSidebarToggleButton<'a, Message> {
     pub fn icon_size(mut self, s: f32) -> Self {
         self.icon_size = enzui_core::metrics::FinitePositive::new_or(
             s,
-            crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.glyph_size,
+            crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size(),
         )
         .get();
         self

@@ -1,7 +1,7 @@
 //! Align document tabs with titlebar window controls using a shared height.
 //!
 //! [`enz_titlebar_document_tab`] bounds the tab to
-//! [`window_controls::DEFAULT_CONTROL_SIZE`] and centers it vertically in its slot.
+//! [`window_controls::default_control_size`] and centers it vertically in its slot.
 //! The slot must itself be centered in the titlebar band for the tab and controls
 //! to share a centerline. The wrapper leaves the cell’s styling and event wiring intact.
 //!
@@ -30,7 +30,7 @@ pub fn enz_titlebar_document_tab<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     compose_titlebar_document_tab(
         cell,
-        window_controls::DEFAULT_CONTROL_SIZE,
+        window_controls::default_control_size(),
         TabWidthMode::Shrink,
         None,
         crate::tooltip::default_tooltip_delay(),
@@ -48,7 +48,7 @@ pub fn enz_titlebar_document_tab_fill<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     compose_titlebar_document_tab(
         cell,
-        window_controls::DEFAULT_CONTROL_SIZE,
+        window_controls::default_control_size(),
         TabWidthMode::Fill,
         None,
         crate::tooltip::default_tooltip_delay(),
@@ -64,7 +64,7 @@ pub(crate) fn described_titlebar_document_tab_fill<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     compose_titlebar_document_tab(
         cell,
-        window_controls::DEFAULT_CONTROL_SIZE,
+        window_controls::default_control_size(),
         TabWidthMode::Fill,
         description.cloned(),
         delay,
@@ -73,7 +73,7 @@ pub(crate) fn described_titlebar_document_tab_fill<'a, Message: Clone + 'a>(
 
 /// Center a content-sized tab using a custom control height in logical pixels.
 ///
-/// Negative, zero or non-finite heights use [`window_controls::DEFAULT_CONTROL_SIZE`].
+/// Negative, zero or non-finite heights use [`window_controls::default_control_size`].
 pub fn enz_titlebar_document_tab_with<'a, Message: Clone + 'a>(
     cell: EnzDocumentTab<'a, Message>,
     control_size: f32,
@@ -115,7 +115,7 @@ fn compose_titlebar_document_tab<'a, Message: Clone + 'a>(
     let control_size = if control_size.is_finite() && control_size > 0.0 {
         control_size
     } else {
-        window_controls::DEFAULT_CONTROL_SIZE
+        window_controls::default_control_size()
     };
     // Resolve the two layers' widths from the cell before it is consumed by
     // `into_element()`. The layers differ in fill mode (fixed outer, fill

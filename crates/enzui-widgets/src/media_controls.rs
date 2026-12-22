@@ -483,14 +483,15 @@ fn transport_icon<'a>(
 }
 
 // Transport hit targets retain their own size ladder independently of text buttons.
+// These are the sizes at 100% text; the toolbar icon grows them.
 fn transport_sizes(size: ButtonSize) -> ((f32, f32), (f32, f32)) {
-    let height = enzui_theme::text_scale::ui_px(match size {
+    let height = match size {
         ButtonSize::Xs => 22.0,
         ButtonSize::Sm => 26.0,
         ButtonSize::Md => 28.0,
         ButtonSize::Lg => 40.0,
         ButtonSize::Xl => 52.0,
-    });
+    };
     (
         (height + 6.0, (height * 0.66).round()),
         (height + 12.0, (height * 0.86).round()),
@@ -538,7 +539,9 @@ impl EnzMediaControls {
         };
         let mut extents = Vec::new();
         if self.playlist.is_none() {
-            extents.push(transport_sizes(self.transport_button_size).1.0);
+            extents.push(enzui_theme::text_scale::ui_px(
+                transport_sizes(self.transport_button_size).1.0,
+            ));
         }
         if self.time_display.shows_elapsed(self.snapshot.duration) {
             let duration = self
@@ -563,7 +566,9 @@ impl EnzMediaControls {
             )));
         }
         if should_show_audio(&self.snapshot) {
-            extents.push(transport_sizes(self.transport_button_size).0.0);
+            extents.push(enzui_theme::text_scale::ui_px(
+                transport_sizes(self.transport_button_size).0.0,
+            ));
             extents.push(48.0_f32.max(enz_text_measure_width(
                 &enzui_core::localization::text("enzui-media-controls-volume"),
                 typo,
@@ -573,7 +578,7 @@ impl EnzMediaControls {
             extents.iter().sum::<f32>() + 8.0 * extents.len().saturating_sub(1) as f32 + 16.0;
         let playlist = if self.playlist.is_some() {
             let ((icon, _), (play, _)) = transport_sizes(self.transport_button_size);
-            4.0 * icon + play + 4.0 * 12.0 + 16.0
+            enzui_theme::text_scale::ui_px(4.0 * icon + play) + 4.0 * 12.0 + 16.0
         } else {
             0.0
         };

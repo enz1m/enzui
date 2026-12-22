@@ -124,7 +124,7 @@ impl<'a, Message: Clone + 'a> EnzPropertiesDialog<'a, Message> {
             .into_element::<Message>();
         // Clear of the close button in the corner.
         let preview = container(preview)
-            .padding(Padding::ZERO.horizontal(crate::modal_surface::CLOSE_CONTROL_SIZE));
+            .padding(Padding::ZERO.horizontal(crate::modal_surface::close_control_size()));
         let mut name = column![
             enz_text(self.name)
                 .size(TextSize::Title3)

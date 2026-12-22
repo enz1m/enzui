@@ -23,13 +23,18 @@ pub const DEFAULT_ELEVATION: u8 = 4;
 // Close-affordance constants
 // ---------------------------------------------------------------------------
 
-/// Control diameter of the modal-surface close button (px). Matches
-/// [`window_control_button::DEFAULT_CONTROL_SIZE`](crate::window_control_button::DEFAULT_CONTROL_SIZE)
-/// — a familiar 28 px circle.
-pub const CLOSE_CONTROL_SIZE: f32 = 28.0;
+/// Control diameter of the modal-surface close button in px at the current
+/// text size, the same as a window control's: 28 at 100%.
+#[must_use]
+pub fn close_control_size() -> f32 {
+    crate::window_control_button::default_control_size()
+}
 
-/// Glyph size of the close button (px). `icon-sm` = 16 px.
-pub const CLOSE_ICON_SIZE: f32 = 16.0;
+/// Glyph size of the close button in px at the current text size: 16 at 100%.
+#[must_use]
+pub fn close_icon_size() -> f32 {
+    crate::window_control_button::default_icon_size()
+}
 
 /// Inset in px from the painted surface edge to the close button's bounding
 /// box at the default corner radius, matching the window close control's: a
@@ -43,7 +48,7 @@ pub const CLOSE_INSET: f32 = 8.0;
 /// than [`CLOSE_INSET`] nor further than 16 px.
 #[must_use]
 pub fn close_inset(radius: f32) -> f32 {
-    let concentric = radius - CLOSE_CONTROL_SIZE / 2.0;
+    let concentric = radius - close_control_size() / 2.0;
     if concentric.is_finite() {
         concentric.clamp(CLOSE_INSET, 16.0)
     } else {
@@ -146,11 +151,11 @@ impl ModalCloseTokens {
 /// query the geometry without building an element.
 pub fn close_button_geometry() -> crate::tokens::ButtonSizeTokens {
     crate::tokens::ButtonSizeTokens {
-        height: CLOSE_CONTROL_SIZE,
+        height: close_control_size(),
         padding_x: 0.0,
-        text_size: CLOSE_ICON_SIZE,
-        icon_size: CLOSE_ICON_SIZE,
-        radius: CLOSE_CONTROL_SIZE / 2.0,
+        text_size: close_icon_size(),
+        icon_size: close_icon_size(),
+        radius: close_control_size() / 2.0,
         gap: 0.0,
     }
 }
@@ -553,8 +558,8 @@ pub(crate) fn build_close_button<'a, Message: Clone + 'a>(
 
     let btn_id = id.unwrap_or_else(|| enzui_core::identity::derive_id(CLOSE_ID_PREFIX, "close"));
 
-    let control_size = CLOSE_CONTROL_SIZE;
-    let icon_size = CLOSE_ICON_SIZE;
+    let control_size = close_control_size();
+    let icon_size = close_icon_size();
     let radius = control_size / 2.0;
 
     // Shared status cell: the focus_button's style closure writes the live

@@ -574,7 +574,7 @@ where
 
         // ResponsiveSearch owns the compact control node; this icon is decorative.
         let compact_icon: Element<'a, Message> = crate::icon::enz_icon("action.search")
-            .size(crate::icon::DEFAULT_ICON_SIZE)
+            .size(crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size())
             .tint_resolved({
                 let palette = responsive_palette.clone();
                 move |theme| {

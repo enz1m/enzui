@@ -145,7 +145,7 @@ pub fn enz_group_box<'a, Message: 'a>(
         radius: DEFAULT_RADIUS,
         tone: CardTone::Sunken,
         bordered: false,
-        icon_size: DEFAULT_ICON_SIZE,
+        icon_size: enzui_theme::text_scale::ui_px(DEFAULT_ICON_SIZE),
         box_background: None,
         box_border: None,
         aria_label: None,

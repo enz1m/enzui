@@ -1818,9 +1818,8 @@ pub use modal_host::{
     ModalPresentation, ModalPresentationKey, enz_modal_host,
 };
 pub use modal_surface::{
-    CLOSE_CONTROL_SIZE, CLOSE_ICON_SIZE, CLOSE_INSET, EnzModalSurface, ModalCloseTokens,
-    ModalSurfaceTokens, close_button_geometry, close_button_tokens, concentric_radius,
-    enz_modal_surface,
+    CLOSE_INSET, EnzModalSurface, ModalCloseTokens, ModalSurfaceTokens, close_button_geometry,
+    close_button_tokens, close_control_size, close_icon_size, concentric_radius, enz_modal_surface,
 };
 pub use motion::{PresentationKey, RetainedPresentation};
 pub use navigation_outlet::{EnzNavigationOutlet, enz_navigation_outlet};

@@ -629,13 +629,13 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         };
         let mut tokens = base.with_flush_defaults(self.layout);
         if self.island_material.is_some() {
-            use super::tree::{ISLAND_HEIGHT, ISLAND_MARGIN};
+            use super::tree::{ISLAND_MARGIN, island_height};
             tokens.titlebar_height = tokens
                 .titlebar_height
-                .max(ISLAND_HEIGHT + 2.0 * ISLAND_MARGIN);
+                .max(island_height() + 2.0 * ISLAND_MARGIN);
             tokens.window_radius = tokens
                 .window_radius
-                .max(ISLAND_HEIGHT / 2.0 + ISLAND_MARGIN);
+                .max(island_height() / 2.0 + ISLAND_MARGIN);
         }
         tokens
     }

@@ -62,7 +62,7 @@ pub struct EnzTreeDisclosure<'a, Message> {
 
 /// Construct a disclosure chevron whose activation emits `on_toggle`.
 /// `expanded` selects the down (expanded) vs forward (collapsed) glyph.
-/// Defaults: 20px button, 36px row height, 10px icon, enabled, standalone
+/// Defaults at 100% text: 20px button, 36px row height, 10px icon; enabled, standalone
 /// (non-embedded).
 pub fn enz_tree_disclosure<'a, Message: Clone + 'a>(
     expanded: bool,
@@ -71,9 +71,9 @@ pub fn enz_tree_disclosure<'a, Message: Clone + 'a>(
     EnzTreeDisclosure {
         expanded,
         on_toggle: Some(Box::new(move || on_toggle.clone())),
-        button_size: 20.0, // icon-md
-        row_height: 36.0,  // list-row-height
-        icon_size: 10.0,   // icon-xxs
+        button_size: enzui_theme::text_scale::ui_px(20.0), // icon-md
+        row_height: enzui_theme::text_scale::ui_px(36.0),  // list-row-height
+        icon_size: enzui_theme::text_scale::ui_px(10.0),   // icon-xxs
         icon_color: None,
         enabled: true,
         aria_label_collapsed: enzui_core::localization::text("enzui-tree-disclosure-expand"),
@@ -100,9 +100,9 @@ pub fn enz_tree_disclosure_lazy<'a, Message: Clone + 'a>(
     EnzTreeDisclosure {
         expanded,
         on_toggle: None,
-        button_size: 20.0,
-        row_height: 36.0,
-        icon_size: 10.0,
+        button_size: enzui_theme::text_scale::ui_px(20.0),
+        row_height: enzui_theme::text_scale::ui_px(36.0),
+        icon_size: enzui_theme::text_scale::ui_px(10.0),
         icon_color: None,
         enabled: true,
         aria_label_collapsed: enzui_core::localization::text("enzui-tree-disclosure-expand"),

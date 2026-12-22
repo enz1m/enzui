@@ -117,7 +117,7 @@ pub fn enz_tree_view<Message: Clone>(items: Vec<EnzTreeItem>) -> EnzTreeView<'st
         tree_row_gap: crate::list_row_surface::DEFAULT_ROW_GAP,
         indent_width: INDENT_WIDTH,
         direction: None,
-        disclosure_size: DISCLOSURE_SIZE,
+        disclosure_size: enzui_theme::text_scale::ui_px(DISCLOSURE_SIZE),
         row_padding_x: ROW_PADDING_X,
         body_size: enzui_theme::text_scale::ui_px(BODY_SIZE),
         panel_radius: PANEL_RADIUS,

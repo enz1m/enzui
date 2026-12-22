@@ -156,8 +156,8 @@ pub fn enz_full_screen_overlay<'a, Message: Clone + 'a>(
         // `default_scrim_close_ink_meets_aa_over_any_content` pins that, so
         // lightening DEFAULT_SCRIM fails a test instead of shipping.
         close_color: Color::WHITE,
-        close_size: 36.0,
-        close_icon_size: CLOSE_ICON_SIZE,
+        close_size: enzui_theme::text_scale::ui_px(36.0),
+        close_icon_size: enzui_theme::text_scale::ui_px(CLOSE_ICON_SIZE),
         close_inset: 16.0,
         close_tokens: None,
         show_close_button: true,
@@ -198,7 +198,7 @@ pub const CONTENT_INK: Color = Color::WHITE;
 /// match the token's weight.
 pub const DEFAULT_SCRIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
-/// Default close-glyph size in logical pixels, independent of the hit target.
+/// Default close-glyph size in logical pixels at 100% text, independent of the hit target.
 pub const CLOSE_ICON_SIZE: f32 = 16.0;
 
 // The close control floats on a dark scrim in both themes.

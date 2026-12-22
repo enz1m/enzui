@@ -136,7 +136,7 @@ impl<'a, Message: Clone + 'a> EnzTaskDialog<'a, Message> {
         };
         // The title keeps clear of the close button; the rest runs below it.
         let close_room = if closable {
-            crate::modal_surface::CLOSE_CONTROL_SIZE
+            crate::modal_surface::close_control_size()
         } else {
             0.0
         };

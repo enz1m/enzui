@@ -269,21 +269,22 @@ fn chip_view<'a, Message: Clone + 'a>(
     if enabled {
         // A small filled circle with the cross inside, as mail recipient
         // tokens and input chips draw their remove action.
+        let remove_size = enzui_theme::text_scale::ui_px(REMOVE_SIZE);
         let remove = focus_button_maybe(
-            container(crate::icon::enz_icon("x").size(REMOVE_ICON))
-                .center_x(Length::Fixed(REMOVE_SIZE))
-                .center_y(Length::Fixed(REMOVE_SIZE)),
+            container(crate::icon::enz_icon("x").size(enzui_theme::text_scale::ui_px(REMOVE_ICON)))
+                .center_x(Length::Fixed(remove_size))
+                .center_y(Length::Fixed(remove_size)),
             Some(on_event(ChipInputEvent::Remove(index))),
         )
         .padding(0)
-        .width(Length::Fixed(REMOVE_SIZE))
-        .height(Length::Fixed(REMOVE_SIZE))
+        .width(Length::Fixed(remove_size))
+        .height(Length::Fixed(remove_size))
         .semantics(
             Semantics::new(Role::Button)
                 .label(enzui_core::localized!("enzui-chip-input-remove", "chip" => chip))
                 .default_action(),
         )
-        .style_focus(|theme: &iced::Theme, status: FocusStatus| {
+        .style_focus(move |theme: &iced::Theme, status: FocusStatus| {
             let palette = crate::theme_lookup::palette(theme);
             let active = matches!(status, FocusStatus::Hovered | FocusStatus::Pressed);
             iced::widget::button::Style {
@@ -308,7 +309,7 @@ fn chip_view<'a, Message: Clone + 'a>(
                     } else {
                         0.0
                     },
-                    radius: (REMOVE_SIZE / 2.0).into(),
+                    radius: (remove_size / 2.0).into(),
                 },
                 ..Default::default()
             }
