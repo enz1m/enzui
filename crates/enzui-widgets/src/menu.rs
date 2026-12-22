@@ -73,6 +73,7 @@ pub struct EnzMenuItem<'a, Message> {
     entry: MenuEntryModel,
     on_activate: ItemActivation<'a, Message>,
     icon_source: Option<crate::icon::IconSource>,
+    attention: Option<String>,
 }
 
 enum ItemActivation<'a, Message> {
@@ -122,6 +123,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
             entry: MenuEntryModel::command(key, label),
             on_activate: ItemActivation::Eager(on_activate),
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -131,6 +133,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
             entry: MenuEntryModel::separator(key),
             on_activate: ItemActivation::None,
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -145,6 +148,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
             entry: MenuEntryModel::submenu(key, label),
             on_activate: ItemActivation::Eager(on_activate),
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -159,6 +163,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
                 None => ItemActivation::None,
             },
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -177,6 +182,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
                 None => ItemActivation::None,
             },
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -223,6 +229,14 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
     #[must_use]
     pub fn icon_source(mut self, source: impl Into<crate::icon::IconSource>) -> Self {
         self.icon_source = Some(source.into());
+        self
+    }
+
+    /// Mark the row as wanting attention with a dot in the accent colour.
+    /// `reason` is spoken with the row and not shown.
+    #[must_use]
+    pub fn attention(mut self, reason: impl Into<String>) -> Self {
+        self.attention = Some(reason.into());
         self
     }
 
@@ -277,6 +291,7 @@ pub struct EnzMenu<'a, Message> {
     hug_max_width: f32,
     padding: f32,
     radius: f32,
+    inline: bool,
     material: Option<enzui_theme::MaterialStyle>,
     tokens: Option<MenuTokens>,
     row_tokens: Option<crate::menu_row::MenuRowTokens>,
@@ -302,6 +317,7 @@ pub fn enz_menu<'a, Message: 'a>() -> EnzMenu<'a, Message> {
         hug_max_width: text.apply_px(420.0),
         padding: 4.0,
         radius: enzui_theme::text_defaults::shape_radius(|s| s.popup),
+        inline: false,
         material: None,
         tokens: None,
         row_tokens: None,
@@ -355,6 +371,13 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
     /// built-in theme). Non-finite or negative input keeps the theme's.
     pub fn radius(mut self, r: f32) -> Self {
         self.radius = FiniteNonNeg::new_or(r, self.radius).get();
+        self
+    }
+    /// Lay the rows straight on the parent's surface, without a surface, border,
+    /// shadow or padding of their own. For a menu that is a page of a panel.
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
+        self.padding = 0.0;
         self
     }
     /// Put the menu on liquid glass of `style` (see [`crate::glass`]). Its
@@ -549,6 +572,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
             entry,
             on_activate,
             icon_source,
+            attention,
         } = item;
 
         if entry.kind() == EntryKind::Separator {
@@ -598,6 +622,9 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(color) = entry.icon_tint_color() {
             row = row.icon_tint(color);
         }
+        if let Some(reason) = attention {
+            row = row.attention(reason);
+        }
         if let Some(shortcut) = entry.shortcut_hint() {
             row = row.trailing(shortcut.to_owned());
         }
@@ -640,6 +667,9 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(description) = entry.description_text() {
             row = row.description(description.to_owned());
         }
+        if let Some(reason) = &item.attention {
+            row = row.attention(reason.clone());
+        }
         if entry.check_state().is_checkable() {
             row = row
                 .checkable(true)
@@ -655,6 +685,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         Message: Clone,
     {
         let radius = self.radius;
+        let inline = self.inline;
         let material = self.material;
         let pinned = self.tokens;
         // Only icons need the leading gutter: a checkmark draws in the
@@ -768,7 +799,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
             .padding(Padding::from(self.padding))
             .clip(true)
             .style(move |theme: &iced::Theme| {
-                if material.is_some() {
+                if inline || material.is_some() {
                     return container::Style::default();
                 }
                 let t = pinned.unwrap_or_else(|| {

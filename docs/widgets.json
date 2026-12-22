@@ -1939,7 +1939,7 @@
     "group": "Overlays, menus and dialogs",
     "summary": "the Settings preset over EnzModalHost: dialog → tabs → preference rows, arbitrary pane bodies.",
     "api": ["enz_settings_dialog", "enz_settings_presentation_for", "enz_settings_sheet_height", "EnzSettingsDialog"],
-    "keywords": ["adaptive settings", "compact settings", "dialog action bar", "hidden settings page rebuild", "lazy settings page", "pages on the left", "pinned dialog actions", "preferences dialog", "preferences sidebar", "preferences window", "reset button in settings", "save button in settings", "settings bottom sheet", "settings dialog", "settings footer buttons", "settings page factory", "settings page owns scroll", "settings page scroll", "settings pages", "settings presentation", "settings screen", "settings sheet", "settings sidebar", "settings subpage", "settings tabs", "settings title typography", "settings window", "settings window with sidebar", "small preferences dialog", "tiling settings"],
+    "keywords": ["adaptive settings", "compact settings", "dialog action bar", "hidden settings page rebuild", "lazy settings page", "pages on the left", "pinned dialog actions", "preferences dialog", "preferences sidebar", "preferences window", "reset button in settings", "save button in settings", "settings bottom sheet", "settings dialog", "settings footer buttons", "settings page factory", "settings page owns scroll", "settings page scroll", "settings pages", "settings presentation", "settings screen", "settings sheet", "settings sidebar", "settings tabs", "settings title typography", "settings window", "settings window with sidebar", "small preferences dialog", "tiling settings"],
     "wiring_contract": false
   },
   {
