@@ -1379,7 +1379,7 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
             // margin, so a vertically-centred 26 px trigger cannot place the card
             // back over the chrome it escaped.
             .insets(Padding {
-                top: crate::title_bar::DEFAULT_TITLEBAR_HEIGHT,
+                top: crate::title_bar::titlebar_height(),
                 right: EDGE_MARGIN,
                 bottom: EDGE_MARGIN,
                 left: EDGE_MARGIN,

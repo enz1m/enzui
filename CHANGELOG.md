@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Let a title row grow with the desktop text size, so a field in it keeps its distance from the window edge. `title_bar::titlebar_height` gives the height.
 - Show no tooltip on the Close, Minimize and Maximize buttons of a window. Their accessible names stay, and `EnzWindowControls::tooltips` turns the tooltips on.
 - Files with form feeds or terminal colours count as text, not as binary.
 - Saving over a write-protected file is refused. It used to be replaced without a word.

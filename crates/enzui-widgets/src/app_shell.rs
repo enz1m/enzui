@@ -151,7 +151,8 @@ pub struct ShellTokens {
     /// tighter ([`DEFAULT_PANE_RADIUS`] where the theme file sets none).
     /// Pane-specific uniform or corner-array pins override it.
     pub pane_radius: f32,
-    /// Titlebar-band height; defaults to [`DEFAULT_SHELL_TITLEBAR_HEIGHT`].
+    /// Titlebar-band height; defaults to [`crate::title_bar::titlebar_height`],
+    /// which follows the text size.
     pub titlebar_height: f32,
     /// Subtitlebar-band height; defaults to zero.
     /// A positive normalized height and a supplied subtitlebar slot are both required.
@@ -265,7 +266,7 @@ impl Default for ShellTokens {
             // The theme's window radius; panes sit 2 px tighter inside it.
             window_radius: enzui_theme::text_defaults::window_radius(),
             pane_radius: (enzui_theme::text_defaults::window_radius() - 2.0).max(0.0),
-            titlebar_height: enzui_theme::text_defaults::sizing().titlebar_height,
+            titlebar_height: crate::title_bar::titlebar_height(),
             subtitlebar_height: 0.0,
             sidebar_width: enzui_theme::text_defaults::sizing().sidebar_width,
             sidebar_width_adaptive: true,
