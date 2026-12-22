@@ -7,8 +7,10 @@
 //! Toolkit focus stays in the input; the editable-combobox node identifies the
 //! highlighted option through `active_descendant`. Suggestions appear while the
 //! operable input is focused and has options, loading state, or an edited nonempty
-//! query. Escape suppresses them until the value changes. A commit also absorbs
-//! one subsequent value change so the caller's chosen-label rewrite stays closed.
+//! query. An edited query without options shows a notice, except where custom values
+//! are accepted: there the popup stays closed rather than cover what is below.
+//! Escape suppresses them until the value changes. A commit also absorbs one
+//! subsequent value change so the caller's chosen-label rewrite stays closed.
 //!
 //! Narrow fields collapse to a named search button by default, using the shared
 //! [`crate::search_field`] layout and hidden-input focus routing. Read-only fields
@@ -878,7 +880,8 @@ where
     }
 
     fn has_content(&self, state: &AutocompleteState) -> bool {
-        !self.options.is_empty() || self.loading || (state.edited && !self.value.is_empty())
+        let notice = self.on_custom_value.is_none() && state.edited && !self.value.is_empty();
+        !self.options.is_empty() || self.loading || notice
     }
 
     fn is_open(&self, state: &AutocompleteState, focused: bool) -> bool {
