@@ -11,11 +11,11 @@ the foundation revisions recorded in their own dependency guides.
 
 | Source | Revision |
 | --- | --- |
-| [iced](https://github.com/enz1m/enzim-iced) | `af26fe52f3364426c38cf929478b09a05a86df50` |
+| [iced](https://github.com/enz1m/enzim-iced) | `5b47932b597fbb742290489847b4319b779ca885` |
 | [wgpu family](https://github.com/enz1m/enzim-wgpu) | `38c09dc3e4d3e6516cd9fadfbb39527fb79c03fc` |
 | [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `b3dadf223afc4769b50f60d3c6ff516716406ee2` |
 | [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `1ab48f81d2819e1d251666891957b3c98399627d` |
-| [winit](https://github.com/enz1m/enzim-winit) | `405e1caca89357f6da20eafe7ed8abc686567092` |
+| [winit](https://github.com/enz1m/enzim-winit) | `9919d098658acbe02ed73bea87019152ff535650` |
 | [AccessKit family](https://github.com/enz1m/enzim-accesskit) | `1ae742395b45ddcf96cdbf5038e7e792ce7e77aa` |
 | [zbus family](https://github.com/enz1m/enzim-zbus) | `e182645b56d15e637bb6c8144f99ebfa7f900716` |
 
@@ -66,7 +66,7 @@ the application's root Cargo.toml (merge with an existing table):
 
 ```toml
 [patch.crates-io]
-winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "405e1caca89357f6da20eafe7ed8abc686567092" }
+winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "9919d098658acbe02ed73bea87019152ff535650" }
 zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
 zbus_macros = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
 zbus_names = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
