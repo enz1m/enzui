@@ -15,7 +15,8 @@ use iced::{
 };
 
 use super::geometry::{
-    COLUMN_RULE_WIDTH_PX, ScheduleBlock, ScheduleColumn, ScheduleConfig, ScheduleFrame, ScheduleHit,
+    COLUMN_RULE_WIDTH_PX, ScheduleBlock, ScheduleColumn, ScheduleConfig, ScheduleFrame,
+    ScheduleHit, header_height_for, line_box,
 };
 use super::tokens::{ColumnEmphasis, ScheduleTokens, selection_ring_for};
 use crate::theme_lookup;
@@ -284,6 +285,18 @@ impl<'a, Message> EnzSchedule<'a, Message> {
         if self.compact {
             config.gutter_width = 30.0;
         }
+        let tokens = self.tokens.unwrap_or_default();
+        if config.header_height > 0.0 {
+            config.header_height = config.header_height.max(header_height_for(
+                tokens.header_text_size,
+                tokens.day_number_size,
+            ));
+        }
+        if config.all_day_row_height > 0.0 {
+            config.all_day_row_height = config
+                .all_day_row_height
+                .max(line_box(tokens.block_title_size) + 2.0);
+        }
         if !config.gutter_width.is_finite() || config.gutter_width <= 0.0 {
             return config;
         }
@@ -293,7 +306,7 @@ impl<'a, Message> EnzSchedule<'a, Message> {
         );
         let typography =
             crate::text_measure::MeasureTypography::new(crate::text::TextSize::Footnote)
-                .pin_size_px(self.tokens.unwrap_or_default().hour_label_size)
+                .pin_size_px(tokens.hour_label_size)
                 .font_family(font.family)
                 .weight(font.weight)
                 .shaping(iced::widget::text::Shaping::Advanced);
@@ -316,8 +329,7 @@ impl<'a, Message> EnzSchedule<'a, Message> {
                 .max(width.ceil() + 2.0 * HOUR_LABEL_INSET_PX);
         }
         if self.blocks.iter().any(|b| b.all_day) {
-            let all_day_typography =
-                typography.pin_size_px(self.tokens.unwrap_or_default().block_subtitle_size);
+            let all_day_typography = typography.pin_size_px(tokens.block_subtitle_size);
             let width = crate::text_measure::enz_text_measure_width(
                 &self.resolved_all_day_label(),
                 all_day_typography,

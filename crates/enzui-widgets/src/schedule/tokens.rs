@@ -218,7 +218,7 @@ impl ScheduleTokens {
             selection_ring_width: 1.5,
             block_radius: 4.0,
             header_text_size: enzui_theme::text_scale::ui_px(11.0),
-            day_number_size: 17.0,
+            day_number_size: enzui_theme::text_scale::ui_px(17.0),
             hour_label_size: enzui_theme::text_scale::ui_px(11.0),
             block_title_size: enzui_theme::text_scale::ui_px(11.0),
             block_subtitle_size: enzui_theme::text_scale::ui_px(10.0),

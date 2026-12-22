@@ -183,9 +183,11 @@ pub struct ScheduleConfig {
     /// Minimum width of a visible hour-label gutter; the widget grows it to fit labels.
     /// Zero or nonfinite values hide the gutter outside compact mode.
     pub gutter_width: f32,
-    /// Height of the day-column header row. `0` hides it.
+    /// Minimum height of the day-column header row; the widget grows it to fit its text.
+    /// `0` hides it.
     pub header_height: f32,
-    /// Height of one all-day chip row. `0` hides the whole band.
+    /// Minimum height of one all-day chip row; the widget grows it to fit its text.
+    /// `0` hides the whole band.
     pub all_day_row_height: f32,
     /// All-day row cap, default three; zero normalizes to one row.
     pub max_all_day_rows: usize,
@@ -206,13 +208,13 @@ pub const DEFAULT_GUTTER_WIDTH: f32 = 56.0;
 
 /// Default height derived from the default weekday line box and today disc.
 ///
-/// Custom drawing text sizes require a matching header height.
+/// The schedule grows a visible header when its drawing text sizes need more.
 pub const DEFAULT_HEADER_HEIGHT: f32 =
     header_height_for(DEFAULT_HEADER_TEXT_SIZE, DEFAULT_DAY_NUMBER_SIZE);
 
 /// Base weekday-label size used by the header geometry.
 ///
-/// Drawing tokens also apply the UI text scale; custom sizes need matching geometry.
+/// Drawing tokens also apply the UI text scale.
 pub const DEFAULT_HEADER_TEXT_SIZE: f32 = 11.0;
 
 /// Default day-number text size. Mirrors `ScheduleTokens::day_number_size`.
