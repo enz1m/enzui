@@ -14,6 +14,9 @@ use super::GlassSilhouette;
 /// Frames an unused instance or silhouette upload is kept.
 const KEEP_FRAMES: u64 = 2;
 
+/// The grid clear glass knows the picture around it by.
+const AMBIENT: (u32, u32) = (64, 40);
+
 /// One glass shape in one place this frame.
 #[derive(Debug)]
 pub(super) struct GlassPrimitive {
@@ -21,6 +24,11 @@ pub(super) struct GlassPrimitive {
     pub material: Material,
     pub alpha: f32,
     pub ink: Option<Color>,
+    /// How much of the glass is clear liquid rather than inked.
+    pub clear: f32,
+    /// Logical pixels around the shape that its shadow may paint; the
+    /// primitive's bounds include them.
+    pub margin: f32,
     /// Keys this instance's uniforms and bind groups, so shapes drawn in
     /// several places in one frame keep their own.
     pub key: u64,
@@ -38,12 +46,20 @@ impl GlassPrimitive {
         material: &Material,
         alpha: f32,
         ink: Option<Color>,
+        clear: f32,
     ) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         ink.map(Color::into_rgba8).hash(&mut hasher);
         silhouette.id.hash(&mut hasher);
-        for value in [bounds.x, bounds.y, bounds.width, bounds.height, alpha] {
+        for value in [
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height,
+            alpha,
+            clear,
+        ] {
             value.to_bits().hash(&mut hasher);
         }
         // Every field, present and future: float formatting round-trips, so
@@ -64,7 +80,10 @@ struct Instance {
     filter_uniforms: [wgpu::Buffer; 2],
     composite: Option<wgpu::BindGroup>,
     filters: Option<[wgpu::BindGroup; 2]>,
+    /// The blurred part of the backdrop.
     scissor: Rectangle<u32>,
+    /// The part of the frame the glass samples.
+    seen: Rectangle<u32>,
     blur: bool,
     used: u64,
 }
@@ -75,6 +94,8 @@ pub(super) struct Pipeline {
     filter: wgpu::RenderPipeline,
     material_layout: wgpu::BindGroupLayout,
     filter_layout: wgpu::BindGroupLayout,
+    ambient: wgpu::RenderPipeline,
+    ambience: Target,
     sampler: wgpu::Sampler,
     /// The backdrop copy and the two blur passes, shared by every instance:
     /// each one's render copies the frame again before drawing.
@@ -154,9 +175,7 @@ fn render_pipeline(
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("enzui adaptive glass"),
-        source: wgpu::ShaderSource::Wgsl(
-            format!("const ENCODED: bool = {};\n{source}", !format.is_srgb()).into(),
-        ),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("enzui adaptive glass layout"),
@@ -213,8 +232,9 @@ impl primitive::Pipeline for Pipeline {
             label: Some("enzui adaptive glass filter"),
             entries: &[texture_entry(0, true), uniform_entry(1)],
         });
+        let encoded = format!("const ENCODED: bool = {};\n", !format.is_srgb());
         let source = format!(
-            "{}\n{}",
+            "{encoded}{}\n{}",
             iced_wgpu::shader::MATERIAL,
             include_str!("silhouette.wgsl")
         );
@@ -225,16 +245,35 @@ impl primitive::Pipeline for Pipeline {
                 format,
                 &material_layout,
                 &source,
-                ("vs_region", "fs_silhouette"),
+                ("vs_silhouette", "fs_silhouette"),
                 true,
             ),
             filter: render_pipeline(
                 device,
                 format,
                 &filter_layout,
-                iced_wgpu::shader::MATERIAL_FILTER,
+                &format!("{encoded}{}", iced_wgpu::shader::MATERIAL_FILTER),
                 ("vs_fullscreen", "fs_filter"),
                 false,
+            ),
+            ambient: render_pipeline(
+                device,
+                wgpu::TextureFormat::Rgba8Unorm,
+                &filter_layout,
+                &format!(
+                    "{encoded}const AMBIENT = vec2<f32>({}.0, {}.0);\n{}",
+                    AMBIENT.0,
+                    AMBIENT.1,
+                    include_str!("ambient.wgsl")
+                ),
+                ("vs_ambient", "fs_ambient"),
+                false,
+            ),
+            ambience: target(
+                device,
+                wgpu::TextureFormat::Rgba8Unorm,
+                AMBIENT.0,
+                AMBIENT.1,
             ),
             material_layout,
             filter_layout,
@@ -273,6 +312,7 @@ impl primitive::Primitive for GlassPrimitive {
         viewport: &Viewport,
     ) {
         let frame = pipeline.frame;
+        let bounds = &bounds.shrink(self.margin);
         let physical = viewport.physical_size();
         let scale = physical.width as f32 / viewport.logical_size().width;
         let size = (physical.width, physical.height);
@@ -336,6 +376,7 @@ impl primitive::Primitive for GlassPrimitive {
                 composite: None,
                 filters: None,
                 scissor: Rectangle::default(),
+                seen: Rectangle::default(),
                 blur: false,
                 used: frame,
             });
@@ -357,8 +398,8 @@ impl primitive::Primitive for GlassPrimitive {
             &[
                 silhouette.width as f32,
                 self.alpha,
-                0.0,
-                0.0,
+                self.clear,
+                self.margin * scale,
                 ink.r,
                 ink.g,
                 ink.b,
@@ -370,20 +411,36 @@ impl primitive::Primitive for GlassPrimitive {
         let sigma = (self.material.blur_sigma * scale).min(24.0);
         let radius = (sigma * 3.0).ceil().min(72.0);
         let padding = self.material.sample_padding(bounds.size()) * scale + radius + 4.0;
-        let left = (bounds.x * scale - padding).floor().max(0.0) as u32;
-        let top = (bounds.y * scale - padding).floor().max(0.0) as u32;
-        let right = ((bounds.x + bounds.width) * scale + padding)
-            .ceil()
-            .min(size.0 as f32) as u32;
-        let bottom = ((bounds.y + bounds.height) * scale + padding)
-            .ceil()
-            .min(size.1 as f32) as u32;
-        instance.scissor = Rectangle {
-            x: left,
-            y: top,
-            width: right.saturating_sub(left),
-            height: bottom.saturating_sub(top),
+        let around = |padding: f32| {
+            let left = (bounds.x * scale - padding).floor().max(0.0) as u32;
+            let top = (bounds.y * scale - padding).floor().max(0.0) as u32;
+            let right = ((bounds.x + bounds.width) * scale + padding)
+                .ceil()
+                .min(size.0 as f32) as u32;
+            let bottom = ((bounds.y + bounds.height) * scale + padding)
+                .ceil()
+                .min(size.1 as f32) as u32;
+            Rectangle {
+                x: left,
+                y: top,
+                width: right.saturating_sub(left),
+                height: bottom.saturating_sub(top),
+            }
         };
+        instance.scissor = around(padding);
+        instance.seen = instance.scissor;
+        if self.clear > 0.0 {
+            // The flow carries the picture up to a third of a component, and the
+            // ambient grid gathers from four cells around.
+            let flow = 0.34 * silhouette.widest * bounds.width * scale;
+            let cell = (size.0 / AMBIENT.0).max(size.1 / AMBIENT.1) as f32;
+            instance.seen = around(
+                padding
+                    .max(flow + 4.0)
+                    .max((4.2 * cell).ceil() + self.margin * scale),
+            );
+        }
+        let clip = instance.scissor;
         instance.blur = sigma >= 0.5;
         for (buffer, axis) in instance
             .filter_uniforms
@@ -398,10 +455,10 @@ impl primitive::Primitive for GlassPrimitive {
                     axis[1],
                     sigma,
                     radius,
-                    left as f32,
-                    top as f32,
-                    right.saturating_sub(1) as f32,
-                    bottom.saturating_sub(1) as f32,
+                    clip.x as f32,
+                    clip.y as f32,
+                    (clip.x + clip.width).saturating_sub(1) as f32,
+                    (clip.y + clip.height).saturating_sub(1) as f32,
                 ],
             );
         }
@@ -443,7 +500,7 @@ impl primitive::Primitive for GlassPrimitive {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(blurred),
+                    resource: wgpu::BindingResource::TextureView(&pipeline.ambience.view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -492,7 +549,7 @@ impl primitive::Primitive for GlassPrimitive {
             return;
         }
         // Only what the shape can sample; the rest of the frame stays put.
-        let seen = instance.scissor;
+        let seen = instance.seen;
         if seen.width == 0 || seen.height == 0 {
             return;
         }
@@ -524,6 +581,16 @@ impl primitive::Primitive for GlassPrimitive {
                     false,
                 );
             }
+        }
+        if self.clear > 0.0 {
+            draw(
+                encoder,
+                &pipeline.ambience.view,
+                &pipeline.ambient,
+                &filters[0],
+                Rectangle::with_size(iced::Size::new(AMBIENT.0, AMBIENT.1)),
+                false,
+            );
         }
         draw(encoder, output, &pipeline.material, composite, *clip, true);
     }

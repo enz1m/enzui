@@ -22,10 +22,14 @@ pub struct GlassSilhouette {
     /// Per texel: signed distance in texels, component centre x and y, and
     /// component width, as little-endian `f32`s.
     pub(super) texels: Vec<u8>,
+    /// The widest component's share of the whole width.
+    pub(super) widest: f32,
     /// Coverage, for the plain fallback where glass cannot render.
     alpha: Vec<u8>,
     /// The inked image last built, and its ink.
     inked: std::sync::Mutex<Option<([u8; 4], iced::advanced::image::Handle)>>,
+    /// Clear glass for software drawing, once built.
+    clear: std::sync::OnceLock<iced::advanced::image::Handle>,
     /// The fallback image last built, and the colour it was built in.
     fallback: std::sync::Mutex<Option<([u8; 4], iced::advanced::image::Handle)>>,
 }
@@ -89,6 +93,26 @@ impl GlassSilhouette {
         let (w, h) = (width as usize, height as usize);
         assert_eq!(alpha.len(), w * h, "alpha must cover width x height");
         let inside: Vec<bool> = alpha.iter().map(|a| *a >= 128).collect();
+        // The distance to the outline, which runs somewhere within the nearest
+        // texel across it. A neighbour's nearest can turn out closer.
+        let across = |i: usize, sites: &[(f32, u32)]| {
+            let (x, y) = (i % w, i / w);
+            [
+                Some(i),
+                (x > 0).then(|| i - 1),
+                (x + 1 < w).then_some(i + 1),
+                i.checked_sub(w),
+                (y + 1 < h).then_some(i + w),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|j| {
+                let site = sites[j].1 as usize;
+                let reach = (x.abs_diff(site % w) as f32).hypot(y.abs_diff(site / w) as f32);
+                reach - (f32::from(alpha[site]) / 255.0 - 0.5).abs()
+            })
+            .fold(f32::MAX, f32::min)
+        };
         let inner = distances(w, h, &inside, false);
         let outer = distances(w, h, &inside, true);
         let (labels, centres) = components(w, h, alpha);
@@ -100,9 +124,9 @@ impl GlassSilhouette {
                 let signed = if *a > 0 && *a < 255 {
                     0.5 - f32::from(*a) / 255.0
                 } else if inside[i] {
-                    -(inner[i] - 0.5)
+                    -across(i, &inner)
                 } else {
-                    outer[i] - 0.5
+                    across(i, &outer)
                 };
                 let [x, y, component_width] = centres[labels[i]];
                 [signed, x, y, component_width]
@@ -115,8 +139,10 @@ impl GlassSilhouette {
             width,
             height,
             texels,
+            widest: centres.iter().fold(0.0, |most: f32, c| most.max(c[2])) / width as f32,
             alpha: alpha.to_vec(),
             inked: std::sync::Mutex::default(),
+            clear: std::sync::OnceLock::new(),
             fallback: std::sync::Mutex::default(),
         }
     }
@@ -172,6 +198,65 @@ impl GlassSilhouette {
         let handle = iced::advanced::image::Handle::from_rgba(self.width, self.height, pixels);
         *cache = Some((rgba8, handle.clone()));
         handle
+    }
+
+    /// The signed distance at a texel, which may lie outside the raster.
+    fn signed(&self, x: i32, y: i32) -> f32 {
+        let (cx, cy) = (
+            x.clamp(0, self.width as i32 - 1),
+            y.clamp(0, self.height as i32 - 1),
+        );
+        let at = (cy as usize * self.width as usize + cx as usize) * 16;
+        let own = f32::from_le_bytes(self.texels[at..at + 4].try_into().expect("four bytes"));
+        own + ((x - cx) as f32).hypot((y - cy) as f32)
+    }
+
+    /// Clear glass where nothing can bend the backdrop: a light body, lit and
+    /// shaded edges and a soft shadow, `margin` texels wider than the shape on
+    /// every side.
+    pub(super) fn clear_image(&self, margin: u32) -> iced::advanced::image::Handle {
+        self.clear
+            .get_or_init(|| {
+                let unit = self.width as f32 / 1240.0;
+                let (width, height) = (self.width + 2 * margin, self.height + 2 * margin);
+                let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+                for y in -(margin as i32)..(self.height + margin) as i32 {
+                    let foot = (y as f32 / self.height as f32).clamp(0.0, 1.0);
+                    for x in -(margin as i32)..(self.width + margin) as i32 {
+                        let signed = self.signed(x, y);
+                        let coverage = (0.5 - signed).clamp(0.0, 1.0);
+                        let out = signed.max(0.0) / unit;
+                        let below = self.signed(x, y - (7.0 * unit) as i32).max(0.0) / unit;
+                        let fade = (1.0 - out / (margin as f32 / unit)).clamp(0.0, 1.0);
+                        let thrown =
+                            (0.22 * (-below / 14.0).exp() + 0.12 * (-out / 3.0).exp()) * fade;
+                        if coverage <= 0.0 {
+                            pixels.extend([14, 18, 30, (thrown * 255.0) as u8]);
+                            continue;
+                        }
+                        let slope = [
+                            self.signed(x + 2, y) - self.signed(x - 2, y),
+                            self.signed(x, y + 2) - self.signed(x, y - 2),
+                        ];
+                        let facing = (slope[0] * -0.50 + slope[1] * -0.866)
+                            / slope[0].hypot(slope[1]).max(0.001);
+                        let (near, far) = (facing.max(0.0), (-facing).max(0.0));
+                        let depth = (-signed).max(0.0) / unit;
+                        let shade = 0.30 * (0.3 + 0.7 * far) * (-depth / 7.0).exp();
+                        let lip = (-0.5 * (depth - 1.3).powi(2)).exp() * (0.10 + 0.60 * near);
+                        let glow = (-0.5 * ((depth - 13.0) / 5.0).powi(2)).exp() * 0.20 * far;
+                        let light = (0.30 - 0.10 * foot + lip + glow).min(1.0);
+                        // Light over shade.
+                        let alpha = light + shade * (1.0 - light);
+                        let tone = light / alpha.max(0.001);
+                        let alpha = alpha * coverage + thrown * (1.0 - coverage);
+                        let color = [30.0, 38.0, 60.0].map(|c| (c + (255.0 - c) * tone) as u8);
+                        pixels.extend([color[0], color[1], color[2], (alpha * 255.0) as u8]);
+                    }
+                }
+                iced::advanced::image::Handle::from_rgba(width, height, pixels)
+            })
+            .clone()
     }
 
     /// Width over height.
@@ -246,21 +331,21 @@ fn components(width: usize, height: usize, alpha: &[u8]) -> (Vec<usize>, Vec<[f3
 }
 
 /// Euclidean distance from every texel to the nearest texel whose `inside`
-/// equals `seed` (Felzenszwalb and Huttenlocher's two-pass transform).
-fn distances(width: usize, height: usize, inside: &[bool], seed: bool) -> Vec<f32> {
-    let mut values: Vec<f32> = inside
-        .iter()
-        .map(|v| if *v == seed { 0.0 } else { 1e6 })
+/// equals `seed`, and that texel (Felzenszwalb and Huttenlocher's two-pass
+/// transform).
+fn distances(width: usize, height: usize, inside: &[bool], seed: bool) -> Vec<(f32, u32)> {
+    let mut values: Vec<(f32, u32)> = (0..)
+        .zip(inside)
+        .map(|(i, v)| (if *v == seed { 0.0 } else { 1e6 }, i))
         .collect();
     let n = width.max(height);
-    let mut input = vec![0.0; n];
-    let mut output = vec![0.0; n];
+    let mut input = vec![(0.0, 0); n];
+    let mut output = vec![(0.0, 0); n];
     let mut sites = vec![0usize; n];
     let mut cuts = vec![0.0; n + 1];
-    for y in 0..height {
-        input[..width].copy_from_slice(&values[y * width..(y + 1) * width]);
-        distance_line(&input[..width], &mut output[..width], &mut sites, &mut cuts);
-        values[y * width..(y + 1) * width].copy_from_slice(&output[..width]);
+    for line in values.chunks_exact_mut(width) {
+        input[..width].copy_from_slice(line);
+        distance_line(&input[..width], line, &mut sites, &mut cuts);
     }
     for x in 0..width {
         for y in 0..height {
@@ -273,14 +358,19 @@ fn distances(width: usize, height: usize, inside: &[bool], seed: bool) -> Vec<f3
             &mut cuts,
         );
         for y in 0..height {
-            values[y * width + x] = output[y].sqrt();
+            values[y * width + x] = (output[y].0.sqrt(), output[y].1);
         }
     }
     values
 }
 
 /// One-dimensional squared distance transform along a line.
-fn distance_line(input: &[f32], output: &mut [f32], sites: &mut [usize], cuts: &mut [f32]) {
+fn distance_line(
+    input: &[(f32, u32)],
+    output: &mut [(f32, u32)],
+    sites: &mut [usize],
+    cuts: &mut [f32],
+) {
     let mut k = 0;
     sites[0] = 0;
     cuts[0] = f32::NEG_INFINITY;
@@ -289,7 +379,7 @@ fn distance_line(input: &[f32], output: &mut [f32], sites: &mut [usize], cuts: &
         let mut s;
         loop {
             let p = sites[k];
-            s = ((input[q] + (q * q) as f32) - (input[p] + (p * p) as f32))
+            s = ((input[q].0 + (q * q) as f32) - (input[p].0 + (p * p) as f32))
                 / (2.0 * (q as f32 - p as f32));
             if s > cuts[k] {
                 break;
@@ -307,9 +397,36 @@ fn distance_line(input: &[f32], output: &mut [f32], sites: &mut [usize], cuts: &
             k += 1;
         }
         let offset = q as f32 - sites[k] as f32;
-        *value = offset * offset + input[sites[k]];
+        let (reach, near) = input[sites[k]];
+        *value = (offset * offset + reach, near);
     }
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::GlassSilhouette;
+
+    #[test]
+    fn distances_follow_a_slanted_edge_between_texels() {
+        // Covered to the right of x = 20 + y / 8.
+        let (width, height) = (64_u32, 64_u32);
+        let edge = |y: f32| 20.0 + y / 8.0;
+        let alpha: Vec<u8> = (0..width * height)
+            .map(|i| {
+                let (x, y) = ((i % width) as f32, (i / width) as f32 + 0.5);
+                ((x + 1.0 - edge(y)).clamp(0.0, 1.0) * 255.0).round() as u8
+            })
+            .collect();
+        let shape = GlassSilhouette::from_alpha(width, height, &alpha);
+        let slope = 1.0_f32.hypot(1.0 / 8.0);
+        let mut error = 0.0;
+        for y in 16..48 {
+            for x in 4..60 {
+                let exact = (edge(y as f32 + 0.5) - (x as f32 + 0.5)) / slope;
+                error += (shape.signed(x, y) - exact).abs() / (32.0 * 56.0);
+            }
+        }
+        // Measured to whole texels it is 0.27.
+        assert!(error < 0.12, "off by {error} on average");
+    }
+}

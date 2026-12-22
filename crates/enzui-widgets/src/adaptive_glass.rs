@@ -17,9 +17,15 @@
 //! light or deep glass that keeps a contrast floor against the backdrop at
 //! every pixel. Without one there is no floor.
 //!
+//! Large shapes that may be looked at before they are read take
+//! [`EnzAdaptiveGlass::clear`]: liquid glass that swirls the sharp picture and
+//! has no fill. Its light, edges and shadow follow the picture around each
+//! part of the shape. Glass can move between the two.
+//!
 //! Reduced motion removes refraction and dispersion. Reduced transparency
 //! and high contrast use a solid fill. When transparency is allowed, the
-//! software renderer approximates inked glass with a translucent gradient.
+//! software renderer approximates inked and clear glass with translucent
+//! pictures.
 //!
 //! ```no_run
 //! use std::sync::Arc;
@@ -55,6 +61,9 @@ use iced_wgpu::primitive::Renderer as _;
 pub use silhouette::{GlassSilhouette, SilhouetteError};
 
 use primitive::GlassPrimitive;
+
+/// The room clear glass keeps for its shadow, as a share of its width.
+const SHADOW: f32 = 0.045;
 
 /// The two adaptive glass recipes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -114,6 +123,7 @@ pub fn enz_adaptive_glass(
         alpha: 1.0,
         fallback: None,
         ink: None,
+        clear: 0.0,
     }
 }
 
@@ -129,6 +139,7 @@ pub struct EnzAdaptiveGlass {
     alpha: f32,
     fallback: Option<Color>,
     ink: Option<Color>,
+    clear: f32,
 }
 
 impl EnzAdaptiveGlass {
@@ -139,6 +150,15 @@ impl EnzAdaptiveGlass {
     #[must_use]
     pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
+        self
+    }
+
+    /// How much of the glass is clear liquid, `0..=1`: 1 bends the sharp
+    /// picture with no ink in it, 0 is the glass described by the other
+    /// settings, and values between blend the two for a transition.
+    #[must_use]
+    pub fn clear(mut self, clear: f32) -> Self {
+        self.clear = clear.clamp(0.0, 1.0);
         self
     }
 
@@ -196,7 +216,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
             && !policy.forbids_material()
         {
             let mut material = self.preset.material(bounds.width, &policy);
-            if self.ink.is_some() {
+            if self.clear >= 1.0 {
+                material.blur_sigma = 0.0;
+            } else if self.ink.is_some() {
                 // Fine backdrop detail would compete with the shape's own edge.
                 material.blur_sigma = match self.preset {
                     AdaptiveGlass::Clear => 2.0,
@@ -205,24 +227,33 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
             }
             // A measure-only boundary makes the frame behind a sampleable
             // scene without painting a panel; the primitive does the optics.
+            let margin = if self.clear > 0.0 {
+                bounds.width * SHADOW
+            } else {
+                0.0
+            };
+            let painted = bounds.expand(margin);
             let mut boundary = material;
             boundary.measure_only = true;
             boundary.blur_sigma = 0.0;
             boundary.refraction = 0.0;
-            renderer.with_layer_material(bounds, boundary, |renderer| {
+            renderer.with_layer_material(painted, boundary, |renderer| {
                 renderer.draw_primitive(
-                    bounds,
+                    painted,
                     GlassPrimitive {
                         ink: self.ink,
                         silhouette: Arc::clone(&self.silhouette),
                         material,
                         alpha: self.alpha,
+                        clear: self.clear,
+                        margin,
                         key: GlassPrimitive::key_for(
                             &self.silhouette,
                             bounds,
                             &material,
                             self.alpha,
                             self.ink,
+                            self.clear,
                         ),
                     },
                 );
@@ -233,18 +264,33 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
             .fallback
             .or(self.ink)
             .unwrap_or_else(|| crate::theme_lookup::palette(theme).text);
-        let handle = match self.ink {
+        let handle = || match self.ink {
             Some(ink) if !policy.forbids_material() => self.silhouette.inked_image(ink),
             _ => self.silhouette.fallback_image(color),
         };
-        renderer.draw_image(
-            image::Image {
-                opacity: self.alpha,
-                ..image::Image::new(handle)
-            },
-            bounds,
-            bounds,
-        );
+        let clear = if policy.forbids_material() {
+            0.0
+        } else {
+            self.clear
+        };
+        let margin = (self.silhouette.width as f32 * SHADOW).ceil();
+        let around = bounds.expand(margin * bounds.width / self.silhouette.width as f32);
+        for (handle, bounds, opacity) in [
+            (clear < 1.0).then(|| (handle(), bounds, 1.0 - clear)),
+            (clear > 0.0).then(|| (self.silhouette.clear_image(margin as u32), around, clear)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            renderer.draw_image(
+                image::Image {
+                    opacity: self.alpha * opacity,
+                    ..image::Image::new(handle)
+                },
+                bounds,
+                bounds,
+            );
+        }
     }
 }
 
