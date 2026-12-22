@@ -108,7 +108,8 @@ pub struct ExpanderTokens {
 }
 
 impl ExpanderTokens {
-    /// Derive from an enzUI palette. Sizes follow defaults:
+    /// Derive from an enzUI palette. The header, its text and its glyphs follow
+    /// the desktop text size. At 100%:
     /// - `header-height` = `list-row-height + 8` = 44 px.
     /// - `content-inset` = `spacing-lg` = 16 px.
     /// - `content-gap` = `spacing-sm` = 8 px.
@@ -136,11 +137,11 @@ impl ExpanderTokens {
             icon_color: p.text_muted,
             divider_color: p.border,
             card_radius: 12.0,
-            header_height: 44.0,
+            header_height: enzui_theme::text_scale::ui_px(44.0),
             content_inset: 16.0,
             content_gap: 8.0,
-            icon_size: 16.0,
-            chevron_size: 12.0,
+            icon_size: enzui_theme::text_scale::ui_px(16.0),
+            chevron_size: enzui_theme::text_scale::ui_px(12.0),
             // Callout (13px) semibold title, Footnote (12px)
             // subtitle.
             title_size: enzui_theme::text_scale::ui_px(13.0),

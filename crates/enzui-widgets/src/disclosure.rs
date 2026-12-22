@@ -163,15 +163,15 @@ pub fn enz_disclosure<'a, Message: 'a>(
         // EnzDisclosureButton: body-size (13) label, list-row-height (34)
         // row.
         text_size: enzui_theme::text_scale::ui_px(13.0),
-        row_height: enzui_theme::text_defaults::sizing().row_height,
+        row_height: enzui_theme::text_scale::ui_px(enzui_theme::text_defaults::sizing().row_height),
         row_radius: 5.0,
         icon_gap: 8.0,
         chevron_collapsed: "▶".into(),
         chevron_expanded: "▼".into(),
-        // Lucide chevron by default, in a fixed 12px slot.
+        // Lucide chevron by default, in a 12px slot at 100% text size.
         use_lucide_chevron: true,
         direction: None,
-        icon_size: 12.0,
+        icon_size: enzui_theme::text_scale::ui_px(12.0),
         tokens: None,
         id: None,
         id_prefix: "enz-disclosure".into(),
@@ -323,7 +323,7 @@ impl<'a, Message: Clone + 'a> EnzDisclosure<'a, Message> {
 
         // Chevron is either a Lucide SVG (default) or a Unicode text glyph
         // (opt-out via .use_lucide_chevron(false)). The SVG uses the exact
-        // 12px icon slot (independent of the label text size). Tint:
+        // icon size, whatever the label's own size is. Tint:
         // - unpinned → the icon's default runtime `ThemeMuted` (text_muted),
         //   so live/light/custom themes drive the chevron colour;
         // - pinned   → the pinned `DisclosureTokens::icon_color` verbatim,

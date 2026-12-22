@@ -288,7 +288,7 @@ impl ToastTokens {
             border_width: 1.0,
             title_size: enzui_theme::text_scale::ui_px(13.0),
             description_size: enzui_theme::text_scale::ui_px(11.0),
-            icon_size: 16.0,
+            icon_size: enzui_theme::text_scale::ui_px(16.0),
             dismiss_glyph_size: 16.0,
             elevation: 2,
 

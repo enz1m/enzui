@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Grow the icon and the arrow of an expander, the arrow of a disclosure row and the icon of a toast with the desktop text size, as buttons and sidebar rows do.
 - Let a title row grow with the desktop text size, so a field in it keeps its distance from the window edge. `title_bar::titlebar_height` gives the height.
 - Show no tooltip on the Close, Minimize and Maximize buttons of a window. Their accessible names stay, and `EnzWindowControls::tooltips` turns the tooltips on.
 - Add `EnzFindReplaceBar::can_replace_all`, for a scope that reaches past the matches in view.
