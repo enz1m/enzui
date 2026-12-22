@@ -41,6 +41,7 @@ where
     pub(crate) focus_visible: bool,
     pub(crate) inset_focus_ring: bool,
     pub(crate) outset_focus_ring: bool,
+    pub(crate) focus_ring_gap: Option<f32>,
     pub(crate) disabled_backdrop: Option<Color>,
     pub(crate) focusable_without_activation: bool,
     pub(crate) semantics_disabled: Option<bool>,
@@ -98,6 +99,7 @@ where
         focus_visible: false,
         inset_focus_ring: false,
         outset_focus_ring: false,
+        focus_ring_gap: None,
         disabled_backdrop: None,
         focusable_without_activation: false,
         semantics_disabled: None,
@@ -143,6 +145,7 @@ where
         focus_visible: false,
         inset_focus_ring: false,
         outset_focus_ring: false,
+        focus_ring_gap: None,
         disabled_backdrop: None,
         focusable_without_activation: false,
         semantics_disabled: None,
@@ -188,6 +191,7 @@ where
         focus_visible: false,
         inset_focus_ring: false,
         outset_focus_ring: false,
+        focus_ring_gap: None,
         disabled_backdrop: None,
         focusable_without_activation: false,
         semantics_disabled: None,
@@ -517,6 +521,14 @@ where
         self
     }
 
+    /// Paint the styled ring outside the bounds, `gap` logical pixels clear of them.
+    /// Unset by default. For a control whose text ends at its edge; the fill
+    /// resolves Focused as Active, as with [`Self::inset_focus_ring`].
+    pub fn focus_ring_gap(mut self, gap: f32) -> Self {
+        self.focus_ring_gap = Some(gap);
+        self
+    }
+
     /// Resolve disabled foreground against a caller-supplied opaque backdrop.
     /// Unset by default. A solid disabled fill composites over this backdrop first;
     /// gradient or absent fill uses the supplied backdrop directly.
@@ -578,12 +590,13 @@ where
     }
 
     /// The style the state asks for, before any fade: the focused fill
-    /// paints as rest under an inset ring.
+    /// paints as rest when the ring is separate.
     pub(crate) fn fill_style(&self, theme: &Theme, status: FocusStatus) -> Style
     where
         Theme: Catalog<Class<'a> = StyleFn<'a, Theme>> + FocusRingTheme,
     {
-        let fill_status = if self.inset_focus_ring && status == FocusStatus::Focused {
+        let separate_ring = self.inset_focus_ring || self.focus_ring_gap.is_some();
+        let fill_status = if separate_ring && status == FocusStatus::Focused {
             FocusStatus::Active
         } else {
             status

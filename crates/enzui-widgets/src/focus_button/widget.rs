@@ -517,8 +517,17 @@ where
             None
         };
 
-        // Inset focus rings preserve the selection border.
+        let gap_ring = self
+            .focus_ring_gap
+            .filter(|_| focus_visible && !self.uses_default_ring())
+            .map(|gap| {
+                let ring = self.resolve_style(theme, FocusStatus::Focused).border;
+                (gap, ring)
+            });
+
+        // Separate focus rings preserve the selection border.
         if !self.inset_focus_ring
+            && gap_ring.is_none()
             && let Some(border) = ring_border
             && border.width > 0.0
         {
@@ -527,6 +536,7 @@ where
 
         if (self.inset_focus_ring && focus_visible)
             || default_ring.is_some()
+            || gap_ring.is_some()
             || self.underline_fn.is_some()
         {
             // Separate ring and underline quads cannot be represented by the cached
@@ -591,6 +601,19 @@ where
             cursor,
             &content_viewport,
         );
+        if let Some((gap, ring)) = gap_ring {
+            paint_focus_ring(
+                renderer,
+                bounds,
+                FocusRingQuad {
+                    ink: ring.color,
+                    width: ring.width,
+                    radius: ring.radius,
+                    outset: ring.width + gap,
+                    snap: true,
+                },
+            );
+        }
         // Use a later layer: backends draw quads before canvas primitives within a single
         // layer.
         if let Some(ring) = default_ring {

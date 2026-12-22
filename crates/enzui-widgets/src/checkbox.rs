@@ -510,7 +510,10 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
             None
         };
 
-        let mut fb = focus_button_maybe_with(inner, on_press).semantics(semantics);
+        let mut fb = focus_button_maybe_with(inner, on_press)
+            .semantics(semantics)
+            // The label ends at the control's edge.
+            .focus_ring_gap(2.0);
         // Forward a caller-supplied stable id so `focus(id)` reaches the
         // FocusButton that owns focus registration.
         if let Some(id) = self.id {

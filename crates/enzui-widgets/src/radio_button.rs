@@ -206,6 +206,8 @@ where
         let mut fb = focus_button_maybe_with(inner, on_press)
             .embedded(embedded)
             .semantics(semantics)
+            // The label ends at the control's edge.
+            .focus_ring_gap(2.0)
             .style_focus(move |theme: &iced::Theme, status: FocusStatus| {
                 let t = resolve(theme);
                 let mut style = iced::widget::button::Style {
