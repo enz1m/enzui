@@ -1,17 +1,29 @@
-//! Unclaimed switch-row presses replay through the toggle’s own event path.
+//! Unclaimed switch-row and choice-row presses replay through the control’s own
+//! event path.
 
 use iced::advanced::layout::Measure as _;
 use iced::advanced::widget::{Id, Operation, operation::Focusable};
 use iced::advanced::{Widget, layout, mouse, overlay, renderer, widget as widget_advanced};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector, touch};
 
+/// Which of the row's focusable controls takes its presses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    /// A radio button, which leads the row.
+    First,
+    /// A switch, which trails any suffix controls.
+    Last,
+}
+
 pub(super) fn switch_press<'a, Message: 'a>(
     row: impl Into<Element<'a, Message>>,
+    target: Target,
     radius: f32,
     paint_hover: bool,
 ) -> Element<'a, Message> {
     Element::new(SwitchPress {
         row: row.into(),
+        target,
         radius,
         paint_hover,
     })
@@ -19,6 +31,7 @@ pub(super) fn switch_press<'a, Message: 'a>(
 
 struct SwitchPress<'a, Message> {
     row: Element<'a, Message>,
+    target: Target,
     radius: f32,
     paint_hover: bool,
 }
@@ -26,20 +39,26 @@ struct SwitchPress<'a, Message> {
 #[derive(Default)]
 struct SwitchPressState {
     hover: bool,
+    /// A radio button acts when the pointer is released over it, so a press
+    /// replayed to it needs its release replayed as well.
+    mouse_press: bool,
     touch_press: Option<(touch::Finger, Point)>,
 }
 
-/// The row's last focusable: the switch, which trails any suffix controls.
-#[derive(Default)]
-struct LastFocusable(Option<Rectangle>);
+struct FindFocusable {
+    target: Target,
+    bounds: Option<Rectangle>,
+}
 
-impl Operation for LastFocusable {
+impl Operation for FindFocusable {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<()>)) {
         operate(self);
     }
 
     fn focusable(&mut self, _id: Option<&Id>, bounds: Rectangle, _state: &mut dyn Focusable) {
-        self.0 = Some(bounds);
+        if self.target == Target::Last || self.bounds.is_none() {
+            self.bounds = Some(bounds);
+        }
     }
 }
 
@@ -58,7 +77,10 @@ impl<Message> SwitchPress<'_, Message> {
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> Option<Rectangle> {
-        let mut finder = LastFocusable::default();
+        let mut finder = FindFocusable {
+            target: self.target,
+            bounds: None,
+        };
         let child = row_layout(layout, tree);
         self.row.as_widget_mut().operate(
             &mut tree.children[0],
@@ -67,7 +89,7 @@ impl<Message> SwitchPress<'_, Message> {
             renderer,
             &mut finder,
         );
-        finder.0
+        finder.bounds
     }
 }
 
@@ -280,6 +302,34 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SwitchPress<'_, M
             }
             return;
         }
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+        ) && std::mem::take(&mut tree.state.downcast_mut::<SwitchPressState>().mouse_press)
+        {
+            let on_row = layout
+                .bounds()
+                .intersection(viewport)
+                .is_some_and(|clip| cursor.is_over(clip));
+            let released_at = if on_row
+                && let Some(radio) = self.switch_bounds(tree, layout, viewport, renderer)
+            {
+                mouse::Cursor::Available(Point::new(radio.center_x(), radio.center_y()))
+            } else {
+                cursor
+            };
+            let child = row_layout(layout, tree);
+            self.row.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                child,
+                released_at,
+                renderer,
+                shell,
+                viewport,
+            );
+            return;
+        }
         let child = row_layout(layout, tree);
         // Give the toggle first refusal so a direct track press activates only once.
         self.row.as_widget_mut().update(
@@ -337,6 +387,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SwitchPress<'_, M
                 .downcast_mut::<SwitchPressState>()
                 .touch_press
                 .get_or_insert((*id, *position));
+        } else if self.target == Target::First {
+            tree.state.downcast_mut::<SwitchPressState>().mouse_press = true;
         }
         let child = row_layout(layout, tree);
         self.row.as_widget_mut().update(

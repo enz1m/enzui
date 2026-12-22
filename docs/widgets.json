@@ -586,7 +586,7 @@
     "group": "Text input and forms",
     "summary": "labelled settings row (Adw-style).",
     "api": ["enz_preferences_row", "EnzPreferencesRow"],
-    "keywords": ["AdwActionRow", "AdwActionRow suffix", "AdwSwitchRow", "accessible id", "adw row", "button next to toggle", "choose an option in preferences", "click row to toggle", "edit button beside switch", "field size tier", "owned display text", "pick a value", "preferences row", "preferences row size", "repeated setting identity", "responsive settings row", "restack label over control", "row with two controls", "secondary action in row", "settings field size", "settings picker", "settings row", "settings row with a menu", "settings validation", "stable node identity", "stacked row", "suffix", "switch row", "value button", "week start"],
+    "keywords": ["AdwActionRow", "AdwActionRow suffix", "AdwSwitchRow", "accessible id", "adw row", "button next to toggle", "choose an option in preferences", "click row to toggle", "edit button beside switch", "field size tier", "owned display text", "pick a value", "preferences row", "preferences row size", "radio row", "repeated setting identity", "responsive settings row", "restack label over control", "row with two controls", "secondary action in row", "settings field size", "settings picker", "settings row", "settings row with a menu", "settings validation", "stable node identity", "stacked row", "suffix", "switch row", "value button", "week start"],
     "wiring_contract": false
   },
   {
@@ -1939,7 +1939,7 @@
     "group": "Overlays, menus and dialogs",
     "summary": "the Settings preset over EnzModalHost: dialog → tabs → preference rows, arbitrary pane bodies.",
     "api": ["enz_settings_dialog", "enz_settings_presentation_for", "enz_settings_sheet_height", "EnzSettingsDialog"],
-    "keywords": ["adaptive settings", "compact settings", "dialog action bar", "hidden settings page rebuild", "lazy settings page", "pages on the left", "pinned dialog actions", "preferences dialog", "preferences sidebar", "preferences window", "reset button in settings", "save button in settings", "settings bottom sheet", "settings dialog", "settings footer buttons", "settings page factory", "settings page owns scroll", "settings page scroll", "settings pages", "settings presentation", "settings screen", "settings sheet", "settings sidebar", "settings tabs", "settings title typography", "settings window", "settings window with sidebar", "small preferences dialog", "tiling settings"],
+    "keywords": ["adaptive settings", "compact settings", "dialog action bar", "hidden settings page rebuild", "lazy settings page", "pages on the left", "pinned dialog actions", "preferences dialog", "preferences sidebar", "preferences window", "reset button in settings", "save button in settings", "settings bottom sheet", "settings dialog", "settings footer buttons", "settings page factory", "settings page owns scroll", "settings page scroll", "settings pages", "settings presentation", "settings screen", "settings sheet", "settings sidebar", "settings subpage", "settings tabs", "settings title typography", "settings window", "settings window with sidebar", "small preferences dialog", "tiling settings"],
     "wiring_contract": false
   },
   {

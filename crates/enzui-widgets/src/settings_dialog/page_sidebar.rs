@@ -1,8 +1,8 @@
 //! The fixed-size settings window with its pages in a full-height sidebar.
 
 use super::{
-    EnzSettingsDialog, SETTINGS_WINDOW_PADDING, SettingsPage, back_control, close_button_id,
-    footer_bar, page_rows,
+    EnzSettingsDialog, SETTINGS_WINDOW_PADDING, SettingsPage, back_control, below_pinned,
+    close_button_id, footer_bar, page_rows, pane_key,
 };
 use crate::scroll_view::enz_scroll_view;
 use iced::widget::{Space, column, container, row};
@@ -124,7 +124,12 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
             header = header.push(back_control(back, &prefix));
         }
         header = header
-            .push(heading(page.title.clone(), &self))
+            .push(heading(
+                self.subpage_title
+                    .clone()
+                    .unwrap_or_else(|| page.title.clone()),
+                &self,
+            ))
             .push(Space::new().width(Length::Fixed(header_height + top)));
 
         let side = SETTINGS_WINDOW_PADDING;
@@ -141,13 +146,17 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
                 .insets(0.0, side, 0.0, side)
                 .into()
         };
+        let body = below_pinned(self.pinned.take(), body, side, spacing);
         let mut pane = column![
             header.mirrored(rtl),
             // Keyed by page, so a page opens at its top instead of at the
             // scroll position of the one before it.
-            crate::keyed_column::keyed_column(vec![(page.id, body)])
-                .width(Length::Fill)
-                .height(Length::Fill)
+            crate::keyed_column::keyed_column(vec![(
+                pane_key(&page.id, self.subpage_title.as_deref()),
+                body,
+            )])
+            .width(Length::Fill)
+            .height(Length::Fill)
         ]
         .spacing(spacing)
         .width(Length::Fill)

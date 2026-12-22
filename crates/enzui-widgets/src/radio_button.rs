@@ -43,6 +43,7 @@ where
         tokens: None,
         id: None,
         embedded: false,
+        aria_label: None,
     }
 }
 
@@ -58,6 +59,7 @@ pub struct EnzRadioButton<'a, Message, V> {
     tokens: Option<RadioTokens>,
     id: Option<iced::advanced::widget::Id>,
     embedded: bool,
+    aria_label: Option<String>,
 }
 
 impl<'a, Message, V> EnzRadioButton<'a, Message, V>
@@ -92,6 +94,13 @@ where
         self
     }
 
+    /// Name the control for assistive technology when its text is painted
+    /// elsewhere; defaults to the label.
+    pub fn aria_label(mut self, name: impl Into<String>) -> Self {
+        self.aria_label = Some(name.into());
+        self
+    }
+
     /// Delegate focus and keyboard activation to a caller-owned composite.
     /// Defaults to false. True withdraws this option's Tab stop, Enter/Space handling
     /// and pointer self-focus; pointer activation, hover and semantics remain.
@@ -103,7 +112,7 @@ where
     pub(crate) fn semantics(&self) -> Semantics {
         let is_selected = self.selected == Some(self.value);
         Semantics::new(Role::RadioButton)
-            .label(self.label.clone())
+            .label(self.aria_label.as_ref().unwrap_or(&self.label).clone())
             .toggled(if is_selected {
                 Toggle::True
             } else {

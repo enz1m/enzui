@@ -485,6 +485,8 @@ pub struct EnzSettingsDialog<'a, Message: Clone> {
     size: DialogSize,
     drilled_in: bool,
     on_back: Option<Message>,
+    subpage_title: Option<String>,
+    pinned: Option<Element<'a, Message>>,
     /// The narrow-window drill-down wired by [`Self::stacked_navigation`]:
     /// whether a page is open, and the message that returns to the list.
     stacked_drilled_in: bool,
@@ -541,6 +543,8 @@ pub fn enz_settings_dialog<'a, Message: Clone>(
         size: DialogSize::default(),
         drilled_in: false,
         on_back: None,
+        subpage_title: None,
+        pinned: None,
         stacked_drilled_in: false,
         stacked_back: None,
         scrim: None,
@@ -744,6 +748,23 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
     /// step. Without Back or drill state, Stacked shows the list above the pane.
     pub fn on_back(mut self, msg: Message) -> Self {
         self.on_back = Some(msg);
+        self
+    }
+
+    /// Show a page opened from within the selected one: the header names it and
+    /// has a Back button, the page's own entry stays selected, and the subpage
+    /// opens at its top. Give the selected page's body the subpage's content.
+    pub fn subpage(mut self, title: impl Into<String>, on_back: Message) -> Self {
+        self.drilled_in = true;
+        self.on_back = Some(on_back);
+        self.subpage_title = Some(title.into());
+        self
+    }
+
+    /// Keep `content` in view between the header and the scrolling part of the
+    /// open page, such as the answers of a page that asks for a decision.
+    pub fn pinned(mut self, content: impl Into<Element<'a, Message>>) -> Self {
+        self.pinned = Some(content.into());
         self
     }
 
@@ -1240,6 +1261,9 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         }
         text(label)
             .size(self.title_size.resolve_size(self.title_typography.as_ref()))
+            // The header is as tall as its close button. A looser line of
+            // enlarged text would start at its top and sit below its centre.
+            .line_height(1.0)
             .font(title_font)
             .style(move |t: &iced::Theme| iced::widget::text::Style {
                 color: Some(text_pin.unwrap_or_else(|| crate::theme_lookup::palette(t).text)),
@@ -1303,7 +1327,10 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
         };
         // A page opened from the stacked list is titled by the page, as on a
         // phone: "< Back   Notifications".
-        let header_title = if (stacked || nav == SettingsNav::Picker) && drilled_in {
+        let subpage_title = self.subpage_title.clone();
+        let header_title = if let Some(title) = subpage_title.clone() {
+            title
+        } else if (stacked || nav == SettingsNav::Picker) && drilled_in {
             self.pages
                 .get(selected_index)
                 .map_or_else(|| self.title.clone(), |(p, _)| p.title.clone())
@@ -1367,7 +1394,9 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
 
         // Realize bodies inside pane branches so the list-only step builds none.
         let mut pages = std::mem::take(&mut self.pages);
+        let mut pinned = self.pinned.take();
         let mut scroll_body = move || -> Element<'a, Message> {
+            let pinned = pinned.take();
             let (owns_scroll, body): (bool, Element<'a, Message>) = if selected_index < pages.len()
             {
                 let (page, body) = pages.swap_remove(selected_index);
@@ -1375,8 +1404,8 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
             } else {
                 (false, Space::new().into())
             };
-            if owns_scroll {
-                return container(body)
+            let body: Element<'a, Message> = if owns_scroll {
+                container(body)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .padding(
@@ -1384,13 +1413,15 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
                             .bottom(content_padding)
                             .right(edge_inset),
                     )
-                    .into();
-            }
-            enz_scroll_view(body)
-                .width(Length::Fill)
-                .height(page_height)
-                .insets(0.0, edge_inset, 0.0, content_padding)
-                .into()
+                    .into()
+            } else {
+                enz_scroll_view(body)
+                    .width(Length::Fill)
+                    .height(page_height)
+                    .insets(0.0, edge_inset, 0.0, content_padding)
+                    .into()
+            };
+            below_pinned(pinned, body, edge_inset, content_spacing)
         };
 
         let content: Element<'a, Message> = match nav {
@@ -1477,10 +1508,10 @@ impl<'a, Message: Clone + 'a> EnzSettingsDialog<'a, Message> {
                         on_select,
                     )));
                 }
-                let key = descriptors
+                let id = descriptors
                     .get(selected_index)
-                    .map(|p| p.id.clone())
-                    .unwrap_or_default();
+                    .map_or("", |page| page.id.as_str());
+                let key = pane_key(id, subpage_title.as_deref());
                 // Keyed by page, so a page opens at its top.
                 col.push(
                     crate::keyed_column::keyed_column(vec![(key, scroll_body())])
@@ -1756,6 +1787,31 @@ fn tab_strip<'a, Message: Clone + 'a>(
         .get(selected_index)
         .map(|p| enzui_core::identity::derive_id(prefix, &p.id));
     RevealSelectedTab::new(sw.into_element(), target_id).into()
+}
+
+/// The scrolling part of a page under the content that stays in view.
+fn below_pinned<'a, Message: 'a>(
+    pinned: Option<Element<'a, Message>>,
+    body: Element<'a, Message>,
+    edge_inset: f32,
+    spacing: f32,
+) -> Element<'a, Message> {
+    let Some(pinned) = pinned else {
+        return body;
+    };
+    column![
+        container(pinned)
+            .width(Length::Fill)
+            .padding(iced::Padding::ZERO.right(edge_inset)),
+        body
+    ]
+    .spacing(spacing)
+    .into()
+}
+
+/// A page and a subpage of it are different panes, so each opens at its top.
+fn pane_key(page: &str, subpage: Option<&str>) -> String {
+    subpage.map_or_else(|| page.to_owned(), |title| format!("{page}\u{1f}{title}"))
 }
 
 /// One field naming the open page, with every page in its list.

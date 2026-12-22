@@ -309,12 +309,23 @@ impl Gallery {
             let index = PAGES.iter().position(|page| *page == id).unwrap_or(0);
             Message::Knob("settings.page", Knob::Pick(index))
         });
+        let dialog = if k.flag("settings.subpage", false) {
+            dialog.subpage(
+                "Details",
+                Message::Knob("settings.subpage", Knob::Flag(false)),
+            )
+        } else {
+            dialog
+        };
         self.specimen(
             "enz_settings_dialog",
             "An app’s settings: the pages on the left, one size for all of them, and a page picker in a narrow window.",
             dialog.into_surface(Some(Box::new(|| Message::Clicked("Close")))),
         )
-        .controls([k.flag_control("settings.narrow", "Narrow window", false)])
+        .controls([
+            k.flag_control("settings.narrow", "Narrow window", false),
+            k.flag_control("settings.subpage", "Subpage", false),
+        ])
         .code(
             &code("enzui_widgets::settings_dialog", "enz_settings_dialog")
                 .arg("self.settings_open")

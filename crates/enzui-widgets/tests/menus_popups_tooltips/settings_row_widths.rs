@@ -39,3 +39,23 @@ fn a_label_wraps_or_stacks_only_when_its_row_is_full() {
     assert!(share_a_line(slider(520.0)));
     assert!(!share_a_line(slider(400.0)));
 }
+
+#[test]
+fn a_choice_is_made_anywhere_in_its_row_but_on_its_buttons() {
+    use enzui_widgets::toolbar_icon::enz_toolbar_icon;
+    let row = enz_preferences_row("Python")
+        .radio(false, "chosen")
+        .suffix(enz_toolbar_icon("pencil", "edited").aria_label("Edit"));
+    let mut ui = Simulator::with_size(
+        iced::Settings::default(),
+        (400.0, 100.0),
+        container(row).width(400.0),
+    );
+    ui.click("Python").expect("the row shows its title");
+    ui.point_at(iced::Point::new(200.0, 20.0));
+    let _ = ui.simulate(iced_test::simulator::click());
+    ui.point_at(iced::Point::new(375.0, 20.0));
+    let _ = ui.simulate(iced_test::simulator::click());
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, ["chosen", "chosen", "edited"]);
+}

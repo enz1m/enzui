@@ -183,6 +183,10 @@ enum Kind<'a, Message> {
         checked: bool,
         on_toggle: Box<dyn Fn(bool) -> Message + 'a>,
     },
+    Radio {
+        selected: bool,
+        on_select: Message,
+    },
     Entry {
         value: &'a str,
         placeholder: Cow<'a, str>,
@@ -365,6 +369,18 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
         self.kind = Some(Kind::Switch {
             checked,
             on_toggle: Box::new(on_toggle),
+        });
+        self
+    }
+    /// Makes the row one choice of several, with a radio button before its text.
+    ///
+    /// Selecting it is up to the caller, which marks one row of the group as
+    /// `selected`. A press elsewhere on the row selects it too, except on a
+    /// [`Self::suffix`], so a choice can have its own Edit and Remove buttons.
+    pub fn radio(mut self, selected: bool, on_select: Message) -> Self {
+        self.kind = Some(Kind::Radio {
+            selected,
+            on_select,
         });
         self
     }
@@ -577,6 +593,32 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
 
         let mut label_children: Vec<Element<'a, Message>> = Vec::new();
 
+        if let Some(Kind::Radio {
+            selected,
+            on_select,
+        }) = &self.kind
+        {
+            // The row paints its title, so the radio carries it as a name only.
+            let on_select = on_select.clone();
+            let mut radio =
+                crate::radio_button::enz_radio_button("", true, selected.then_some(true), {
+                    move |_| on_select.clone()
+                })
+                .aria_label(title.clone())
+                .enabled(enabled);
+            if let Some(id) = control_id.clone() {
+                radio = radio.id(id);
+            } else if let Some(prefix) = &control_id_prefix {
+                radio = radio.id(enzui_core::identity::derive_id(prefix, &title));
+            }
+            label_children.push(
+                container(radio)
+                    .width(Length::Fixed(t.icon_slot))
+                    .align_x(Alignment::Center)
+                    .into(),
+            );
+        }
+
         if !self.icon.is_empty() {
             let icon_tone = if enabled {
                 TextTone::Default
@@ -620,7 +662,11 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
             _ => None,
         };
         let is_custom_control = matches!(kind, Some(Kind::Control { .. }));
-        let is_switch = matches!(kind, Some(Kind::Switch { .. }));
+        let replay_to = match kind {
+            Some(Kind::Switch { .. }) => Some(switch_press::Target::Last),
+            Some(Kind::Radio { .. }) => Some(switch_press::Target::First),
+            _ => None,
+        };
         match kind {
             Some(Kind::Action { value, chevron, .. }) => {
                 if !value.is_empty() {
@@ -914,7 +960,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                         .into(),
                 );
             }
-            None => {}
+            Some(Kind::Radio { .. }) | None => {}
         }
 
         if !self.suffixes.is_empty() && action_on_click.is_none() {
@@ -963,10 +1009,12 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
             t.row_height
         }
         .max(field_height_floor);
+        // Whether wrapped text or a control below it can make the row taller.
+        let grows = (self.subtitle_wrap && has_subtitle) || can_stack;
 
         if let Some(on_click) = action_on_click {
             // This token is a total across both edges, not padding per edge.
-            let v_pad = if self.subtitle_wrap && has_subtitle {
+            let v_pad = if grows && has_subtitle {
                 t.wrap_vertical_padding / 2.0
             } else {
                 0.0
@@ -991,7 +1039,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                         )
                     }
                 });
-            if (self.subtitle_wrap && has_subtitle) || can_stack {
+            if grows {
                 surface = surface.content_height(true);
             }
             if let Some(id) = control_id {
@@ -1000,13 +1048,13 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 surface = surface.id_prefix(prefix);
             }
             let mut el: Element<'a, Message> = surface.into();
-            if (self.subtitle_wrap && has_subtitle) || can_stack {
+            if grows {
                 el = min_height(el, base_h).into();
             }
             return el;
         }
 
-        let v_pad = if self.subtitle_wrap && has_subtitle {
+        let v_pad = if grows && has_subtitle {
             t.wrap_vertical_padding / 2.0
         } else {
             0.0
@@ -1016,15 +1064,16 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
             .align_y(Alignment::Center)
             .width(Length::Fill);
 
-        let el: Element<'a, Message> = if (self.subtitle_wrap && has_subtitle) || can_stack {
+        let el: Element<'a, Message> = if grows {
             min_height(padded, base_h).into()
         } else {
             padded.height(Length::Fixed(base_h)).into()
         };
-        let el = if is_switch && enabled {
-            switch_press::switch_press(el, t.row_radius, self.switch_hover)
-        } else {
-            el
+        let el = match replay_to {
+            Some(target) if enabled => {
+                switch_press::switch_press(el, target, t.row_radius, self.switch_hover)
+            }
+            _ => el,
         };
 
         if is_custom_control && !title.trim().is_empty() {

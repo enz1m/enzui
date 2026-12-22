@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Keep a row in the accessibility tree while a window-level context menu host shows its menu.
+- Add `EnzPreferencesRow::radio`, a settings row that is one choice of several and can have buttons of its own.
+- Add `EnzSettingsDialog::subpage`, a page opened from within a settings page, with its own title and a Back button, and `EnzSettingsDialog::pinned` for content that stays above the scrolling part of a page.
 - Add `EnzChatBubble::reactions`, which rests reactions on a bubble's lower edge and keeps them in the scrolled page.
 - Let the value of a text pair take more width when the text is larger.
 - Add `EnzComboBox::titlebar` and `EnzViewSwitcher::titlebar`, which give a selector in the title bar the height of the search field beside it.
