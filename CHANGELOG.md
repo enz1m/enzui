@@ -4,6 +4,7 @@
 
 - Let a title row grow with the desktop text size, so a field in it keeps its distance from the window edge. `title_bar::titlebar_height` gives the height.
 - Show no tooltip on the Close, Minimize and Maximize buttons of a window. Their accessible names stay, and `EnzWindowControls::tooltips` turns the tooltips on.
+- Add `EnzFindReplaceBar::can_replace_all`, for a scope that reaches past the matches in view.
 - Files with form feeds or terminal colours count as text, not as binary.
 - Saving over a write-protected file is refused. It used to be replaced without a word.
 - Keep the caret where typing left it when a message above a field comes or goes. The first letter typed could end up last, also in password fields. Text areas and buttons keep focus as well.

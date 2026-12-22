@@ -95,6 +95,7 @@ where
         close_id: None,
         can_navigate: true,
         can_replace: true,
+        can_replace_all: true,
         focus_query_on_mount: true,
         announcement: Announcement::Status,
     }
@@ -134,6 +135,7 @@ pub struct EnzFindReplaceBar<'a, Message> {
     close_id: Option<Id>,
     can_navigate: bool,
     can_replace: bool,
+    can_replace_all: bool,
     focus_query_on_mount: bool,
     announcement: Announcement,
 }
@@ -208,6 +210,15 @@ where
     #[must_use]
     pub fn can_replace(mut self, enabled: bool) -> Self {
         self.can_replace = enabled;
+        self.can_replace_all = enabled;
+        self
+    }
+
+    /// Enable the replace-all button on its own, for a scope that reaches past
+    /// the matches shown here. Call it after [`Self::can_replace`].
+    #[must_use]
+    pub fn can_replace_all(mut self, enabled: bool) -> Self {
+        self.can_replace_all = enabled;
         self
     }
 
@@ -347,7 +358,7 @@ where
             )
             .kind(ButtonKind::Secondary)
             .size(ButtonSize::Sm)
-            .enabled(self.can_replace);
+            .enabled(self.can_replace_all);
             let mut replace_line = enz_flow::<Message>()
                 .gap(SpaceToken::Xs)
                 .cross_gap(SpaceToken::Xs)
