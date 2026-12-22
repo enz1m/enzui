@@ -578,12 +578,16 @@ impl<'a, Message: Clone + 'a> EnzMenuRow<'a, Message> {
                     color_of(theme, |t| t.trailing)
                 }),
             };
-            Some(
-                text(self.trailing)
-                    .size(body_size)
-                    .style(trailing_style)
-                    .into(),
-            )
+            let hint = text(self.trailing).size(body_size).style(trailing_style);
+            // The menu's own width leaves clear room between the longest label
+            // and its hint; a menu held narrower gives that room up first.
+            Some(if self.measure_shrink {
+                container(hint)
+                    .padding(iced::Padding::ZERO.left(2.0 * t.row_gap))
+                    .into()
+            } else {
+                hint.into()
+            })
         };
         let icon_size = t.icon_size;
         let icon_tint = self.icon_tint;

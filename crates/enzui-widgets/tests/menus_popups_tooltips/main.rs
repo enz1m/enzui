@@ -22,5 +22,6 @@
 #[path = "../common/corner_probe.rs"]
 pub mod corner_probe;
 
+mod menu_width_follows_content;
 mod search_results_wait_for_query;
 mod settings_row_widths;

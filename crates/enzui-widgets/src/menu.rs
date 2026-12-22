@@ -656,6 +656,9 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(tokens) = row_tokens {
             row = row.tokens(tokens);
         }
+        if entry.kind() == EntryKind::Submenu {
+            row = row.submenu_indicator(true);
+        }
         if let Some(source) = item.icon_source.clone() {
             row = row.icon_source(source);
         } else if let Some(icon) = entry.icon_name() {

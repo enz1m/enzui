@@ -953,6 +953,8 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
         } else if label.is_some() {
             let menu_label = text(self.label.clone())
                 .size(label_size)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .ellipsis(iced::widget::text::Ellipsis::End)
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold,
@@ -974,12 +976,20 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
 
             let mut btn = focus_button_maybe_with(
                 container(
-                    row![
-                        menu_label,
-                        Space::new().width(8.0),
-                        chevron.into_element::<Message>()
-                    ]
-                    .align_y(iced::Alignment::Center),
+                    // The label keeps clear of the chevron, so a long one is cut
+                    // instead of pushing the chevron out.
+                    iced::widget::Stack::new()
+                        .push(
+                            container(menu_label)
+                                .padding(Padding::ZERO.right(8.0 + CHEVRON_ICON_SIZE)),
+                        )
+                        .push(
+                            container(chevron.into_element::<Message>())
+                                .width(Length::Fill)
+                                .height(Length::Fill)
+                                .align_x(iced::Alignment::End)
+                                .align_y(iced::Alignment::Center),
+                        ),
                 )
                 .padding(
                     Padding::ZERO
