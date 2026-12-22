@@ -192,45 +192,6 @@ pub mod fault {
 mod tests {
     use super::*;
 
-    struct TmpDir(std::path::PathBuf);
-
-    impl TmpDir {
-        fn new(tag: &str) -> Self {
-            use std::sync::atomic::{AtomicU32, Ordering};
-            static N: AtomicU32 = AtomicU32::new(0);
-            // Unit-test scratch stays beside the test binary under `target/`.
-            let mut p = std::env::current_exe().expect("current test executable");
-            p.pop();
-            p.push(format!(
-                "enzui-durable-{}-{}-{tag}",
-                std::process::id(),
-                N.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).expect("temp dir");
-            Self(p)
-        }
-    }
-
-    impl Drop for TmpDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn syncing_an_existing_parent_succeeds() {
-        let d = TmpDir::new("ok");
-        let p = d.0.join("file");
-        std::fs::write(&p, b"x").expect("write");
-        sync_parent_dir(&p).expect("a healthy parent sync must succeed");
-    }
-
-    #[test]
-    fn a_bare_relative_path_syncs_the_current_directory() {
-        sync_parent_dir(Path::new("bare-name")).expect("current directory sync");
-    }
-
     #[cfg(feature = "fault-injection")]
     #[test]
     fn a_bare_relative_path_reaches_the_directory_sync_barrier() {

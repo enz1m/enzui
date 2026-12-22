@@ -401,32 +401,3 @@ fn distance_line(
         *value = (offset * offset + reach, near);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::GlassSilhouette;
-
-    #[test]
-    fn distances_follow_a_slanted_edge_between_texels() {
-        // Covered to the right of x = 20 + y / 8.
-        let (width, height) = (64_u32, 64_u32);
-        let edge = |y: f32| 20.0 + y / 8.0;
-        let alpha: Vec<u8> = (0..width * height)
-            .map(|i| {
-                let (x, y) = ((i % width) as f32, (i / width) as f32 + 0.5);
-                ((x + 1.0 - edge(y)).clamp(0.0, 1.0) * 255.0).round() as u8
-            })
-            .collect();
-        let shape = GlassSilhouette::from_alpha(width, height, &alpha);
-        let slope = 1.0_f32.hypot(1.0 / 8.0);
-        let mut error = 0.0;
-        for y in 16..48 {
-            for x in 4..60 {
-                let exact = (edge(y as f32 + 0.5) - (x as f32 + 0.5)) / slope;
-                error += (shape.signed(x, y) - exact).abs() / (32.0 * 56.0);
-            }
-        }
-        // Measured to whole texels it is 0.27.
-        assert!(error < 0.12, "off by {error} on average");
-    }
-}

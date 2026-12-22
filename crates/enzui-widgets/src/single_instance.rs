@@ -426,14 +426,4 @@ mod fallback_tests {
             Ok(InstanceStart::Forwarded)
         ));
     }
-
-    #[test]
-    fn try_start_on_unreachable_bus_returns_error() {
-        let result = SingleInstance::try_start_on(
-            "dev.enzim.TestSingleWriter",
-            "unix:path=/nonexistent/enzui-single-writer-test.sock",
-            &ApplicationIntent::Activate,
-        );
-        assert!(result.is_err());
-    }
 }

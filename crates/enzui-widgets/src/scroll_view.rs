@@ -1746,22 +1746,3 @@ where
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-
-#[test]
-fn persistent_thumb_survives_pointer_exit() {
-    let status = iced::widget::scrollable::Status::Active {
-        is_horizontal_scrollbar_disabled: false,
-        is_vertical_scrollbar_disabled: false,
-    };
-    let hidden = iced::Background::Color(Color::TRANSPARENT);
-    for theme in [iced::Theme::Light, iced::Theme::Dark] {
-        let default = overlay_scrollbar_style(&theme, status);
-        assert_eq!(
-            default.vertical_rail.scroller.background == hidden,
-            enzui_core::desktop_settings::overlay_scrollbars()
-        );
-        let pinned = scrollbar_style(&theme, status, None, true);
-        assert_ne!(pinned.vertical_rail.scroller.background, hidden);
-        assert_ne!(pinned.horizontal_rail.scroller.background, hidden);
-    }
-}

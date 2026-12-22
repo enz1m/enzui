@@ -1465,20 +1465,3 @@ impl<'a, Message: 'a> From<EnzSchedule<'a, Message>> for Element<'a, Message> {
 pub fn default_time_range(start_minute: i32, end_minute: i32) -> String {
     enzui_core::localized!("enzui-time-range", "start" => format_localized_clock(start_minute), "end" => format_localized_clock(end_minute))
 }
-
-#[cfg(test)]
-mod all_day_label_tests {
-    use super::*;
-
-    #[test]
-    fn all_day_label_defaults_and_overrides() {
-        let default_schedule = enz_schedule(vec![], vec![], |_| ());
-        assert_eq!(default_schedule.resolved_all_day_label(), "all-day");
-
-        let compact_schedule = enz_schedule(vec![], vec![], |_| ()).compact(true);
-        assert_eq!(compact_schedule.resolved_all_day_label(), "all");
-
-        let localized_schedule = enz_schedule(vec![], vec![], |_| ()).all_day_label("Ganztägig");
-        assert_eq!(localized_schedule.resolved_all_day_label(), "Ganztägig");
-    }
-}

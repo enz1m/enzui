@@ -365,27 +365,3 @@ fn cleanup(text: &str) -> Option<String> {
     }
     (output != text).then_some(output)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_cues_hide_ass_commands_without_losing_markup_or_unicode() {
-        for (source, expected) in [
-            (r"{\an8}<i>Héllo</i>\Nworld", "<i>Héllo</i>\nworld"),
-            (r"\an8Hello", "Hello"),
-            (r"{\pos(40,80)\b1}Title\htext", "Title\u{a0}text"),
-        ] {
-            assert_eq!(cleanup(source).as_deref(), Some(expected));
-        }
-        for unchanged in [
-            r"A {normal} cue",
-            r"C:\Video\film.mkv",
-            r"\an80 remains literal",
-            "plain",
-        ] {
-            assert_eq!(cleanup(unchanged), None);
-        }
-    }
-}

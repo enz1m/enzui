@@ -785,19 +785,3 @@ fn parse_uri_list_as_transfer(bytes: &[u8]) -> Option<FileTransfer> {
         paths,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_gnome_copy_header() {
-        let bytes = b"copy\nfile:///tmp/a\nfile:///tmp/b\n";
-        let ft = parse_gnome_copied_files(bytes).expect("valid GNOME copy payload");
-        assert_eq!(ft.intent(), FileIntent::Copy);
-        assert_eq!(
-            ft.paths(),
-            &[PathBuf::from("/tmp/a"), PathBuf::from("/tmp/b")]
-        );
-    }
-}

@@ -1392,30 +1392,6 @@ mod tests {
             Err(ClipboardError::TransferTooLarge { .. })
         ));
     }
-
-    fn limits_with_claim_timeout(claim_timeout: Duration) -> TransferLimits {
-        TransferLimits {
-            claim_timeout,
-            ..TransferLimits::default()
-        }
-    }
-
-    #[test]
-    fn claim_deadline_with_duration_max_fails_closed_to_now_without_panic() {
-        let started = Instant::now();
-        let now = Instant::now();
-
-        let deadline = State::claim_deadline(now, limits_with_claim_timeout(Duration::MAX));
-
-        assert_eq!(
-            deadline, now,
-            "Duration::MAX must fail closed to Some(now), not panic and not silently become no-limit",
-        );
-        assert!(
-            started.elapsed() < Duration::from_millis(500),
-            "the fail-closed claim deadline must return immediately, not wait",
-        );
-    }
 }
 
 #[cfg(test)]

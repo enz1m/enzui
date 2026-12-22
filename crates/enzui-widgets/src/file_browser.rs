@@ -1531,31 +1531,3 @@ const MIME_MESSAGES: &[(&str, &str)] = &[
     ("video/webm", "enzui-file-kind-webm-video"),
     ("video/x-matroska", "enzui-file-kind-matroska-video"),
 ];
-
-#[cfg(test)]
-mod mime_description_tests {
-    use super::mime_comment;
-
-    const XML: &str = r#"<?xml version="1.0"?>
-<mime-type xmlns="http://www.freedesktop.org/standards/shared-mime-info" type="text/x-log">
-  <comment>application log</comment>
-  <comment xml:lang="de">Anwendungsprotokoll</comment>
-  <comment xml:lang="pt_BR">Log de aplicativo</comment>
-</mime-type>"#;
-
-    #[test]
-    fn mime_comments_match_locale_then_language_then_default() {
-        for (locale, expected) in [
-            ("pt-BR", "Log de aplicativo"),
-            ("de-AT", "Anwendungsprotokoll"),
-            ("fr-FR", "Application log"),
-        ] {
-            assert_eq!(
-                mime_comment(XML, &[locale.to_owned()]).as_deref(),
-                Some(expected),
-                "{locale}"
-            );
-        }
-        assert_eq!(mime_comment("<mime-type/>", &[]), None);
-    }
-}

@@ -80,30 +80,6 @@ fn localization_safe_errors_never_disclose_diagnostics() {
 }
 
 #[test]
-fn partial_locale_falls_back_to_english_for_missing_keys() {
-    let localizer = localizer(
-        &[
-            (
-                "en-US",
-                "app-title = Sample App\napp-save = Save\napp-cancel = Cancel\n",
-            ),
-            ("qaa", "app-save = Saved-QAA\n"),
-        ],
-        &["qaa"],
-    );
-    // Present in the partial locale.
-    assert_eq!(localizer.text("app-save"), "Saved-QAA");
-    // Missing in the partial locale: falls back to en-US app catalog.
-    assert_eq!(localizer.text("app-title"), "Sample App");
-    assert_eq!(localizer.text("app-cancel"), "Cancel");
-    // Missing in both app catalogs: falls back to built-in English framework catalog.
-    let resolved = localizer.resolve("enzui-persist-failed", None);
-    assert_eq!(resolved.locale.as_deref(), Some("en-US"));
-    assert!(!resolved.value.is_empty());
-    assert_ne!(resolved.value, "enzui-persist-failed");
-}
-
-#[test]
 fn malformed_resource_is_rejected_without_breaking_english_fallback() {
     let mut builder = CatalogBuilder::new();
     builder

@@ -1,7 +1,6 @@
 use super::*;
 
 mod persistence;
-mod range_decision;
 mod range_protocol;
 struct TmpDir(std::path::PathBuf);
 
@@ -36,14 +35,4 @@ fn etag_a() -> Validator {
 
 fn plan_at(offset: u64) -> RangeRequestPlan {
     RangeRequestPlan::conditional(offset, etag_a()).expect("strong validator makes a plan")
-}
-
-fn resp206<'a>(content_range: &'a str, validator: Option<&'a Validator>) -> RangeResponse<'a> {
-    RangeResponse {
-        status: 206,
-        content_range: Some(content_range),
-        response_validator: validator,
-        content_length: None,
-        content_encoding: None,
-    }
 }

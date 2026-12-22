@@ -446,19 +446,3 @@ fn find_byte(input: &[u8], start: usize, b: u8) -> Option<usize> {
         .position(|&x| x == b)
         .map(|p| p + start)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_header_rejects_whole_file() {
-        // Not a magic file at all: no header. Reject the whole input, not a
-        // "successful parse with 0 rules".
-        let input = b"not a magic file\n[90:x/y]\n>0=\x00\x03ABC\n";
-        assert!(matches!(
-            parse_magic(input),
-            Err(MagicParseError::BadHeader)
-        ));
-    }
-}

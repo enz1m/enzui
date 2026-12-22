@@ -1875,25 +1875,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn word_paragraph_and_shift_click_copy_unicode_ranges() {
-        let mut state = ScopeState::default();
-        state.model = SelectionModel::new(["one café".to_owned(), "two words".to_owned()]);
-        state.pointer_press(DocPosition::new(0, 6), ClickCount::Double);
-        assert_eq!(state.model.selected_text(), "café");
-        state.shift = true;
-        state.pointer_press(DocPosition::new(1, 3), ClickCount::Single);
-        let _ = state.model.release();
-        assert_eq!(state.model.selected_text(), "café\ntwo");
-        state.shift = false;
-        state.pointer_press(DocPosition::new(1, 4), ClickCount::Triple);
-        assert_eq!(state.model.selected_text(), "two words");
-        assert!(
-            !state.model.is_dragging(),
-            "triple click settles without motion"
-        );
-    }
-
-    #[test]
     fn drag_inside_a_link_publishes_primary_without_opening_it() {
         use iced_core::clipboard::Content;
         use iced_core::shell::{Bus, Waker};

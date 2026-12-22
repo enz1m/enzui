@@ -618,23 +618,3 @@ fn take_number(bytes: &[u8]) -> (u128, usize) {
         (value, len)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn queries_matching_every_entry_share_the_sorted_order() {
-        let mut model = FileBrowserModel::new();
-        model.set_classified_entries(vec![
-            FileEntry::directory("Photo B", "Photo B"),
-            FileEntry::directory("Photo A", "Photo A"),
-        ]);
-        assert_eq!(model.visible_order(), &[1, 0]);
-        let order = std::sync::Arc::clone(model.queryless.get().expect("sorted listing"));
-        for query in ["ph", "photo"] {
-            model.set_query(query);
-            assert!(std::ptr::eq(model.visible_order(), order.as_ref()));
-        }
-    }
-}

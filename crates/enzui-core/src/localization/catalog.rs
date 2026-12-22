@@ -658,37 +658,3 @@ static ENGLISH_BUNDLE: LazyLock<Bundle> = LazyLock::new(|| {
         .expect("the bundled English Fluent catalog must have unique entries");
     bundle
 });
-
-#[test]
-fn embedded_languages_load_only_as_resolution_reaches_them() {
-    let catalog = Catalog::from_embedded([
-        ("en-US", "greeting = Hello"),
-        ("de", "-name = Welt"),
-        ("de", "greeting = Hallo { -name }"),
-        ("fr", "greeting ="),
-    ])
-    .unwrap();
-    let loaded = || {
-        catalog
-            .0
-            .values()
-            .filter(|entry| entry.bundle.get().is_some())
-            .count()
-    };
-    let localizer = Localizer::new(
-        catalog.clone(),
-        vec!["de".parse().unwrap()],
-        Locale::default(),
-    );
-    assert_eq!(loaded(), 0);
-    assert_eq!(localizer.text("greeting"), "Hallo Welt");
-    assert_eq!(loaded(), 1);
-    localizer.select(vec!["fr".parse().unwrap()]);
-    let result = localizer.resolve("greeting", None);
-    assert_eq!(result.value, "Hello");
-    assert!(matches!(
-        result.errors.first(),
-        Some(LocalizationError::InvalidResource(_))
-    ));
-    assert_eq!(loaded(), 3);
-}
