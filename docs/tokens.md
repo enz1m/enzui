@@ -50,7 +50,7 @@ The generated table below records each setter's *resolution mode* as parsed from
 
 The `from_palette` constructor is the canonical way to seed a palette-backed snapshot; `light()`/`dark()` are convenience presets, not the runtime-theme path.
 
-Source-derived counts: **86 structs, 860 public fields**.
+Source-derived counts: **86 structs, 861 public fields**.
 
 ## Token index
 
@@ -96,7 +96,7 @@ Source-derived counts: **86 structs, 860 public fields**.
 | [`LabeledContentTokens`](#labeledcontenttokens) | `labeled_content` | 2 | yes | no | pin |
 | [`LineChartTokens`](#linecharttokens) | `line_chart` | 8 | yes | no | pin |
 | [`LinkPresentationTokens`](#linkpresentationtokens) | `rich_text::presentation` | 4 | no | yes | (no builder setter) |
-| [`LinkTokens`](#linktokens) | `link` | 6 | yes | no | pin |
+| [`LinkTokens`](#linktokens) | `link` | 7 | yes | no | pin |
 | [`ListRowSurfaceTokens`](#listrowsurfacetokens) | `list_row_surface` | 16 | yes | no | pin |
 | [`MarqueeTokens`](#marqueetokens) | `marquee_area` | 6 | yes | yes | pin |
 | [`MediaControlsTokens`](#mediacontrolstokens) | `media_controls` | 9 | yes | no | pin |
@@ -882,8 +882,9 @@ Three component-owned token types have names shorter than their `<ModuleStem>Tok
 - **Palette constructor:** yes
 - **Default / preset:** no
 - **Setter resolution mode:** pin
-- **Fields (6):**
+- **Fields (7):**
   - `accent`: `Color`
+  - `text`: `Color`
   - `accent_hover`: `Color`
   - `text_muted`: `Color`
   - `danger`: `Color`
