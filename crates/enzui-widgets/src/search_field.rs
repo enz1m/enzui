@@ -738,9 +738,8 @@ where
     fn from(w: EnzSearchField<'a, Message>) -> Self {
         let mut tokens = size_tokens(w.size);
         if w.titlebar {
-            tokens.height = tokens
-                .height
-                .max(responsive::ResponsiveSearch::<Message>::compact_control_size());
+            tokens.height =
+                crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.field_height(tokens.height);
         }
         let pinned_input = w.palette.clone();
         let pinned_outer = w.palette.clone();

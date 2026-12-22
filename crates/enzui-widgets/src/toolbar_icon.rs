@@ -133,6 +133,13 @@ impl TitlebarAffordanceTokens {
         self.control_size
             .max(enzui_theme::SizingTokens::default().min_hit_target)
     }
+
+    /// Height of a field or switcher in the titlebar row: its own height, but
+    /// never lower than the icon actions beside it.
+    #[must_use]
+    pub fn field_height(self, height: f32) -> f32 {
+        height.max(self.effective_control_size())
+    }
 }
 
 impl Default for TitlebarAffordanceTokens {

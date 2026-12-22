@@ -211,10 +211,15 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         // An inline field has no body, edge or inset; an error still draws its edge.
         let inline = variant == crate::tokens::FieldVariant::Inline;
         let inset = if inline { 0.0 } else { tokens.padding_x };
+        let trigger_height = if builder.titlebar {
+            crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.field_height(tokens.height)
+        } else {
+            tokens.height
+        };
         let trigger = container(trigger_row)
             .padding(Padding::ZERO.left(inset).right(inset))
-            .height(tokens.height)
-            .center_y(tokens.height)
+            .height(trigger_height)
+            .center_y(trigger_height)
             .width(if hug.is_some() {
                 Length::Shrink
             } else {

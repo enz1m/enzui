@@ -460,6 +460,7 @@ pub struct EnzViewSwitcher<'a, Message> {
     collapse_labels: bool,
     icons_only: bool,
     tooltip_delay: Option<std::time::Duration>,
+    titlebar: bool,
 }
 
 impl<'a, Message: Clone + 'a> EnzViewSwitcher<'a, Message> {
@@ -623,6 +624,14 @@ impl<'a, Message: Clone + 'a> EnzViewSwitcher<'a, Message> {
     /// A later [`Self::tokens`] or [`Self::policy`] call replaces this geometry.
     pub fn size(mut self, size: crate::text_field::TextFieldSize) -> Self {
         self.tokens = self.tokens.for_size(size).sanitized();
+        self
+    }
+
+    /// Give the strip the height of the other titlebar controls, such as
+    /// [`enz_titlebar_search`](crate::search_field::enz_titlebar_search).
+    /// A strip that stacks icons over labels when narrow keeps its own height.
+    pub fn titlebar(mut self) -> Self {
+        self.titlebar = true;
         self
     }
 
@@ -810,7 +819,16 @@ impl<'a, Message: Clone + 'a> EnzViewSwitcher<'a, Message> {
             })
         };
 
-        let wide_geo = t.tab_pill_geometry();
+        let geometry = |tokens: SwitcherTokens| {
+            let mut geometry = tokens.tab_pill_geometry();
+            if self.titlebar {
+                let strip = crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT
+                    .field_height(enzui_theme::text_scale::ui_px(t.strip_height));
+                geometry.pill_height = (strip - 2.0 * t.padding).max(0.0);
+            }
+            geometry
+        };
+        let wide_geo = geometry(t);
         let mut compact_geo = wide_geo;
         if has_icons {
             compact_geo.icon_gap = 2.0;
@@ -820,7 +838,7 @@ impl<'a, Message: Clone + 'a> EnzViewSwitcher<'a, Message> {
         }
 
         let squeezed_tokens = t.compressed();
-        let squeezed_geo = squeezed_tokens.tab_pill_geometry();
+        let squeezed_geo = geometry(squeezed_tokens);
 
         let squeezed_cells: f32 = self
             .pages
@@ -1069,5 +1087,6 @@ pub(crate) fn switcher_with<'a, Message: Clone + 'a>(
         collapse_labels: false,
         icons_only: false,
         tooltip_delay: None,
+        titlebar: false,
     }
 }
