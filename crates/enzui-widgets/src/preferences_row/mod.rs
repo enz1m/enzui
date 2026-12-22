@@ -777,11 +777,14 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                         let p = crate::theme_lookup::palette(theme);
                         crate::enz_text::TextTokens::from_palette(&p).color_for(value_tone)
                     });
-                let trigger_body = container(
-                    row![container(caption).width(Length::Fill), chevron]
-                        .spacing(t.gap / 2.0)
-                        .align_y(Alignment::Center),
-                )
+                // The trigger hugs its value, and a hugging row measures the text first:
+                // a long value would leave the arrow no width. So the text reserves it.
+                let trigger_body = container(iced::widget::stack![
+                    container(caption).padding(Padding::ZERO.right(t.gap / 2.0 + t.chevron_size)),
+                    container(chevron)
+                        .align_right(Length::Fill)
+                        .center_y(Length::Fill),
+                ])
                 .padding(Padding::from([2.0, 6.0]));
 
                 let radius = t.row_radius;
