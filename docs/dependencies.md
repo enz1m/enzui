@@ -11,7 +11,7 @@ the foundation revisions recorded in their own dependency guides.
 
 | Source | Revision |
 | --- | --- |
-| [iced](https://github.com/enz1m/enzim-iced) | `5b47932b597fbb742290489847b4319b779ca885` |
+| [iced](https://github.com/enz1m/enzim-iced) | `230d98e239ac9cc2893e146ede79e7aa71007a96` |
 | [wgpu family](https://github.com/enz1m/enzim-wgpu) | `38c09dc3e4d3e6516cd9fadfbb39527fb79c03fc` |
 | [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `b3dadf223afc4769b50f60d3c6ff516716406ee2` |
 | [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `1ab48f81d2819e1d251666891957b3c98399627d` |
