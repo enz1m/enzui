@@ -114,6 +114,14 @@ where
                                 parent.width,
                                 parent.height,
                             ),
+                            row.map(|row| {
+                                CoreRect::new(
+                                    row.x - viewport.x,
+                                    row.y - viewport.y,
+                                    row.width,
+                                    row.height,
+                                )
+                            }),
                             (size.width, size.height),
                             (viewport.width, viewport.height),
                             edge_margin,
@@ -274,9 +282,8 @@ where
             if keyboard_depth.is_some_and(|deepest| depth != deepest) {
                 continue;
             }
-            if cursor.is_over(child.bounds()) {
-                any_over = true;
-            }
+            let over = cursor.is_over(child.bounds());
+            any_over |= over;
             surface.as_widget_mut().update(
                 tree,
                 event,
@@ -290,6 +297,10 @@ where
                 if !press {
                     return;
                 }
+                cursor = cursor.levitate();
+            }
+            // Rows covered by this surface are not under the pointer.
+            if over {
                 cursor = cursor.levitate();
             }
         }

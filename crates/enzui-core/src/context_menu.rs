@@ -114,9 +114,12 @@ pub fn place_menu(
 /// Places a submenu beside `parent`, flipping horizontally across the parent when needed and clamping both axes.
 ///
 /// Vertical placement begins at the parent’s top and never flips; oversized surfaces pin to the near margin.
+/// Where neither side has room, the submenu opens below `row`, the row that
+/// opened it, or above it, so that the row stays visible.
 #[must_use]
 pub fn place_submenu(
     parent: Rect,
+    row: Option<Rect>,
     menu: (f32, f32),
     viewport: (f32, f32),
     edge_margin: f32,
@@ -133,6 +136,17 @@ pub fn place_submenu(
     let right = parent_x + parent_w;
     let x = if right + width <= viewport_w - margin {
         right
+    } else if let Some(row) = row.filter(|_| parent_x - width < margin) {
+        let below = row.y + row.height;
+        let y = if below + height <= viewport_h - margin {
+            below
+        } else {
+            row.y - height
+        };
+        return Point::new(
+            clamp_axis(right - width, width, viewport_w, margin),
+            clamp_axis(y, height, viewport_h, margin),
+        );
     } else {
         parent_x - width
     };
