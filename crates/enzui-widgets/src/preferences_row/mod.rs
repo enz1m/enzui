@@ -295,7 +295,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
 
     /// Reserve this label-column width before stacking, in logical pixels.
     ///
-    /// Defaults to the accessory width. Derive explicit pins from current text
+    /// Defaults to the accessory width, up to 140 at the default text size. Derive explicit pins from current text
     /// metrics when they should follow typography scaling. Labels and descriptions
     /// may still wrap; non-finite or negative values are ignored.
     pub fn label_min_width(mut self, width: f32) -> Self {
@@ -607,6 +607,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
 
         let mut trailing_children: Vec<Element<'a, Message>> = Vec::new();
         let mut trailing_min_width: Option<f32> = None;
+        let mut trailing_compact_width: Option<f32> = None;
         let mut expand_when_stacked = false;
         let kind = self.kind;
         let field_size = self.field_size;
@@ -766,6 +767,14 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 } else {
                     TextTone::Disabled
                 };
+                // The slot fits the longest choice; this is what the current one needs.
+                let caption_width = crate::text_measure::enz_text_measure_width(
+                    &current,
+                    crate::text_measure::MeasureTypography::new(crate::enz_text::TextSize::Body)
+                        .pin_size_px(t.value_size),
+                );
+                trailing_compact_width =
+                    Some((caption_width + t.gap / 2.0 + t.chevron_size + 12.0).ceil() + 1.0);
                 let caption = enz_text(current.to_string())
                     .size_px(t.value_size)
                     .tone(value_tone)
@@ -911,6 +920,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
         if !self.suffixes.is_empty() && action_on_click.is_none() {
             // The main control keeps its own width; the lane then sizes to
             // the suffixes plus that width, so a suffix is never squeezed.
+            trailing_compact_width = None;
             if let Some(width) = trailing_min_width.take() {
                 trailing_children = vec![
                     container(row(trailing_children).mirrored(rtl).spacing(t.gap))
@@ -940,6 +950,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 expand_when_stacked,
             )
             .label_min_width(self.label_min_width)
+            .trailing_compact_width(trailing_compact_width)
             .rtl(rtl)
             .into()
         } else {

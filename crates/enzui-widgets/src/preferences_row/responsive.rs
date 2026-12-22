@@ -9,10 +9,15 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Shell, Widget};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
+/// The label column a wide accessory leaves before the row stacks.
+const LABEL_MIN_WIDTH: f32 = 140.0;
+
 pub(super) struct PreferencesResponsive<'a, Message> {
     children: Vec<Element<'a, Message>>,
     gap: f32,
     trailing_min_width: Option<f32>,
+    /// What the accessory gives way to when its full width would wrap the label.
+    trailing_compact_width: Option<f32>,
     label_min_width: Option<f32>,
     expand_when_stacked: bool,
     accessory_value_min: Option<f32>,
@@ -32,6 +37,7 @@ impl<'a, Message> PreferencesResponsive<'a, Message> {
             children: vec![label, trailing],
             gap,
             trailing_min_width,
+            trailing_compact_width: None,
             label_min_width: None,
             expand_when_stacked,
             accessory_value_min: None,
@@ -58,6 +64,11 @@ impl<'a, Message> PreferencesResponsive<'a, Message> {
 
     pub(super) fn label_min_width(mut self, width: Option<f32>) -> Self {
         self.label_min_width = width;
+        self
+    }
+
+    pub(super) fn trailing_compact_width(mut self, width: Option<f32>) -> Self {
+        self.trailing_compact_width = width;
         self
     }
 
@@ -161,12 +172,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PreferencesRespon
             // Leave room for rounding when a control subtracts its padding again.
             natural.next_up()
         });
-        let threshold = self.label_min_width.unwrap_or(trailing_min) + trailing_min + self.gap;
+        let trailing_compact = self
+            .trailing_compact_width
+            .map_or(trailing_min, |width| width.min(trailing_min));
+        let label_min = self
+            .label_min_width
+            .unwrap_or_else(|| trailing_min.min(enzui_theme::text_scale::ui_px(LABEL_MIN_WIDTH)));
+        let threshold = label_min + trailing_compact + self.gap;
         // Unbounded probes report a finite healthy width rather than a stacked viewport.
         let available = if offered_width.is_finite() {
             offered_width.max(0.0)
         } else {
-            threshold
+            label_min + trailing_min + self.gap
         };
         let stacked =
             offered_width.is_finite() && offered_width > 0.0 && offered_width + 0.01 < threshold;
@@ -204,15 +221,28 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PreferencesRespon
                 ],
             )
         } else {
-            let trailing_width = trailing_min.min(available.max(0.0));
-            let label_width = (available - self.gap - trailing_width).max(0.0);
             let exact_width =
                 |width| layout::Limits::new(Size::new(width, 0.0), Size::new(width, max_height));
-            let mut label = self.children[0].as_widget_mut().measure(
-                &mut tree.children[0],
-                renderer,
-                &exact_width(label_width),
-            );
+            let mut label_beside = |trailing: f32| {
+                let trailing = trailing.min(available.max(0.0));
+                let width = (available - self.gap - trailing).max(0.0);
+                let label = self.children[0].as_widget_mut().measure(
+                    &mut tree.children[0],
+                    renderer,
+                    &exact_width(width),
+                );
+                (trailing, width, label)
+            };
+            let mut lanes = label_beside(trailing_min);
+            if trailing_compact < trailing_min {
+                let compact = label_beside(trailing_compact);
+                lanes = if lanes.1 < label_min || compact.2.size().height < lanes.2.size().height {
+                    compact
+                } else {
+                    label_beside(trailing_min)
+                };
+            }
+            let (trailing_width, label_width, mut label) = lanes;
             let mut trailing = self.children[1].as_widget_mut().measure(
                 &mut tree.children[1],
                 renderer,
