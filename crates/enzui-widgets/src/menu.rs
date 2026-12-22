@@ -6,7 +6,8 @@
 //! Use unique keys and separate id prefixes for menus that share item keys.
 //!
 //! Fixed width defaults to 240 px; hug mode defaults to a 240 px floor and
-//! 420 px ceiling, subject to parent limits. Rows scroll within clipped chrome.
+//! 420 px ceiling, subject to parent limits. The defaults grow with the text size
+//! so that labels keep their room. Rows scroll within clipped chrome.
 //! This surface does not position, open or dismiss itself; popup hosts include
 //! [`crate::menu_button`] and [`crate::context_menu_host`].
 
@@ -292,12 +293,13 @@ pub struct EnzMenu<'a, Message> {
 
 /// Construct a menu surface.
 pub fn enz_menu<'a, Message: 'a>() -> EnzMenu<'a, Message> {
+    let text = enzui_theme::text_scale::effective();
     EnzMenu {
         children: Vec::new(),
-        width: 240.0,
+        width: text.apply_px(240.0),
         hug_content: false,
         hug_min_width: 240.0,
-        hug_max_width: 420.0,
+        hug_max_width: text.apply_px(420.0),
         padding: 4.0,
         radius: enzui_theme::text_defaults::shape_radius(|s| s.popup),
         material: None,

@@ -19,6 +19,7 @@
 - Add `form_break` to set groups of form rows apart, keep a caption beside the first line of its controls, and move controls that share a row below each other when one would be too narrow to read.
 - Add `EnzImageFit::ScaleDown` and `DateStyle::MediumWeekday`.
 - Make date fields and the calendar follow the desktop text size.
+- Widen menus with the desktop text size.
 - Move a banner's action below its text when they would crowd each other, starting where the text starts.
 - Give an expander with a subtitle a taller header, and a card expander's content the same inset on every side.
 - Show matching files sooner when typing in a large file chooser folder.
