@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Files with form feeds or terminal colours count as text, not as binary.
 - Keep the caret where typing left it when a message above a field comes or goes. The first letter typed could end up last, also in password fields. Text areas and buttons keep focus as well.
 - Keep a row in the accessibility tree while a window-level context menu host shows its menu.
 - Add `EnzPreferencesRow::radio`, a settings row that is one choice of several and can have buttons of its own.

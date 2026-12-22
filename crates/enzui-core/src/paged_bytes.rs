@@ -67,10 +67,12 @@ pub fn classify_text(text: &str) -> PreviewKind {
     }
 }
 
+// Text files also hold bell to carriage return, for example the form feeds
+// between pages, and logs hold the escape of terminal colours.
 fn contains_binary_controls(bytes: &[u8]) -> bool {
     bytes
         .iter()
-        .any(|byte| (*byte < 0x20 && !matches!(*byte, b'\t' | b'\n' | b'\r')) || *byte == 0x7f)
+        .any(|byte| (*byte < 0x20 && !matches!(*byte, 0x07..=0x0d | 0x1b)) || *byte == 0x7f)
 }
 
 /// Inspect every small source completely and a bounded prefix of larger sources.
