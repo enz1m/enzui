@@ -212,7 +212,7 @@ pub fn enz_window_controls<'a, Message: Clone + 'a>(
     EnzWindowControls {
         on_close,
         tooltip_delay: None,
-        tooltips: true,
+        tooltips: false,
         mirrored: false,
         on_minimize: None,
         on_maximize: None,
@@ -244,7 +244,8 @@ impl<'a, Message: Clone + 'a> EnzWindowControls<'a, Message> {
         self
     }
 
-    /// Show named control hints; enabled by default without changing accessible names.
+    /// Show named control hints; off by default, as their icons are familiar.
+    /// Accessible names stay either way.
     pub fn tooltips(mut self, enabled: bool) -> Self {
         self.tooltips = enabled;
         self

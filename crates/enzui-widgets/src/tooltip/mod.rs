@@ -6,8 +6,8 @@
 //!
 //! Ordinary hover hints wait 500 ms before fading in. Use a tooltip to name an
 //! icon-only control or supply useful extra detail, rather than repeating a
-//! visible caption. Named toolbar buttons, window controls, sidebar toggles,
-//! icon-only menus and collapsed tabs supply their names automatically. Labelled
+//! visible caption. Named toolbar buttons, sidebar toggles, icon-only menus and
+//! collapsed tabs supply their names automatically. Window controls, labelled
 //! buttons and tabs need an explicit hint. Empty `.tooltip("")` overrides suppress
 //! automatic hints without removing accessible names.
 //!

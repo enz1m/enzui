@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show no tooltip on the Close, Minimize and Maximize buttons of a window. Their accessible names stay, and `EnzWindowControls::tooltips` turns the tooltips on.
 - Files with form feeds or terminal colours count as text, not as binary.
 - Saving over a write-protected file is refused. It used to be replaced without a word.
 - Keep the caret where typing left it when a message above a field comes or goes. The first letter typed could end up last, also in password fields. Text areas and buttons keep focus as well.
