@@ -13,6 +13,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
 pub(super) type RemoteConfiguration = Arc<Mutex<Option<Result<(), MediaError>>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,7 @@ pub(super) struct Player {
     pub(super) remote_configuration: Option<RemoteConfiguration>,
     received: Option<PayloadCounter>,
     pub(super) read_ahead: Option<Arc<super::read_ahead::Backing>>,
+    pub(super) file_hold: super::subtitles::FileHold,
     // Stream tags can arrive after the collection message.
     collection: Option<gst::StreamCollection>,
     streams: Vec<Stream>,
@@ -99,6 +102,7 @@ pub(super) struct Built {
     pub(super) remote_configuration: Option<RemoteConfiguration>,
     pub(super) received: Option<PayloadCounter>,
     pub(super) read_ahead: Option<Arc<super::read_ahead::Backing>>,
+    pub(super) file_hold: super::subtitles::FileHold,
 }
 
 impl Player {
@@ -136,6 +140,7 @@ impl Player {
             remote_configuration: built.remote_configuration,
             received: built.received,
             read_ahead: built.read_ahead,
+            file_hold: built.file_hold,
             collection: None,
             streams: Vec::new(),
             audio_choice: start.audio_choice,
@@ -171,10 +176,25 @@ impl Player {
     }
 
     pub(super) fn shut(self) {
+        self.file_hold.release();
         if let Some(bus) = self.playbin.bus() {
             bus.unset_sync_handler();
         }
-        let _ = self.playbin.set_state(gst::State::Null);
+        // GStreamer can deadlock when it closes a pipeline that is still opening, so a
+        // stuck one is left behind instead of blocking the worker.
+        let playbin = self.playbin.clone();
+        let (closed, wait) = std::sync::mpsc::channel();
+        let closer = std::thread::Builder::new()
+            .name("enzui-video-close".into())
+            .spawn(move || {
+                let _ = playbin.set_state(gst::State::Null);
+                let _ = closed.send(());
+            });
+        if closer.is_err() {
+            let _ = self.playbin.set_state(gst::State::Null);
+        } else if wait.recv_timeout(CLOSE_TIMEOUT).is_err() {
+            log::warn!("a video pipeline did not close in time");
+        }
     }
 
     // Pipeline position is unreliable during a flush; prefer queued or in-flight targets.
