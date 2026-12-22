@@ -50,7 +50,7 @@ The generated table below records each setter's *resolution mode* as parsed from
 
 The `from_palette` constructor is the canonical way to seed a palette-backed snapshot; `light()`/`dark()` are convenience presets, not the runtime-theme path.
 
-Source-derived counts: **86 structs, 861 public fields**.
+Source-derived counts: **86 structs, 862 public fields**.
 
 ## Token index
 
@@ -72,7 +72,7 @@ Source-derived counts: **86 structs, 861 public fields**.
 | [`CartesianTokens`](#cartesiantokens) | `cartesian_chart` | 8 | yes | no | (no builder setter) |
 | [`ChartLegendTokens`](#chartlegendtokens) | `chart_legend` | 6 | yes | no | pin |
 | [`ChartTooltipTokens`](#charttooltiptokens) | `chart_tooltip` | 15 | yes | no | pin |
-| [`ChatBubbleTokens`](#chatbubbletokens) | `chat_bubble` | 21 | yes | no | pin |
+| [`ChatBubbleTokens`](#chatbubbletokens) | `chat_bubble` | 22 | yes | no | pin |
 | [`CheckboxTokens`](#checkboxtokens) | `checkbox` | 12 | yes | no | pin |
 | [`CheckerboardTokens`](#checkerboardtokens) | `slider` | 3 | no | yes | pin |
 | [`ClickableTokens`](#clickabletokens) | `clickable` | 8 | yes | no | pin |
@@ -483,7 +483,7 @@ Three component-owned token types have names shorter than their `<ModuleStem>Tok
 - **Palette constructor:** yes
 - **Default / preset:** no
 - **Setter resolution mode:** pin
-- **Fields (21):**
+- **Fields (22):**
   - `user_background`: `Color`
   - `user_foreground`: `Color`
   - `assistant_background`: `Color`
@@ -503,6 +503,7 @@ Three component-owned token types have names shorter than their `<ModuleStem>Tok
   - `author_gap`: `f32`
   - `footnote_size`: `f32`
   - `footnote_gap`: `f32`
+  - `reaction_overhang`: `f32`
   - `shadow_blur`: `f32`
   - `shadow_offset_y`: `f32`
 

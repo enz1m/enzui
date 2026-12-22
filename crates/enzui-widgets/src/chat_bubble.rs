@@ -35,6 +35,8 @@ use enzui_core::semantics::{Role, Semantics};
 include!("chat_bubble/model.rs");
 include!("chat_bubble/tokens.rs");
 
+mod reactions;
+
 /// Chat-bubble builder.
 #[must_use]
 pub struct EnzChatBubble<'a, Message> {
@@ -48,6 +50,7 @@ pub struct EnzChatBubble<'a, Message> {
     message_id: Option<String>,
     typography: Option<TypographyScale>,
     footnote: Option<FootnoteSlot<'a, Message>>,
+    reactions: Option<iced::Element<'a, Message>>,
 }
 
 impl<'a, Message: 'a> EnzChatBubble<'a, Message> {
@@ -84,6 +87,15 @@ impl<'a, Message: 'a> EnzChatBubble<'a, Message> {
     /// content in [`decorative`] if needed. Replaces any previous timestamp or footnote.
     pub fn footnote(mut self, content: impl Into<iced::Element<'a, Message>>) -> Self {
         self.footnote = Some(FootnoteSlot::Custom(content.into()));
+        self
+    }
+
+    /// Rest reactions on the bubble's lower edge, on the side away from its aligned edge.
+    ///
+    /// The part below the bubble is reserved by [`ChatBubbleTokens::reaction_overhang`], which
+    /// replaces the footnote gap. Interactive children keep their own semantics.
+    pub fn reactions(mut self, content: impl Into<iced::Element<'a, Message>>) -> Self {
+        self.reactions = Some(content.into());
         self
     }
 
@@ -330,6 +342,14 @@ impl<'a, Message: 'a> EnzChatBubble<'a, Message> {
                 }),
             min_h,
         );
+        let has_reactions = self.reactions.is_some();
+        let bubble: iced::Element<'a, Message> = match self.reactions {
+            None => bubble.into(),
+            Some(content) => {
+                reactions::Reactions::new(bubble.into(), content, t.reaction_overhang, is_user)
+                    .into()
+            }
+        };
 
         let col_align = if is_user {
             Alignment::End
@@ -361,7 +381,7 @@ impl<'a, Message: 'a> EnzChatBubble<'a, Message> {
                 .align_x(col_align)
                 .into()
         } else {
-            bubble.into()
+            bubble
         };
 
         let inner: iced::Element<'a, Message> = match self.footnote {
@@ -391,7 +411,7 @@ impl<'a, Message: 'a> EnzChatBubble<'a, Message> {
                     FootnoteSlot::Custom(el) => el,
                 };
                 column![inner, footnote_el]
-                    .spacing(t.footnote_gap)
+                    .spacing(if has_reactions { 0.0 } else { t.footnote_gap })
                     .align_x(col_align)
                     .into()
             }
@@ -442,6 +462,7 @@ pub fn enz_chat_bubble<'a, Message: 'a>(
         message_id: None,
         typography: None,
         footnote: None,
+        reactions: None,
     }
 }
 

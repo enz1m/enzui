@@ -67,6 +67,8 @@ pub struct ChatBubbleTokens {
     pub footnote_size: f32,
     /// Body-to-footnote gap; default 4 logical pixels.
     pub footnote_gap: f32,
+    /// Height of the reactions below the bubble's edge; default 14 logical pixels.
+    pub reaction_overhang: f32,
     /// Assistant/system shadow blur; default 6 logical pixels.
     pub shadow_blur: f32,
     /// Assistant/system shadow vertical offset; default 1 logical pixel.
@@ -98,6 +100,7 @@ impl ChatBubbleTokens {
             author_gap: 4.0,
             footnote_size: 10.0,
             footnote_gap: 4.0,
+            reaction_overhang: 14.0,
             shadow_blur: 6.0,
             shadow_offset_y: 1.0,
         }
@@ -136,6 +139,7 @@ impl ChatBubbleTokens {
             author_gap: nonneg(self.author_gap, d.author_gap),
             footnote_size: pos(self.footnote_size, d.footnote_size),
             footnote_gap: nonneg(self.footnote_gap, d.footnote_gap),
+            reaction_overhang: nonneg(self.reaction_overhang, d.reaction_overhang),
             shadow_blur: nonneg(self.shadow_blur, d.shadow_blur),
             shadow_offset_y: nonneg(self.shadow_offset_y, d.shadow_offset_y),
             ..self

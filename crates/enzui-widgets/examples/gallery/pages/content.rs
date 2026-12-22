@@ -78,6 +78,7 @@ impl Gallery {
         let k = &self.knobs;
         let author = k.flag("chat.author", false);
         let timestamp = k.flag("chat.timestamp", false);
+        let reactions = k.flag("chat.reactions", false);
         let bubble = |text: &'static str, role: enzui_widgets::ChatRole, name: &'static str| {
             let mut bubble = enzui_widgets::chat_bubble::enz_chat_bubble(text, role);
             if author {
@@ -85,6 +86,9 @@ impl Gallery {
             }
             if timestamp {
                 bubble = bubble.timestamp("09:41");
+            }
+            if reactions {
+                bubble = bubble.reactions(enzui_widgets::badge::enz_badge("👍 2"));
             }
             bubble.into_element()
         };
@@ -108,6 +112,7 @@ impl Gallery {
         .controls([
             k.flag_control("chat.author", "Author", false),
             k.flag_control("chat.timestamp", "Timestamp", false),
+            k.flag_control("chat.reactions", "Reactions", false),
         ])
         .code(
             &code("enzui_widgets::chat_bubble", "enz_chat_bubble")
@@ -115,7 +120,8 @@ impl Gallery {
                 .arg("message.text.clone()")
                 .arg("ChatRole::User")
                 .set_if(author, "author", quoted("You"))
-                .set_if(timestamp, "timestamp", quoted("09:41")),
+                .set_if(timestamp, "timestamp", quoted("09:41"))
+                .set_if(reactions, "reactions", "reaction_badges"),
         )
         .into_element()
     }
