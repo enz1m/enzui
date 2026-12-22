@@ -634,6 +634,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for MaterialBoundary<
                     GlassInk::Adaptive => adaptive.ink(renderer),
                     GlassInk::Theme => None,
                     GlassInk::Light => Some(1.0),
+                    GlassInk::Dark => Some(0.0),
                 });
 
         // A material's panel colour is a silhouette, not a wash: every refused

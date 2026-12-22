@@ -22,7 +22,7 @@
 
 use crate::surface::enz_surface;
 use enzui_theme::{GlassInk, MaterialInk, MaterialStyle, MaterialTokens};
-use iced::Element;
+use iced::{Color, Element};
 
 type RadiusResolver = Box<dyn Fn(&iced::Theme) -> f32>;
 
@@ -35,6 +35,7 @@ pub struct EnzGlass<'a, Message> {
     elevation: Option<u8>,
     material_tokens: Option<MaterialTokens>,
     tint_opacity: Option<f32>,
+    tint: Option<Color>,
     ink: Option<GlassInk>,
 }
 
@@ -51,6 +52,7 @@ pub fn enz_glass<'a, Message: 'a>(
         elevation: None,
         material_tokens: None,
         tint_opacity: None,
+        tint: None,
         ink: None,
     }
 }
@@ -87,6 +89,15 @@ impl<'a, Message: 'a> EnzGlass<'a, Message> {
     #[must_use]
     pub fn tint_opacity(mut self, opacity: f32) -> Self {
         self.tint_opacity = Some(opacity);
+        self
+    }
+
+    /// The glass's own colour instead of the theme's panel colour. A light one makes light
+    /// glass, kept bright enough for dark ink, and a dark one dark glass; pair it with
+    /// [`Self::ink`]. Optical fallbacks fill the surface with it.
+    #[must_use]
+    pub fn tint(mut self, color: Color) -> Self {
+        self.tint = Some(color);
         self
     }
 
@@ -140,6 +151,9 @@ impl<'a, Message: 'a> EnzGlass<'a, Message> {
         }
         if let Some(opacity) = self.tint_opacity {
             surface = surface.material_tint_opacity(opacity);
+        }
+        if let Some(color) = self.tint {
+            surface = surface.fill(color);
         }
         if let Some(ink) = self.ink {
             surface = surface.glass_ink(ink);

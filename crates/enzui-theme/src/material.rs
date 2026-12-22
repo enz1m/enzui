@@ -208,6 +208,8 @@ pub enum GlassInk {
     Adaptive,
     /// Always light, independent of application mode.
     Light,
+    /// Always dark, on light glass, independent of application mode.
+    Dark,
     /// Preserve the application theme's ink.
     Theme,
 }

@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::advanced::material::{Material, Uniform};
-use iced::{Point, Rectangle};
+use iced::{Color, Point, Rectangle};
 use iced_wgpu::graphics::Viewport;
 use iced_wgpu::{primitive, wgpu};
 
-use super::{GlassRelief, GlassSilhouette};
+use super::GlassSilhouette;
 
 /// Frames an unused instance or silhouette upload is kept.
 const KEEP_FRAMES: u64 = 2;
@@ -20,7 +20,7 @@ pub(super) struct GlassPrimitive {
     pub silhouette: Arc<GlassSilhouette>,
     pub material: Material,
     pub alpha: f32,
-    pub relief: GlassRelief,
+    pub ink: Option<Color>,
     /// Keys this instance's uniforms and bind groups, so shapes drawn in
     /// several places in one frame keep their own.
     pub key: u64,
@@ -37,11 +37,11 @@ impl GlassPrimitive {
         bounds: Rectangle,
         material: &Material,
         alpha: f32,
-        relief: GlassRelief,
+        ink: Option<Color>,
     ) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        relief.hash(&mut hasher);
+        ink.map(Color::into_rgba8).hash(&mut hasher);
         silhouette.id.hash(&mut hasher);
         for value in [bounds.x, bounds.y, bounds.width, bounds.height, alpha] {
             value.to_bits().hash(&mut hasher);
@@ -331,7 +331,7 @@ impl primitive::Primitive for GlassPrimitive {
             .entry(self.key)
             .or_insert_with(|| Instance {
                 uniform: buffer(device, Uniform::SIZE),
-                silhouette_uniform: buffer(device, 16),
+                silhouette_uniform: buffer(device, 32),
                 filter_uniforms: [buffer(device, 32), buffer(device, 32)],
                 composite: None,
                 filters: None,
@@ -350,14 +350,19 @@ impl primitive::Primitive for GlassPrimitive {
             false,
         );
         write(queue, &instance.uniform, &uniform.floats());
+        let ink = self.ink.unwrap_or(Color::TRANSPARENT);
         write(
             queue,
             &instance.silhouette_uniform,
             &[
                 silhouette.width as f32,
                 self.alpha,
-                f32::from(self.relief as u8),
                 0.0,
+                0.0,
+                ink.r,
+                ink.g,
+                ink.b,
+                ink.a,
             ],
         );
 

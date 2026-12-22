@@ -24,7 +24,8 @@ pub struct GlassSilhouette {
     pub(super) texels: Vec<u8>,
     /// Coverage, for the plain fallback where glass cannot render.
     alpha: Vec<u8>,
-    relief: std::sync::OnceLock<iced::advanced::image::Handle>,
+    /// The inked image last built, and its ink.
+    inked: std::sync::Mutex<Option<([u8; 4], iced::advanced::image::Handle)>>,
     /// The fallback image last built, and the colour it was built in.
     fallback: std::sync::Mutex<Option<([u8; 4], iced::advanced::image::Handle)>>,
 }
@@ -115,7 +116,7 @@ impl GlassSilhouette {
             height,
             texels,
             alpha: alpha.to_vec(),
-            relief: std::sync::OnceLock::new(),
+            inked: std::sync::Mutex::default(),
             fallback: std::sync::Mutex::default(),
         }
     }
@@ -143,27 +144,34 @@ impl GlassSilhouette {
         handle
     }
 
-    // A renderer without backdrop sampling can still trace a translucent lip.
-    pub(super) fn relief_image(&self) -> iced::advanced::image::Handle {
-        self.relief
-            .get_or_init(|| {
-                let rgba: Vec<u8> = self
-                    .alpha
-                    .iter()
-                    .zip(self.texels.as_chunks::<16>().0)
-                    .flat_map(|(&a, field)| {
-                        let d = -f32::from_le_bytes([field[0], field[1], field[2], field[3]]);
-                        if d < 1.5 {
-                            [255, 255, 255, (f32::from(a) * 0.95) as u8]
-                        } else {
-                            let opacity = 0.045 + 0.31 * (-(d - 1.5) / 3.2).exp();
-                            [35, 57, 84, (f32::from(a) * opacity) as u8]
-                        }
-                    })
-                    .collect();
-                iced::advanced::image::Handle::from_rgba(self.width, self.height, rgba)
+    /// The shape as inked glass for a renderer without backdrop sampling: the
+    /// shader's body strength from top to bottom, as coverage.
+    pub(super) fn inked_image(&self, ink: iced::Color) -> iced::advanced::image::Handle {
+        let rgba8 = ink.into_rgba8();
+        let mut cache = self
+            .inked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((known, handle)) = &*cache
+            && *known == rgba8
+        {
+            return handle.clone();
+        }
+        let [r, g, b, _] = rgba8;
+        let last = self.height.max(2) as f32 - 1.0;
+        let pixels: Vec<u8> = self
+            .alpha
+            .chunks_exact(self.width as usize)
+            .enumerate()
+            .flat_map(|(row, line)| {
+                let strength = 0.94 - 0.14 * row as f32 / last;
+                line.iter()
+                    .flat_map(move |a| [r, g, b, (f32::from(*a) * strength) as u8])
             })
-            .clone()
+            .collect();
+        let handle = iced::advanced::image::Handle::from_rgba(self.width, self.height, pixels);
+        *cache = Some((rgba8, handle.clone()));
+        handle
     }
 
     /// Width over height.

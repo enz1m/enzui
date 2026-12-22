@@ -13,13 +13,13 @@
 //! recipe; [`AdaptiveGlass::material`] returns it for a given width so a
 //! custom primitive can reuse it.
 //!
-//! The default lens is flat. [`GlassRelief`] adds contour lighting and
-//! refraction for pale backdrops. There is no ink contrast floor; text
-//! drawn on top needs its own contrast layer.
+//! Shapes that must read as text take an ink with [`EnzAdaptiveGlass::ink`]:
+//! light or deep glass that keeps a contrast floor against the backdrop at
+//! every pixel. Without one there is no floor.
 //!
 //! Reduced motion removes refraction and dispersion. Reduced transparency
 //! and high contrast use a solid fill. When transparency is allowed, the
-//! software renderer approximates liquid glass with a translucent rim.
+//! software renderer approximates inked glass with a translucent gradient.
 //!
 //! ```no_run
 //! use std::sync::Arc;
@@ -55,17 +55,6 @@ use iced_wgpu::primitive::Renderer as _;
 pub use silhouette::{GlassSilhouette, SilhouetteError};
 
 use primitive::GlassPrimitive;
-
-/// Optional relief for transparent silhouettes on pale surfaces.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum GlassRelief {
-    /// Original flat adaptive lens.
-    #[default]
-    Flat = 0,
-    /// A polished contour with static, flowing refraction inside the glass.
-    Liquid = 1,
-}
 
 /// The two adaptive glass recipes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -124,7 +113,7 @@ pub fn enz_adaptive_glass(
         width: Length::Fill,
         alpha: 1.0,
         fallback: None,
-        relief: GlassRelief::Flat,
+        ink: None,
     }
 }
 
@@ -139,14 +128,17 @@ pub struct EnzAdaptiveGlass {
     width: Length,
     alpha: f32,
     fallback: Option<Color>,
-    relief: GlassRelief,
+    ink: Option<Color>,
 }
 
 impl EnzAdaptiveGlass {
-    /// Choose a sculpted edge for a light backdrop. The default stays flat.
+    /// Fill the shape with glass of this `ink`: light glass over dark
+    /// backdrops, deep glass over bright ones. The picture still shows and
+    /// bends inside, but every pixel keeps about 3:1 against the backdrop
+    /// behind it, so numerals read over any picture.
     #[must_use]
-    pub fn relief(mut self, relief: GlassRelief) -> Self {
-        self.relief = relief;
+    pub fn ink(mut self, ink: Color) -> Self {
+        self.ink = Some(ink);
         self
     }
 
@@ -203,7 +195,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
             && renderer.material_support().is_optical()
             && !policy.forbids_material()
         {
-            let material = self.preset.material(bounds.width, &policy);
+            let mut material = self.preset.material(bounds.width, &policy);
+            if self.ink.is_some() {
+                // Fine backdrop detail would compete with the shape's own edge.
+                material.blur_sigma = match self.preset {
+                    AdaptiveGlass::Clear => 2.0,
+                    AdaptiveGlass::Frosted => 11.0,
+                };
+            }
             // A measure-only boundary makes the frame behind a sampleable
             // scene without painting a panel; the primitive does the optics.
             let mut boundary = material;
@@ -214,7 +213,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
                 renderer.draw_primitive(
                     bounds,
                     GlassPrimitive {
-                        relief: self.relief,
+                        ink: self.ink,
                         silhouette: Arc::clone(&self.silhouette),
                         material,
                         alpha: self.alpha,
@@ -223,7 +222,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
                             bounds,
                             &material,
                             self.alpha,
-                            self.relief,
+                            self.ink,
                         ),
                     },
                 );
@@ -232,11 +231,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
         }
         let color = self
             .fallback
+            .or(self.ink)
             .unwrap_or_else(|| crate::theme_lookup::palette(theme).text);
-        let handle = if self.relief != GlassRelief::Flat && !policy.forbids_material() {
-            self.silhouette.relief_image()
-        } else {
-            self.silhouette.fallback_image(color)
+        let handle = match self.ink {
+            Some(ink) if !policy.forbids_material() => self.silhouette.inked_image(ink),
+            _ => self.silhouette.fallback_image(color),
         };
         renderer.draw_image(
             image::Image {
