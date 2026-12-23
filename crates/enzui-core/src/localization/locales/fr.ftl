@@ -701,5 +701,22 @@ enzui-file-chooser-parent-unavailable = Le sélecteur de fichiers n'a pas pu se 
 enzui-file-chooser-failed = Le sélecteur de fichiers n'a pas pu s'ouvrir.
 
 enzui-preview-row-unread = Non lu
+enzui-app-chooser-search = Rechercher dans toutes les applications installées
+enzui-app-chooser-apps = Applications
+enzui-app-chooser-loading = Recherche d’applications…
+enzui-app-chooser-none = Aucune application n’est installée.
+enzui-app-chooser-opens = Ouvre { $kind }
+enzui-app-chooser-others = Autres applications
+enzui-app-chooser-may-not-open = N’ouvre peut-être pas { $kind }
+enzui-app-chooser-missing = Aucune application nommée « { $name } »
+enzui-app-chooser-missing-detail = Elle n’est pas installée sur cet ordinateur.
+enzui-file-kind-pictures = les images { $type }
+enzui-file-kind-videos = les vidéos { $type }
+enzui-file-kind-audio = les fichiers audio { $type }
+enzui-file-kind-text = les fichiers texte
+enzui-file-kind-files = les fichiers { $type }
+enzui-file-kind-web-links = les liens web
+enzui-file-kind-links = les liens { $type }
+enzui-file-kind-unknown = ce type de fichier
 
 enzui-file-kind-broken-link = Lien symbolique rompu

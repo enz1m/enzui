@@ -701,5 +701,22 @@ enzui-file-chooser-parent-unavailable = A fájlválasztót nem sikerült ehhez a
 enzui-file-chooser-failed = Nem sikerült megnyitni a fájlválasztót.
 
 enzui-preview-row-unread = Olvasatlan
+enzui-app-chooser-search = Keresés az összes telepített alkalmazásban
+enzui-app-chooser-apps = Alkalmazások
+enzui-app-chooser-loading = Alkalmazások keresése…
+enzui-app-chooser-none = Nincs telepített alkalmazás.
+enzui-app-chooser-opens = Ezt nyitja meg: { $kind }
+enzui-app-chooser-others = Egyéb alkalmazások
+enzui-app-chooser-may-not-open = Lehet, hogy nem nyitja meg ezt: { $kind }
+enzui-app-chooser-missing = Nincs „{ $name }” nevű alkalmazás
+enzui-app-chooser-missing-detail = Nincs telepítve ezen a számítógépen.
+enzui-file-kind-pictures = { $type } képek
+enzui-file-kind-videos = { $type } videók
+enzui-file-kind-audio = { $type } hangfájlok
+enzui-file-kind-text = szövegfájlok
+enzui-file-kind-files = { $type } fájlok
+enzui-file-kind-web-links = webhivatkozások
+enzui-file-kind-links = { $type } hivatkozások
+enzui-file-kind-unknown = ilyen típusú fájl
 
 enzui-file-kind-broken-link = Sérült szimbolikus hivatkozás

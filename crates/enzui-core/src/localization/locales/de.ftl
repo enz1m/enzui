@@ -701,5 +701,22 @@ enzui-file-chooser-parent-unavailable = Die Dateiauswahl konnte nicht mit diesem
 enzui-file-chooser-failed = Die Dateiauswahl konnte nicht geöffnet werden.
 
 enzui-preview-row-unread = Ungelesen
+enzui-app-chooser-search = Alle installierten Apps durchsuchen
+enzui-app-chooser-apps = Apps
+enzui-app-chooser-loading = Apps werden gesucht…
+enzui-app-chooser-none = Es sind keine Apps installiert.
+enzui-app-chooser-opens = Öffnet { $kind }
+enzui-app-chooser-others = Andere Apps
+enzui-app-chooser-may-not-open = Öffnet { $kind } vielleicht nicht
+enzui-app-chooser-missing = Keine App namens „{ $name }“
+enzui-app-chooser-missing-detail = Sie ist auf diesem Computer nicht installiert.
+enzui-file-kind-pictures = { $type }-Bilder
+enzui-file-kind-videos = { $type }-Videos
+enzui-file-kind-audio = { $type }-Audiodateien
+enzui-file-kind-text = Textdateien
+enzui-file-kind-files = { $type }-Dateien
+enzui-file-kind-web-links = Weblinks
+enzui-file-kind-links = { $type }-Links
+enzui-file-kind-unknown = diese Art von Datei
 
 enzui-file-kind-broken-link = Defekter symbolischer Link
