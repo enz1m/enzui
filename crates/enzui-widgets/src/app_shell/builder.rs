@@ -50,6 +50,9 @@ pub struct EnzAppShell<'a, Message> {
     /// How the desktop decorates and arranges the window, read when the
     /// shell becomes an element.
     pub(crate) desktop: iced::window::Decorations,
+    /// The corner radius the content follows while the compositor, not the
+    /// shell, rounds the window.
+    pub(crate) desktop_radius: Option<f32>,
     pub(crate) resizable: bool,
     pub(crate) on_window_gesture: Option<std::rc::Rc<dyn Fn(WindowCommand) -> Message + 'a>>,
     pub(crate) on_toggle: Option<Message>,
@@ -130,6 +133,7 @@ fn app_shell_with_content<'a, Message: Clone + 'a>(
         on_maximize: None,
         maximized: false,
         desktop: iced::window::Decorations::default(),
+        desktop_radius: None,
         fullscreen: false,
         fullscreen_chrome_visible: false,
         resizable: true,
@@ -702,7 +706,15 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             && self.tokens.content.radius.is_none()
             && self.tokens.content.radius_corners.is_none()
         {
-            let inner = (tokens.window_radius - tokens.effective_edge_inset()).max(0.0);
+            let inset = tokens.effective_edge_inset();
+            // Content at the window's edge is cut by the desktop's own curve.
+            let outer = self
+                .desktop_radius
+                .filter(|_| inset > 0.0)
+                .map_or(tokens.window_radius, |radius| {
+                    radius.max(tokens.window_radius)
+                });
+            let inner = (outer - inset).max(0.0);
             if self.layout.floats_titlebar()
                 || (self.titlebar.is_none() && self.subtitlebar.is_none())
             {
@@ -725,5 +737,29 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             geometry.secondary_content_fits = false;
         }
         geometry
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_stays_round_where_the_desktop_rounds_the_window() {
+        let radii = |desktop_rounds, fullscreen, inset| {
+            let mut shell =
+                enz_app_shell(|| -> Element<'static, ()> { iced::widget::Space::new().into() })
+                    .layout(ShellLayout::FloatingTitlebarSidebar)
+                    .tokens(ShellTokens::inset_panes().radius(20.).edge_inset(inset))
+                    .forced(SidebarPresentation::Hidden);
+            shell.desktop.maximized = true;
+            shell.desktop.fullscreen = fullscreen;
+            shell.square_the_frame(desktop_rounds);
+            shell.geometry_for(800.).content_corner_radii
+        };
+        assert_eq!(radii(true, false, 5.), [15.; 4]);
+        assert_eq!(radii(true, false, 0.), [0.; 4]);
+        assert_eq!(radii(true, true, 5.), [0.; 4]);
+        assert_eq!(radii(false, false, 5.), [0.; 4]);
     }
 }
