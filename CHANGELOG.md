@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Draw images, icons and rectangles on whole pixels without a graphics card, so ones that touch leave no line between them and icons sit where they do with one.
+- Keep the state of a widget, such as the caret in a field, when a sibling before it comes or goes.
 - Fade the last visible rows of a menu or a list of choices when more of it lies above or below. The rows reached with the keyboard stay clear of the fade.
 - Keep menus a small distance from the left and right window edges.
 - Mark the first row of a menu when Tab brings the focus to it.
