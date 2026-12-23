@@ -783,6 +783,12 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
             child: rows_column,
             row: std::rc::Rc::clone(&highlight),
             tokens: self.row_tokens,
+            surface: Box::new(move |theme| {
+                let surface = pinned.unwrap_or_else(|| {
+                    crate::theme_lookup::resolve(theme, MenuTokens::from_palette)
+                });
+                (surface.background, 0.0)
+            }),
         })
         .id(scroll_id.clone())
         .width(rows_width)
@@ -898,6 +904,9 @@ struct MenuRovingState {
     focus: enzui_core::focus::FocusState,
     cursor: Option<EntryId>,
     space_armed: Option<EntryId>,
+    /// Focus that arrives by Tab marks the first row until a key moves on.
+    tabbed: enzui_core::focus::FocusRingLatch,
+    marks_first: bool,
 }
 
 impl iced::advanced::widget::operation::Focusable for MenuRovingState {
@@ -945,6 +954,25 @@ enum RovingMode<'a, Message> {
 struct SelfCursorMode {
     focus_on_mount: bool,
     focus_return_to: Option<iced::advanced::widget::Id>,
+}
+
+impl<Message> MenuRovingWidget<'_, Message> {
+    /// The row the self-roving cursor is on: the one keys act on and the one
+    /// painted.
+    fn current_row<'a>(&'a self, state: &'a MenuRovingState) -> Option<&'a EntryId> {
+        state.cursor.as_ref().or(self.active.as_ref()).or_else(|| {
+            state
+                .marks_first
+                .then(|| {
+                    self.model
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.is_focusable())
+                })
+                .flatten()
+                .map(MenuEntryModel::id)
+        })
+    }
 }
 
 impl<Message: Clone> MenuRovingWidget<'_, Message> {
@@ -1037,10 +1065,30 @@ impl<'a, Message: 'a> From<HoverReporter<'a, Message>> for Element<'a, Message> 
 
 type RowHighlightCell = std::rc::Rc<std::cell::Cell<Option<usize>>>;
 
+/// The color and corner radius of the surface the rows fade into.
+type FadeSurface<'a> = Box<dyn Fn(&iced::Theme) -> (Color, f32) + 'a>;
+
 struct RowHighlight<'a, Message> {
     child: Element<'a, Message>,
     row: RowHighlightCell,
     tokens: Option<crate::menu_row::MenuRowTokens>,
+    /// The colour behind the rows and the corner radius they are clipped to.
+    surface: FadeSurface<'a>,
+}
+
+/// Fades the ends of a popup list's scrolled `child` that hide more rows.
+/// `surface` gives the colour behind the rows and their corner radius.
+pub(crate) fn fade_clipped_rows<'a, Message: 'a>(
+    child: impl Into<Element<'a, Message>>,
+    surface: impl Fn(&iced::Theme) -> (Color, f32) + 'a,
+) -> Element<'a, Message> {
+    RowHighlight {
+        child: child.into(),
+        row: RowHighlightCell::default(),
+        tokens: None,
+        surface: Box::new(surface),
+    }
+    .into()
 }
 
 impl<'a, Message: 'a> From<RowHighlight<'a, Message>> for Element<'a, Message> {
@@ -1053,6 +1101,8 @@ struct RevealRow {
     id: iced::advanced::widget::Id,
     top: f32,
     bottom: f32,
+    /// Room to leave beside the row, so it stays clear of the fades.
+    room: f32,
 }
 
 impl RevealRow {
@@ -1071,6 +1121,7 @@ impl RevealRow {
             id: id.clone(),
             top,
             bottom: top + row.bounds().height,
+            room: crate::scroll_fade_edge::list_fade_height(),
         })
     }
 }
@@ -1084,6 +1135,9 @@ struct ActiveReveal<'a, Message> {
 #[derive(Default)]
 struct ActiveRevealState {
     revealed: Option<usize>,
+    /// The pointer moved last. A row it marks scrolls in without extra room:
+    /// the list would otherwise run on under a pointer near its end.
+    pointed: bool,
 }
 
 impl<'a, Message: 'a> From<ActiveReveal<'a, Message>> for Element<'a, Message> {
@@ -1109,10 +1163,13 @@ impl iced::advanced::widget::Operation for RevealRow {
             return;
         }
         let offset = translation.y;
-        let target = if self.top < offset {
-            Some(self.top)
-        } else if self.bottom > offset + bounds.height {
-            Some(self.bottom - bounds.height)
+        let last = (content_bounds.height - bounds.height).max(0.0);
+        let first_offset = (self.top - self.room).clamp(0.0, last);
+        let last_offset = (self.bottom + self.room - bounds.height).clamp(0.0, last);
+        let target = if first_offset < offset {
+            Some(first_offset)
+        } else if last_offset > offset {
+            Some(last_offset)
         } else {
             None
         };

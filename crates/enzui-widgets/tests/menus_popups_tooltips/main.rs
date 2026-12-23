@@ -25,3 +25,4 @@ pub mod corner_probe;
 mod menu_width_follows_content;
 mod search_results_wait_for_query;
 mod settings_row_widths;
+mod tab_marks_first_row;

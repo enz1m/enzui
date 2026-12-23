@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fade the last visible rows of a menu or a list of choices when more of it lies above or below. The rows reached with the keyboard stay clear of the fade.
+- Keep menus a small distance from the left and right window edges.
+- Mark the first row of a menu when Tab brings the focus to it.
+- Give a tab whose label nearly fills its cell some room from the tabs beside it, when the strip fills its width.
+- Keep a name and the quotation marks around it on one line. Localized text has isolation marks around its values only when some of it runs right to left.
 - Add `app_shell::titlebar_island_actions_width`, the width of the icon buttons that fit on a titlebar island.
 - Grow toolbar icons, the sidebar button, window controls and close buttons with the desktop text size, and the arrows of menu buttons and tree rows and the small icons in date, password and chip fields. `EnzToolbarIcon::size` takes sizes at 100% text. `window_controls::default_control_size`, `window_control_button::default_control_size`, `default_icon_size`, `modal_surface::close_control_size` and `close_icon_size` replace the constants of the same names.
 - Grow the icon and the arrow of an expander, the arrow of a disclosure row and the icon of a toast with the desktop text size, as buttons and sidebar rows do.

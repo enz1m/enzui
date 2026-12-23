@@ -495,6 +495,13 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         }
 
         let content = container(list).padding(POPUP_PADDING).width(Length::Fill);
+        let fade_resolve = resolve.clone();
+        let content = crate::menu::fade_clipped_rows(content, move |theme| {
+            (
+                fade_resolve(theme).surface_elevated,
+                crate::theme_lookup::shape_radius(theme, |s| s.popup),
+            )
+        });
 
         let scroller = crate::scroll_view::enz_scrollable(content)
             .height(Length::Shrink)
@@ -643,7 +650,13 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         };
 
         // Offset geometry is relative to the scroll viewport, not the popup's screen origin.
-        let new_y = reveal_axis_offset(current.y, view.height, row.y - view.y, row.height);
+        let room = crate::scroll_fade_edge::list_fade_height();
+        let new_y = reveal_axis_offset(
+            current.y,
+            view.height,
+            (row.y - view.y - room).max(0.0),
+            row.height + 2.0 * room,
+        );
 
         if (new_y - current.y).abs() < 0.5 {
             return;

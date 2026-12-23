@@ -122,11 +122,23 @@ where
             tree.state.downcast_mut::<MenuRovingState>().space_armed = None;
         }
 
+        {
+            let state = tree.state.downcast_mut::<MenuRovingState>();
+            let marks_first = state.tabbed.observe(
+                state.focus.is_focused(),
+                enzui_core::focus::window_key(shell.window()),
+            );
+            if marks_first != state.marks_first {
+                state.marks_first = marks_first;
+                shell.request_redraw();
+            }
+        }
+
         if let iced::Event::Keyboard(kb) = event {
             let self_roving = matches!(self.mode, RovingMode::SelfCursor(_));
             let current_cursor: Option<EntryId> = if self_roving {
                 let state = tree.state.downcast_ref::<MenuRovingState>();
-                state.cursor.clone().or_else(|| self.active.clone())
+                self.current_row(state).cloned()
             } else {
                 self.active.clone()
             };
@@ -232,7 +244,7 @@ where
         let mut highlighted = None;
         if let RovingMode::SelfCursor(_) = &self.mode {
             let state = tree.state.downcast_ref::<MenuRovingState>();
-            let effective = state.cursor.as_ref().or(self.active.as_ref());
+            let effective = self.current_row(state);
             if state.focus.is_focused()
                 && let Some(key) = effective
                 && self
@@ -511,6 +523,14 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer>
             cursor,
             viewport,
         );
+        let (surface, radius) = (self.surface)(theme);
+        crate::scroll_fade_edge::paint_list_fades(
+            renderer,
+            layout.bounds(),
+            viewport,
+            surface,
+            radius,
+        );
     }
 
     fn mouse_interaction(
@@ -751,12 +771,16 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer>
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &iced::Rectangle,
     ) {
-        let revealed = tree.state.downcast_ref::<ActiveRevealState>().revealed;
+        let ActiveRevealState { revealed, pointed } =
+            *tree.state.downcast_ref::<ActiveRevealState>();
         if self.active_row != revealed {
             if let Some(mut reveal) = self
                 .active_row
                 .and_then(|row| RevealRow::for_row(&self.scroll_id, layout, &tree.children[0], row))
             {
+                if pointed {
+                    reveal.room = 0.0;
+                }
                 self.child.as_widget_mut().operate(
                     &mut tree.children[0],
                     layout,
@@ -767,6 +791,15 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer>
                 shell.request_redraw();
             }
             tree.state.downcast_mut::<ActiveRevealState>().revealed = self.active_row;
+        }
+        match event {
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { .. }) => {
+                tree.state.downcast_mut::<ActiveRevealState>().pointed = true;
+            }
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { .. }) => {
+                tree.state.downcast_mut::<ActiveRevealState>().pointed = false;
+            }
+            _ => {}
         }
         self.child.as_widget_mut().update(
             &mut tree.children[0],

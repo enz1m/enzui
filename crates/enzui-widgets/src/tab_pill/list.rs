@@ -1428,6 +1428,21 @@ impl<'a, Message: Clone + 'a> EnzTabList<'a, Message> {
                 )
             }
         };
+        let contents = if fill
+            && !segmented
+            && !self.scrollable
+            && !self.collapse_labels
+            && !self.compress_fill_cells
+        {
+            self.items
+                .iter()
+                .map(|item| {
+                    natural_cell_width(item, geo, true, self.label_layout, Weight::Semibold)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let equal_cells = if self.scrollable {
             fill && self.compress_fill_cells || self.equal_cells_below.is_some()
         } else {
@@ -1441,7 +1456,8 @@ impl<'a, Message: Clone + 'a> EnzTabList<'a, Message> {
             .spacing(spacing)
             .align_y(Alignment::Center)
             .equal_cells(equal_cells)
-            .equal_cells_below(equal_below);
+            .equal_cells_below(equal_below)
+            .contents(contents);
         let row = if fill {
             r.width(Length::Fill).into()
         } else {

@@ -197,7 +197,8 @@ struct Selection {
 /// A resolved value with the language that supplied it and recoverable diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalizedMessage {
-    /// Opaque display text, including Fluent's bidirectional isolation marks.
+    /// Opaque display text, with Fluent's bidirectional isolation marks when any of
+    /// it runs right to left.
     pub value: String,
     /// The actual source language; absent when the message identifier is displayed.
     pub locale: Option<String>,
@@ -522,6 +523,7 @@ impl Localizer {
                 } else {
                     value.into_owned()
                 };
+                let value = without_idle_isolation(value, &selection.preferred[0]);
                 return LocalizedMessage {
                     value,
                     locale: name_locale.then(|| locale.to_string()),
@@ -567,6 +569,34 @@ impl Localizer {
     pub fn text_with(&self, key: &str, arguments: &Arguments<'_>) -> String {
         self.resolve_as(key, Some(arguments), false).value
     }
+}
+
+/// Drops the isolation marks from text that runs left to right throughout.
+///
+/// Line breaking treats each isolated run on its own, so with the marks a line
+/// could end between an opening quotation mark and the name it quotes. Text
+/// with anything right to left in it, or shown in a right-to-left layout, keeps
+/// every mark.
+fn without_idle_isolation(value: String, layout: &Locale) -> String {
+    const MARKS: [char; 2] = ['\u{2068}', '\u{2069}'];
+    let right_to_left = |character: char| {
+        matches!(character,
+            '\u{590}'..='\u{8FF}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2067}'
+            | '\u{FB1D}'..='\u{FDFF}'
+            | '\u{FE70}'..='\u{FEFF}'
+            | '\u{10800}'..='\u{10FFF}'
+            | '\u{1E800}'..='\u{1EFFF}')
+    };
+    if !value.contains(MARKS)
+        || value.contains(right_to_left)
+        || layout.direction() == crate::placement::Direction::RightToLeft
+    {
+        return value;
+    }
+    value.replace(MARKS, "")
 }
 
 impl Default for Localizer {
