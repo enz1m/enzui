@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Never take an emoji font for monospace text, which spread the digits of line numbers apart.
+- Give the hours outside the working day in a schedule the hue of the page.
+- Draw the event dots of a small month calendar as round dots inside their day.
 - Draw images, icons and rectangles on whole pixels without a graphics card, so ones that touch leave no line between them and icons sit where they do with one.
 - Keep the state of a widget, such as the caret in a field, when a sibling before it comes or goes.
 - Fade the last visible rows of a menu or a list of choices when more of it lies above or below. The rows reached with the keyboard stay clear of the fade.

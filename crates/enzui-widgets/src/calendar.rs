@@ -70,6 +70,9 @@ pub fn nav_pill_radius() -> f32 {
 /// Chevron glyph size in pixels at 100% text.
 pub const NAV_ICON_SIZE: f32 = 14.0;
 
+/// Day-number text size in pixels at 100% text.
+const DAY_NUMBER_SIZE: f32 = 13.0;
+
 /// Maximum marker-dot diameter in pixels; the enclosing day is the hit target.
 pub const MARKER_DOT_SIZE: f32 = 4.0;
 
@@ -507,7 +510,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                 });
 
                 let label = text(self.labels.day_number(cell.date.day()))
-                    .size(enzui_theme::text_scale::ui_px(13.0))
+                    .size(enzui_theme::text_scale::ui_px(DAY_NUMBER_SIZE))
                     .font(Font {
                         weight: if DayEmphasis::resolve(state, FocusStatus::Active)
                             .numeral_is_emphasised()
@@ -537,9 +540,23 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                     &id_namespace,
                     &format!("day-{}", cell.date.to_days()),
                 );
-                let body: Element<'a, Message> = {
+                let (inset_x, inset_y) = metrics.surface_inset(state);
+                let round = self.round_days && metrics.width.is_none() && state.range.is_none();
+                let surface_w: Length = match metrics.width {
+                    Some(w) => Length::Fixed((w - 2.0 * inset_x).max(0.0)),
+                    None if round => Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0)),
+                    None => Length::Fill,
+                };
+                let surface_h = Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0));
+                // The dot lies over the day, so a low cell cannot squeeze it.
+                let label = container(label).center_x(surface_w).center_y(surface_h);
+                let body: Element<'a, Message> = if state.marker.is_present() {
                     let dot_size = marker_dot_diameter_for(metrics);
-                    let dot_slot: Element<'a, Message> = if state.marker.is_present() {
+                    let number = f32::from(iced::widget::text::LineHeight::default().to_absolute(
+                        iced::Pixels(enzui_theme::text_scale::ui_px(DAY_NUMBER_SIZE)),
+                    ));
+                    let below = (metrics.height - 2.0 * inset_y - number) / 2.0 - dot_size - 1.0;
+                    let dot =
                         container(iced::widget::Space::new().width(dot_size).height(dot_size))
                             .style({
                                 let resolve = std::rc::Rc::clone(&resolve);
@@ -555,27 +572,18 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                                     },
                                     ..container::Style::default()
                                 }
-                            })
-                            .into()
-                    } else {
-                        iced::widget::Space::new()
-                            .width(dot_size)
-                            .height(dot_size)
-                            .into()
-                    };
-                    column![iced::widget::Space::new().height(dot_size), label, dot_slot]
-                        .spacing(1.0)
-                        .align_x(iced::Alignment::Center)
-                        .into()
+                            });
+                    iced::widget::stack![
+                        label,
+                        container(dot)
+                            .center_x(surface_w)
+                            .align_bottom(surface_h)
+                            .padding(Padding::ZERO.bottom(below.max(1.0))),
+                    ]
+                    .into()
+                } else {
+                    label.into()
                 };
-                let (inset_x, inset_y) = metrics.surface_inset(state);
-                let round = self.round_days && metrics.width.is_none() && state.range.is_none();
-                let surface_w: Length = match metrics.width {
-                    Some(w) => Length::Fixed((w - 2.0 * inset_x).max(0.0)),
-                    None if round => Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0)),
-                    None => Length::Fill,
-                };
-                let surface_h = Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0));
                 if Some(index) == cursor_index {
                     cursor_inset = (inset_x, inset_y);
                     cursor_round = round;
