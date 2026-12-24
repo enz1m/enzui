@@ -4,9 +4,9 @@
 //! non-empty fields always show static bullets and expose no input focus target. Read-only
 //! fields retain selection, focus and the reveal toggle while refusing edits.
 //! The accessibility node stays a valueless [`Role::PasswordInput`] in either
-//! reveal state. Masked inputs suppress keyboard Copy and Cut; revealed inputs
-//! permit them. Edits still reach the caller through `on_input`; caller-supplied
-//! labels and captions are published normally.
+//! reveal state. The value cannot be copied, cut or dragged out in either state.
+//! Edits still reach the caller through `on_input`; caller-supplied labels and
+//! captions are published normally.
 //!
 //! [`restricted_context_menu`] supplies Paste and Select All only. Context-host
 //! builders accept the caller's model unchanged, so the caller maintains this
@@ -603,7 +603,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
     }
 
     /// Whether a right click opens the built-in edit menu (Paste and Select
-    /// All; Cut and Copy too while revealed). On by default;
+    /// All, never Cut or Copy). On by default;
     /// [`into_context_menu_host`](Self::into_context_menu_host) turns it off.
     pub fn edit_menu(mut self, enabled: bool) -> Self {
         self.edit_menu = enabled;
@@ -745,6 +745,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
                 .padding(Padding::from([size_tokens.padding_y(), 0.0]))
                 .width(Length::Fill)
                 .secure(!revealed)
+                .secret(true)
                 .id(probe_id.clone());
             if interactive {
                 let typed = Rc::clone(&on_input);
@@ -770,7 +771,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
                     input.into(),
                     crate::edit_menu::EditMenuOptions {
                         editable: interactive,
-                        secure: !revealed,
+                        secure: true,
                     },
                 )
             } else {

@@ -1617,22 +1617,28 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
         // popup triggers; keeping this delegation singular also preserves the
         // field's retained tree identity.
         //
-        // Only the collapsed popover carries the field. At the wide
-        // rung the field is still in flow and its own overlay is delegated by
-        // `ResponsiveSearch::overlay`'s in-flow path, so forwarding here would
-        // ask the field to lay itself out against a result row's bounds.
-        if !self.carries_field {
-            return Vec::new();
-        }
-        let Some(field_layout) = layout.children().next() else {
-            return Vec::new();
+        // The collapsed popover lays the field out itself; at the wide rung the
+        // field stays in flow, so its overlay is placed from the base layout.
+        let (field_layout, translation) = if self.carries_field {
+            let Some(field_layout) = layout.children().next() else {
+                return Vec::new();
+            };
+            (field_layout.to_layout(), Vector::ZERO)
+        } else {
+            let Some(field_layout) = self.base_field_layout else {
+                return Vec::new();
+            };
+            (
+                field_layout,
+                self.anchor.position() - field_layout.bounds().position(),
+            )
         };
         self.children[0].as_widget_mut().overlay(
             &mut self.trees[0],
-            field_layout.to_layout(),
+            field_layout,
             renderer,
             &crate::overlay_adapter::UNBOUNDED_VIEWPORT,
-            Vector::ZERO,
+            translation,
             window,
         )
     }

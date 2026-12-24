@@ -905,6 +905,13 @@ where
                     )
                 }
             });
+            let input = crate::edit_menu::edit_menu(
+                input.into(),
+                crate::edit_menu::EditMenuOptions {
+                    editable: true,
+                    secure: false,
+                },
+            );
             // `select_all_on_focus` needs a target; the input
             // carries `probe_id`, so the select can point at it.
             // The flag is still gated on a caller-supplied id
@@ -913,9 +920,9 @@ where
             // made addressable.
             let input_element: Element<'a, Message> = match (w.select_all_on_focus, w.id.clone()) {
                 (true, Some(id)) => Element::from(
-                    select_all_on_focus_wrapper::SelectAllOnFocus::new(input.into(), id),
+                    select_all_on_focus_wrapper::SelectAllOnFocus::new(input, id),
                 ),
-                _ => input.into(),
+                _ => input,
             };
             // Ellipsised-placeholder overlays on empty fields. Slots persist
             // while placeholders configure: overlays carry empty strings

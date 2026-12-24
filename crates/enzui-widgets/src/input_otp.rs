@@ -457,6 +457,13 @@ impl<'a, Message: Clone + 'a> EnzInputOtp<'a, Message> {
                     input = input.on_submit(msg);
                 }
             }
+            let input = crate::edit_menu::edit_menu(
+                input.into(),
+                crate::edit_menu::EditMenuOptions {
+                    editable,
+                    secure: false,
+                },
+            );
             let overlay: Element<'a, Message> = container(input)
                 .width(Length::Fixed(total_w))
                 .height(Length::Fixed(cell_height))

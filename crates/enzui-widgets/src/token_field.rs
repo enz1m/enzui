@@ -408,7 +408,13 @@ impl<'a, T, Message: Clone + 'a> EnzTokenField<'a, T, Message> {
         let id = text_id(&self.id, index);
         let set = Rc::clone(&self.on_event);
         TextFieldSemantics::new(
-            Element::new(guard),
+            crate::edit_menu::edit_menu(
+                Element::new(guard),
+                crate::edit_menu::EditMenuOptions {
+                    editable: true,
+                    secure: false,
+                },
+            ),
             id.clone(),
             Some(id),
             Semantics::new(Role::TextInput)

@@ -196,9 +196,21 @@ impl<'a, Message: Clone + 'a> EnzChipInput<'a, Message> {
             .map(|last| (self.on_event)(ChipInputEvent::Remove(last)));
         let mut input = EdgeGuard::new(input.into(), self.draft);
         input.on_backspace = remove_last;
+        let input = Element::new(input);
+        let input = if enabled {
+            crate::edit_menu::edit_menu(
+                input,
+                crate::edit_menu::EditMenuOptions {
+                    editable: true,
+                    secure: false,
+                },
+            )
+        } else {
+            input
+        };
         let content = ChipFlow {
             order: (1..=chips.len()).chain([0]).collect(),
-            children: std::iter::once(Element::new(input)).chain(chips).collect(),
+            children: std::iter::once(input).chain(chips).collect(),
             gap: FLOW_SPACING,
             last_min: MIN_INPUT_WIDTH,
             lead: 0.0,

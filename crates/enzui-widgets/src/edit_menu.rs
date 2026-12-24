@@ -1,10 +1,13 @@
 //! The edit menu every editable text widget opens on a right click.
 //!
-//! [`edit_menu`] wraps a text field or text area. A right click, the Menu key
+//! [`edit_menu`] wraps the text input of a field or a text area. A right click, the Menu key
 //! or Shift+F10 opens Undo, Redo, Cut, Copy, Paste, Delete and Select All at
 //! the pointer (or under the field), with the localized labels and shortcut
 //! hints of the framework catalog. A read-only field offers Copy and Select
-//! All; a secure field never offers Cut or Copy.
+//! All; a secure field never offers Cut or Copy. Commands that would do nothing
+//! now, such as Copy without a selection, are disabled. Paste stays enabled:
+//! reading the clipboard only to know whether it holds text would make the
+//! application that owns it send its contents.
 //!
 //! The menu holds its own open state, so the application wires nothing. A
 //! chosen entry is carried out by giving the wrapped widget the entry's own
@@ -23,6 +26,7 @@
 use enzui_core::localization::text;
 use enzui_core::shortcut::{Modifier, Shortcut};
 use iced::advanced::layout::Measure as _;
+use iced::advanced::widget::operation::text_input::AvailableEdits;
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Code, key::Named, key::Physical};
@@ -91,6 +95,17 @@ impl EditMenuOptions {
 }
 
 impl EditAction {
+    /// Whether the command would do something in a field with these edits.
+    fn available(self, edits: AvailableEdits) -> bool {
+        match self {
+            Self::Undo => edits.undo,
+            Self::Redo => edits.redo,
+            Self::Cut | Self::Copy | Self::Delete => edits.selection,
+            Self::SelectAll => edits.text,
+            Self::Paste | Self::Suggestion(_) | Self::AddToDictionary | Self::Ignore => true,
+        }
+    }
+
     fn key(self) -> &'static str {
         match self {
             Self::Undo => "undo",
@@ -191,7 +206,11 @@ impl EditAction {
     }
 }
 
-fn menu<'a>(options: EditMenuOptions, spell: Option<&SpellTarget>) -> Element<'a, EditAction> {
+fn menu<'a>(
+    options: EditMenuOptions,
+    edits: AvailableEdits,
+    spell: Option<&SpellTarget>,
+) -> Element<'a, EditAction> {
     let mut menu = enz_menu()
         .hug_content(true)
         // 240, the menu default: at 180 the longest row, "Redo  Ctrl+Shift+Z",
@@ -238,7 +257,8 @@ fn menu<'a>(options: EditMenuOptions, spell: Option<&SpellTarget>) -> Element<'a
                     action.key(),
                     text(&format!("enzui-edit-menu-{}", action.key())),
                     action,
-                );
+                )
+                .enabled(action.available(edits));
                 if let Some(label) = action.shortcut_label() {
                     item = item.shortcut(label);
                 }
@@ -287,17 +307,27 @@ struct EditMenu<'a, Message> {
 
 impl<'a, Message> EditMenu<'a, Message> {
     /// Rebuilds the menu for the word the state is about, if any.
-    fn rebuild_menu(&mut self, menu_tree: &mut Tree, spell: Option<&SpellTarget>) {
-        let menu = self.menu.insert(menu(self.options, spell));
+    fn rebuild_menu(
+        &mut self,
+        menu_tree: &mut Tree,
+        edits: AvailableEdits,
+        spell: Option<&SpellTarget>,
+    ) {
+        let menu = self.menu.insert(menu(self.options, edits, spell));
         *menu_tree = Tree::new(menu.as_widget());
         // A new tree has no children until it is diffed.
         menu_tree.diff(menu.as_widget_mut());
     }
 
     /// The open menu, built on first use in this view.
-    fn open_menu(&mut self, menu_tree: &mut Tree, spell: Option<&SpellTarget>) {
+    fn open_menu(
+        &mut self,
+        menu_tree: &mut Tree,
+        edits: AvailableEdits,
+        spell: Option<&SpellTarget>,
+    ) {
         if self.menu.is_none() {
-            self.rebuild_menu(menu_tree, spell);
+            self.rebuild_menu(menu_tree, edits, spell);
         }
     }
 }
@@ -310,6 +340,8 @@ struct State {
     pending: Option<EditAction>,
     /// Opened from the keyboard: move focus into the menu.
     focus_first: bool,
+    /// What the field could do when the menu opened.
+    edits: AvailableEdits,
     /// The misspelled word the open menu is about.
     spell: Option<SpellTarget>,
 }
@@ -387,6 +419,41 @@ fn focused_in(
     probe.focused
 }
 
+/// The edit commands the text widget inside `tree` can carry out now. One
+/// that does not report them is offered every command.
+fn available_edits(
+    content: &mut Element<'_, impl Sized>,
+    tree: &mut Tree,
+    layout: Layout,
+    renderer: &iced::Renderer,
+) -> AvailableEdits {
+    #[derive(Default)]
+    struct Probe(Option<AvailableEdits>);
+    impl Operation for Probe {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn text_input(
+            &mut self,
+            _id: Option<&iced::advanced::widget::Id>,
+            _bounds: Rectangle,
+            state: &mut dyn iced::advanced::widget::operation::TextInput,
+        ) {
+            self.0 = self.0.or_else(|| state.available_edits());
+        }
+    }
+    let mut probe = Probe::default();
+    content
+        .as_widget_mut()
+        .operate(tree, layout, &layout.bounds(), renderer, &mut probe);
+    probe.0.unwrap_or(AvailableEdits {
+        undo: true,
+        redo: true,
+        selection: true,
+        text: true,
+    })
+}
+
 impl<Message> EditMenu<'_, Message> {
     /// Carries out a spelling entry for `spell`'s word. A suggestion selects
     /// the word and commits the suggestion as typed text, so the field's own
@@ -462,7 +529,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EditMenu<'_, Mess
         if state.open_at.is_some() {
             // The open menu keeps its tree; it is about the word, if any.
             let spell = state.spell.clone();
-            let menu = self.menu.insert(menu(self.options, spell.as_ref()));
+            let menu = self
+                .menu
+                .insert(menu(self.options, state.edits, spell.as_ref()));
             tree.children[1].diff(menu.as_widget_mut());
         } else {
             tree.children[1] = Tree::empty();
@@ -496,8 +565,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EditMenu<'_, Mess
                 self.spelling_action(
                     action, spell, tree, layout, cursor, renderer, shell, viewport,
                 );
-                let menu_tree = &mut tree.children[1];
-                self.rebuild_menu(menu_tree, None);
+                let edits = tree.state.downcast_ref::<State>().edits;
+                self.rebuild_menu(&mut tree.children[1], edits, None);
                 shell.capture_event();
                 shell.request_redraw();
                 return;
@@ -572,8 +641,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EditMenu<'_, Mess
                 let suggestions = spelling.check.suggestions(&word.word);
                 Some(SpellTarget { word, suggestions })
             });
-            self.rebuild_menu(&mut tree.children[1], spell.as_ref());
+            let edits = available_edits(&mut self.content, &mut tree.children[0], layout, renderer);
+            self.rebuild_menu(&mut tree.children[1], edits, spell.as_ref());
             let state = tree.state.downcast_mut::<State>();
+            state.edits = edits;
             state.open_at = Some(position);
             state.focus_first = from_keyboard;
             state.spell = spell;
@@ -693,7 +764,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EditMenu<'_, Mess
         let (content_tree, menu_tree) = children.split_at_mut(1);
         let state = state.downcast_mut::<State>();
         if state.open_at.is_some() {
-            self.open_menu(&mut menu_tree[0], state.spell.as_ref());
+            self.open_menu(&mut menu_tree[0], state.edits, state.spell.as_ref());
         }
         let (Some(anchor), Some(menu)) = (state.open_at, self.menu.as_mut()) else {
             return self.content.as_widget_mut().overlay(
@@ -905,6 +976,12 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
                 .is_some_and(|position| !menu_bounds.contains(position)),
             Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => {
                 !menu_bounds.contains(*position)
+            }
+            // Typing goes on to the field, which leaves the menu out of date.
+            Event::Keyboard(keyboard::Event::KeyPressed { text: Some(_), .. })
+            | Event::InputMethod(iced::advanced::input_method::Event::Commit(_)) => {
+                self.close(&mut || shell.request_redraw());
+                false
             }
             _ => false,
         };

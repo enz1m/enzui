@@ -712,7 +712,13 @@ where
         }
 
         let inner: Element<'a, Message> = if enabled {
-            input.into()
+            crate::edit_menu::edit_menu(
+                input.into(),
+                crate::edit_menu::EditMenuOptions {
+                    editable: operable,
+                    secure: false,
+                },
+            )
         } else {
             let shown_is_placeholder = builder.value.is_empty();
             let shown = if shown_is_placeholder {
