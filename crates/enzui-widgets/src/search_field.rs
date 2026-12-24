@@ -257,6 +257,9 @@ where
         results: None,
         results_open: None,
         on_results_open: None,
+        results_width: None,
+        on_press: None,
+        on_key: None,
     }
 }
 
@@ -336,6 +339,12 @@ pub struct EnzSearchField<'a, Message> {
     results_open: Option<bool>,
     // Publication of the effective result-surface open state.
     on_results_open: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+    // Result-surface width when it differs from the field's.
+    results_width: Option<f32>,
+    // Published by a press on the field while the surface is closed.
+    on_press: Option<Message>,
+    // Keys the caller takes from the focused field.
+    on_key: Option<responsive::KeyDecoder<'a, Message>>,
 }
 
 impl<Message> EnzSearchField<'_, Message> {
@@ -500,6 +509,31 @@ where
     /// or results preserve the surface. Escape retains the existing query policy.
     pub fn on_results_open(mut self, on_open: impl Fn(bool) -> Message + 'a) -> Self {
         self.on_results_open = Some(Box::new(on_open));
+        self
+    }
+
+    /// Give the result surface its own width in logical pixels, bounded by the
+    /// window. By default it takes the field's width.
+    pub fn results_width(mut self, width: f32) -> Self {
+        self.results_width = Some(width);
+        self
+    }
+
+    /// Publish `msg` when the field is pressed while its result surface is
+    /// closed, so a caller that controls [`results_open`](Self::results_open)
+    /// can offer recent searches. The press still places the caret.
+    pub fn on_press(mut self, msg: Message) -> Self {
+        self.on_press = Some(msg);
+        self
+    }
+
+    /// Take keys from the focused field, for moving through results with the
+    /// arrow keys. A key that `decode` maps to a message does not edit the query.
+    pub fn on_key(
+        mut self,
+        decode: impl Fn(&iced::keyboard::Key, iced::keyboard::Modifiers) -> Option<Message> + 'a,
+    ) -> Self {
+        self.on_key = Some(Box::new(decode));
         self
     }
 
@@ -1308,6 +1342,9 @@ where
                 },
                 open: w.results_open,
                 on_open: w.on_results_open,
+                width: w.results_width,
+                on_press: w.on_press,
+                on_key: w.on_key,
             },
         )
         .into()

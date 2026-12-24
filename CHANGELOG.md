@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `EnzSearchField` results can take their own width (`results_width`), answer the field's arrow and other keys (`on_key`), open on a press (`on_press`) and hold controls whose menus open. The surface has the border and shadow of a menu.
 - Open the edit menu on a right click in search, autocomplete, chip, token and one-time code fields too, also while search results show. Commands that would do nothing are disabled, typing closes the menu, and a revealed password field no longer offers Cut and Copy.
 - A password cannot be copied, cut or dragged out of its field while it is shown, and is not offered to a middle click or the input method. `EnzTextField::secret` gives a text field with its own reveal toggle the same.
 - Never take an emoji font for monospace text, which spread the digits of line numbers apart.
