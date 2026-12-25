@@ -164,6 +164,10 @@ impl Parent {
     }
 
     fn exchange(&self, left: &OsStr, right: &OsStr) -> io::Result<()> {
+        #[cfg(test)]
+        if fault::take_exchange() {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
         rustix::fs::renameat_with(&self.fd, left, &self.fd, right, RenameFlags::EXCHANGE)
             .map_err(io::Error::from)
     }
@@ -183,7 +187,11 @@ impl Parent {
         if let Some(error) = fault::take_parent_sync() {
             return Err(error);
         }
-        self.fd.sync_all()
+        match self.fd.sync_all() {
+            // Some network filesystems have no directory synchronization.
+            Err(error) if error.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+            outcome => outcome,
+        }
     }
 
     fn lock(&self) -> io::Result<ParentLock<'_>> {
@@ -444,15 +452,32 @@ impl Candidate<'_> {
         Ok(())
     }
 
-    fn rename_to(&mut self, destination: &OsStr, flags: RenameFlags) -> io::Result<()> {
+    fn rename_to(&mut self, destination: &OsStr, replace: bool) -> io::Result<()> {
         self.verify()?;
-        rustix::fs::renameat_with(
-            &self.parent.fd,
-            &self.name,
-            &self.parent.fd,
-            destination,
-            flags,
-        )?;
+        let directory = &self.parent.fd;
+        if replace {
+            rustix::fs::renameat(directory, &self.name, directory, destination)?;
+        } else {
+            match rustix::fs::renameat_with(
+                directory,
+                &self.name,
+                directory,
+                destination,
+                RenameFlags::NOREPLACE,
+            )
+            .map_err(io::Error::from)
+            {
+                Err(error) if is_unsupported_rename(&error) => {
+                    match self.parent.stat(destination) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+                    }
+                    rustix::fs::renameat(directory, &self.name, directory, destination)?;
+                }
+                outcome => outcome?,
+            }
+        }
         self.active = false;
         Ok(())
     }
@@ -473,6 +498,13 @@ impl Drop for Candidate<'_> {
             let _ = self.cleanup();
         }
     }
+}
+
+fn is_unsupported_rename(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP)
+    )
 }
 
 struct StagedWriter<'a>(&'a mut File);
@@ -694,31 +726,17 @@ fn save_named_create(
         .map_err(|error| SaveError::after(SaveOperation::Revalidate, error))
 }
 
-// The Documents portal refuses `O_TMPFILE` and hard links, and loses track of the
-// displaced file after an exchange, so a granted file is written to a named stage
-// that is then renamed to its name.
-fn replacement_stage<'a>(
-    path: &Path,
-    destination: &'a Destination,
-) -> io::Result<(File, Option<Candidate<'a>>)> {
-    let parent = &destination.parent;
+// The Documents portal and many removable or network filesystems refuse
+// `O_TMPFILE`. There the file is written to a hidden named stage, which is then
+// renamed to its destination.
+fn replacement_stage(parent: &Parent) -> io::Result<(File, Option<Candidate<'_>>)> {
     match parent.create_unnamed() {
         Ok(stage) => Ok((stage, None)),
-        Err(error) if needs_named_stage(path, parent, &error) => {
+        Err(error) if error.raw_os_error() == Some(libc::EOPNOTSUPP) => {
             named_stage(parent).map(|(stage, candidate)| (stage, Some(candidate)))
         }
         Err(error) => Err(error),
     }
-}
-
-fn needs_named_stage(path: &Path, parent: &Parent, error: &io::Error) -> bool {
-    #[cfg(test)]
-    if fault::take_named_stage() {
-        return true;
-    }
-    error.raw_os_error() == Some(libc::EOPNOTSUPP)
-        && document_portal_selection(path).is_some()
-        && parent.is_fuse().unwrap_or(false)
 }
 
 fn named_stage(parent: &Parent) -> io::Result<(File, Candidate<'_>)> {
@@ -819,15 +837,19 @@ pub(super) fn save_with_file(
             ),
         ));
     }
-    let (mut stage, mut named) = replacement_stage(path, &destination)
+    let (mut stage, named) = replacement_stage(&destination.parent)
         .map_err(|error| before(SaveOperation::CreateStage, error))?;
     // `File` has no user-space buffer, so the direct `&mut File` writer
     // owns its own flush semantics; the dyn-`Write` wrapper flushes its
     // `StagedWriter` before returning here, and `sync_stage` follows below.
     write(&mut stage).map_err(|error| before(SaveOperation::Write, error))?;
     let (mode, uid, gid) = destination.metadata(new_file_mode);
-    apply_metadata(&stage, mode, uid, gid)
-        .map_err(|error| before(SaveOperation::PreserveMetadata, error))?;
+    if named.is_some() {
+        apply_named_metadata(&stage, destination.existing(), new_file_mode)
+    } else {
+        apply_metadata(&stage, mode, uid, gid)
+    }
+    .map_err(|error| before(SaveOperation::PreserveMetadata, error))?;
     sync_stage(&stage).map_err(|error| before(SaveOperation::SyncFile, error))?;
     #[cfg(test)]
     fault::run_after_sync();
@@ -847,51 +869,7 @@ pub(super) fn save_with_file(
     verify_parent().map_err(|error| before(SaveOperation::Revalidate, error))?;
 
     if named.is_some() || destination.existing().is_none() {
-        #[cfg(test)]
-        fault::run_before_publish();
-        #[cfg(test)]
-        if let Some(error) = fault::take_rename() {
-            return Err(before(SaveOperation::Publish, error));
-        }
-        match named.as_mut() {
-            Some(candidate) => candidate.rename_to(
-                &destination.name,
-                if destination.existing().is_some() {
-                    RenameFlags::empty()
-                } else {
-                    RenameFlags::NOREPLACE
-                },
-            ),
-            None => destination.parent.link_file(&stage, &destination.name),
-        }
-        .map_err(|error| before(SaveOperation::Publish, error))?;
-        if let Err(error) = verify_published(&stage, &destination).and_then(|()| verify_parent()) {
-            let staged = staged_naming(&stage, &destination, None);
-            return Err(retain_unknown_stage(
-                after(SaveOperation::Revalidate, error, Custody::Unknown, staged),
-                stage,
-            ));
-        }
-        if let Err(error) = destination.parent.sync() {
-            return Err(after(
-                SaveOperation::SyncParent,
-                error,
-                Custody::Staged(stage),
-                StagedNaming::AtDestination,
-            ));
-        }
-        #[cfg(test)]
-        fault::run_after_parent_sync();
-        if let Err(error) = verify_published(&stage, &destination).and_then(|()| verify_parent()) {
-            let staged = staged_naming(&stage, &destination, None);
-            return Err(retain_unknown_stage(
-                after(SaveOperation::Revalidate, error, Custody::Unknown, staged),
-                stage,
-            ));
-        }
-        #[cfg(test)]
-        fault::run_before_return();
-        return Ok(stage);
+        return publish_without_exchange(stage, named, &destination, &verify_parent);
     }
 
     let mut candidate = link_random_candidate(&destination.parent, &stage)
@@ -916,10 +894,15 @@ pub(super) fn save_with_file(
     if let Some(error) = fault::take_rename() {
         return Err(before(SaveOperation::Publish, error));
     }
-    destination
+    match destination
         .parent
         .exchange(&candidate.name, &destination.name)
-        .map_err(|error| before(SaveOperation::Publish, error))?;
+    {
+        Err(error) if is_unsupported_rename(&error) => {
+            return publish_without_exchange(stage, Some(candidate), &destination, &verify_parent);
+        }
+        outcome => outcome.map_err(|error| before(SaveOperation::Publish, error))?,
+    }
     #[cfg(test)]
     fault::run_after_exchange();
 
@@ -989,6 +972,89 @@ pub(super) fn save_with_file(
     #[cfg(test)]
     fault::run_before_return();
     Ok(stage)
+}
+
+// Publishes a new file, or replaces one where the filesystem cannot exchange
+// two names.
+fn publish_without_exchange(
+    mut stage: File,
+    mut named: Option<Candidate<'_>>,
+    destination: &Destination,
+    verify_parent: &dyn Fn() -> io::Result<()>,
+) -> Result<File, PublishFailure> {
+    #[cfg(test)]
+    fault::run_before_publish();
+    #[cfg(test)]
+    if let Some(error) = fault::take_rename() {
+        return Err(before(SaveOperation::Publish, error));
+    }
+    match named.as_mut() {
+        Some(candidate) => candidate.rename_to(&destination.name, destination.existing().is_some()),
+        None => destination.parent.link_file(&stage, &destination.name),
+    }
+    .map_err(|error| before(SaveOperation::Publish, error))?;
+    if named.is_some() {
+        // FAT writes a renamed file's directory entry only with the file itself.
+        // The replaced file keeps its blocks while `destination` holds it, so
+        // either version survives an interruption until both are synchronized.
+        if let Err(error) = sync_stage(&stage) {
+            return Err(after(
+                SaveOperation::SyncFile,
+                error,
+                Custody::Staged(stage),
+                StagedNaming::AtDestination,
+            ));
+        }
+        if let Some(renumbered) = renumbered(&stage, destination) {
+            stage = renumbered;
+        }
+    }
+    if let Err(error) = verify_published(&stage, destination).and_then(|()| verify_parent()) {
+        let staged = staged_naming(&stage, destination, None);
+        return Err(retain_unknown_stage(
+            after(SaveOperation::Revalidate, error, Custody::Unknown, staged),
+            stage,
+        ));
+    }
+    if let Err(error) = destination.parent.sync() {
+        return Err(after(
+            SaveOperation::SyncParent,
+            error,
+            Custody::Staged(stage),
+            StagedNaming::AtDestination,
+        ));
+    }
+    #[cfg(test)]
+    fault::run_after_parent_sync();
+    if let Err(error) = verify_published(&stage, destination).and_then(|()| verify_parent()) {
+        let staged = staged_naming(&stage, destination, None);
+        return Err(retain_unknown_stage(
+            after(SaveOperation::Revalidate, error, Custody::Unknown, staged),
+            stage,
+        ));
+    }
+    #[cfg(test)]
+    fault::run_before_return();
+    Ok(stage)
+}
+
+// Some FUSE filesystems give a renamed file a new inode number. The file now at
+// the destination stands for the stage there if it has the size that was written.
+fn renumbered(stage: &File, destination: &Destination) -> Option<File> {
+    if verify_published(stage, destination).is_ok() || !destination.parent.is_fuse().ok()? {
+        return None;
+    }
+    let file = File::from(
+        rustix::fs::openat(
+            &destination.parent.fd,
+            &destination.name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .ok()?,
+    );
+    let metadata = file.metadata().ok()?;
+    (metadata.is_file() && metadata.len() == stage.metadata().ok()?.len()).then_some(file)
 }
 
 fn rollback_exchange(destination: &Destination, candidate: &Candidate<'_>) -> io::Result<()> {
@@ -1084,6 +1150,31 @@ fn apply_metadata(file: &File, mode: u32, uid: u32, gid: u32) -> io::Result<()> 
     rustix::fs::fchmod(file, Mode::from_raw_mode(mode)).map_err(io::Error::from)
 }
 
+// Filesystems without `O_TMPFILE` often assign ownership and permissions
+// themselves and refuse to change them, even to what they already are.
+fn apply_named_metadata(
+    file: &File,
+    existing: Option<&Existing>,
+    new_file_mode: u32,
+) -> io::Result<()> {
+    let stat = rustix::fs::fstat(file)?;
+    let Some(existing) = existing else {
+        return match rustix::fs::fchmod(file, Mode::from_raw_mode(new_file_mode)) {
+            Err(
+                rustix::io::Errno::PERM | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS,
+            ) if new_file_mode == super::NEW_DOCUMENT_MODE => Ok(()),
+            outcome => outcome.map_err(io::Error::from),
+        };
+    };
+    if (stat.st_uid, stat.st_gid) != (existing.uid, existing.gid) {
+        apply_metadata(file, existing.mode, existing.uid, existing.gid)
+    } else if stat.st_mode & 0o7777 != existing.mode {
+        rustix::fs::fchmod(file, Mode::from_raw_mode(existing.mode)).map_err(io::Error::from)
+    } else {
+        Ok(())
+    }
+}
+
 fn sync_stage(file: &File) -> io::Result<()> {
     #[cfg(test)]
     if let Some(error) = fault::take_file_sync() {
@@ -1126,8 +1217,8 @@ pub(crate) mod fault {
         static RENAME: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
         static ROLLBACK: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
         static PARENT_SYNC: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
-        static TMPFILE: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
-        static NAMED_STAGE: Cell<bool> = const { Cell::new(false) };
+        static TMPFILE: Cell<bool> = const { Cell::new(false) };
+        static EXCHANGE: Cell<bool> = const { Cell::new(false) };
         static EMPTY_LINK: Cell<Option<io::ErrorKind>> = const { Cell::new(None) };
         static FCHOWN: RefCell<Option<Result<(), io::ErrorKind>>> = const { RefCell::new(None) };
         static RANDOM_NAMES: RefCell<Vec<OsString>> = const { RefCell::new(Vec::new()) };
@@ -1170,14 +1261,18 @@ pub(crate) mod fault {
         PARENT_SYNC.with(|s| s.take().map(|k| make(k, "parent-sync")))
     }
     pub(super) fn take_tmpfile() -> Option<io::Error> {
-        TMPFILE.with(|s| s.take().map(|k| make(k, "O_TMPFILE")))
+        TMPFILE
+            .with(Cell::take)
+            .then(|| io::Error::from_raw_os_error(libc::EOPNOTSUPP))
     }
     pub(super) fn refuse_unnamed_stage() {
-        TMPFILE.with(|slot| slot.set(Some(io::ErrorKind::Unsupported)));
-        NAMED_STAGE.with(|slot| slot.set(true));
+        TMPFILE.with(|slot| slot.set(true));
     }
-    pub(super) fn take_named_stage() -> bool {
-        NAMED_STAGE.with(Cell::take)
+    pub(super) fn refuse_exchange() {
+        EXCHANGE.with(|slot| slot.set(true));
+    }
+    pub(super) fn take_exchange() -> bool {
+        EXCHANGE.with(Cell::take)
     }
     pub(super) fn fail_empty_link(kind: io::ErrorKind) {
         EMPTY_LINK.with(|slot| slot.set(Some(kind)));
@@ -1306,6 +1401,22 @@ mod tests {
         document.replace(b"annotated").unwrap();
         document.replace(b"annotated again").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"annotated again");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_is_replaced_with_its_mode_where_names_cannot_be_exchanged() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("document.txt");
+        std::fs::write(&path, b"original").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+
+        fault::refuse_exchange();
+        crate::user_file::save(&path, SavePolicy::ReplaceExisting, b"edited").unwrap();
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"edited");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 

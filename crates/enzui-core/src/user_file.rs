@@ -215,9 +215,10 @@ pub fn save_new_selection(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
 /// uncertain after publication and may leave a random recovery entry.
 ///
 /// The callback runs only after destination validation and must write the complete
-/// file. Callback errors publish nothing. Non-Linux targets and filesystems without
-/// `O_TMPFILE` fail before invoking it, except that a file granted by the Documents
-/// portal is staged under a random name beside it.
+/// file. Callback errors publish nothing. Non-Linux targets fail before invoking it.
+/// On filesystems without `O_TMPFILE`, and for a file granted by the Documents
+/// portal, the bytes are staged under a random hidden name beside the destination,
+/// which an interruption can leave behind.
 ///
 /// # Errors
 /// Refuses incompatible policies, dangling or unstable final symlinks, intermediate
