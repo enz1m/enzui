@@ -263,10 +263,12 @@ impl SearchProvider {
         F: Fn(&SearchQuery) -> Vec<SearchResult> + Send + Sync + 'static,
     {
         let search = Arc::new(search);
+        let localizer = crate::localization::current();
         Self::new(move |query| {
             let search = Arc::clone(&search);
+            let localizer = localizer.clone();
             async move {
-                tokio::task::spawn_blocking(move || search(&query))
+                tokio::task::spawn_blocking(move || localizer.scope(|| search(&query)))
                     .await
                     .unwrap_or_default()
             }
