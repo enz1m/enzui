@@ -472,7 +472,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                                 .effective_toggle_anchor(self.layout)
                                 .is_trailing();
                             let rtl = self.tokens_normalized().is_rtl();
-                            let lead = self.tokens_normalized().effective_toggle_lead();
+                            let lead = self.toggle_lead();
                             let policy = iced::advanced::layout::inset::Policy::ToggleTrailing {
                                 sidebar: if trailing { sidebar_width } else { 0.0 },
                                 toggle: toggle_width + lead,
@@ -588,7 +588,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     /// The riding toggle at rest at the titlebar's leading end.
     fn resting_rider(&self, toggle: Element<'a, Message>) -> Element<'a, Message> {
         let tokens = self.tokens_normalized();
-        let lead = tokens.effective_toggle_lead();
+        let lead = self.toggle_lead();
         container(toggle)
             .width(Length::Fill)
             .height(Length::Fixed(tokens.titlebar_height))

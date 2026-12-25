@@ -603,7 +603,8 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         self
     }
 
-    /// Inset the disclosure from its anchored chrome edge in pixels.
+    /// Inset the disclosure from its anchored chrome edge in pixels, in place
+    /// of the default lead a flush shell gives it.
     ///
     /// Floating titlebar/sidebar layouts share the window edge inset in open
     /// and closed placements. Use [`ShellTokens::toggle_anchor`] with

@@ -21,3 +21,4 @@ mod caret_across_rebuild;
 #[path = "../common/pinned_test_renderer.rs"]
 mod pinned_test_renderer;
 mod ring_modality_additional_widgets;
+mod sidebar_toggle_inset;
