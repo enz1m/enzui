@@ -2,7 +2,7 @@
 
 use super::{
     ActivationBroker, ActivationContext, ApplicationIntent, InboundActivationToken,
-    InboundTokenError,
+    InboundTokenError, hand_over,
 };
 use crate::portal::CompletionSignal;
 use iced_futures::Subscription;
@@ -169,6 +169,12 @@ impl ApplicationObject {
         {
             return Err(zbus::fdo::Error::InvalidArgs(
                 "application activation payload exceeds its bound".into(),
+            ));
+        }
+
+        if platform_data.contains_key(hand_over::PLATFORM_KEY) && hand_over::ask() {
+            return Err(zbus::fdo::Error::Failed(
+                "the running instance is making way for this launch".into(),
             ));
         }
 
@@ -558,7 +564,42 @@ impl ApplicationService {
         Ok(outcome)
     }
 
+    /// A launch on a private screen waits for an instance without a window to exit.
     fn start_inner(
+        application_id: &str,
+        address: Option<String>,
+        intent: Option<&ApplicationIntent>,
+        activation_token: Option<&InboundActivationToken>,
+    ) -> Result<ApplicationStart, ApplicationServiceError> {
+        let first = Self::start_once(application_id, address.clone(), intent, activation_token);
+        let refused = |start: &Result<_, _>| {
+            matches!(
+                start,
+                Err(ApplicationServiceError::Forward(_) | ApplicationServiceError::Timeout)
+            )
+        };
+        if !hand_over::private_screen() || !refused(&first) {
+            return first;
+        }
+        let deadline = Instant::now() + hand_over::TIMEOUT;
+        while Instant::now() < deadline {
+            std::thread::sleep(hand_over::RETRY);
+            let start = Self::start_once(application_id, address.clone(), intent, activation_token);
+            if !refused(&start) {
+                return start;
+            }
+        }
+        // The instance may still act on the last request.
+        std::thread::sleep(hand_over::LAPSE);
+        match Self::start_once(application_id, address, None, None) {
+            Ok(ApplicationStart::Reused) => Err(ApplicationServiceError::Forward(
+                "it is still busy in the background".into(),
+            )),
+            outcome => outcome,
+        }
+    }
+
+    fn start_once(
         application_id: &str,
         address: Option<String>,
         intent: Option<&ApplicationIntent>,
@@ -887,6 +928,9 @@ async fn deliver_intent(
     activation_token: Option<&InboundActivationToken>,
 ) -> Result<(), String> {
     let mut data = HashMap::<String, OwnedValue>::new();
+    if hand_over::private_screen() {
+        data.insert(hand_over::PLATFORM_KEY.into(), OwnedValue::from(true));
+    }
     if let Some(token) = activation_token {
         for (key, raw) in [
             ("activation-token", token.xdg_activation_token()),
@@ -917,6 +961,34 @@ mod tests {
 
     fn owned_string(value: &str) -> OwnedValue {
         OwnedValue::from(zbus::zvariant::Str::from(value))
+    }
+
+    #[test]
+    fn a_private_launch_takes_over_only_an_instance_without_a_window() {
+        let state = Arc::new(Mutex::new(CallState::default()));
+        let object = ApplicationObject {
+            state: Arc::clone(&state),
+            completion: CompletionSignal::new(),
+        };
+        let launch = || {
+            let data =
+                HashMap::from([(hand_over::PLATFORM_KEY.to_owned(), OwnedValue::from(true))]);
+            object.enqueue(ApplicationIntent::Activate, Vec::new(), data)
+        };
+        assert!(launch().is_ok(), "a window takes the launch");
+        hand_over::windowless();
+        assert!(launch().is_err(), "the launch waits for the name");
+        assert_eq!(
+            lock(&state).queue.len(),
+            1,
+            "no window opens on the desktop"
+        );
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime")
+            .block_on(hand_over::asked());
+        hand_over::windowed();
+        assert!(launch().is_ok(), "a window takes the launch again");
     }
 
     #[test]

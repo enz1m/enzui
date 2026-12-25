@@ -34,6 +34,13 @@ start. `claim_desktop` then claims the single instance itself and the launch
 opens its window, or forwards to the unit if it came up after all; without a
 session bus the app runs independently.
 
+A launcher that shows an app on a screen of its own, such as a phone's, sets
+`ENZUI_PRIVATE_SCREEN=1`. The launch then claims the single instance instead of
+asking the bus, whose processes open their windows on the desktop. A running
+instance with a window keeps the launch. One without a window finishes its
+work and exits, and the launch takes its place. The launch fails when that
+takes longer than a few seconds.
+
 `claim_desktop` forwards both `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`
 without relabeling them. On the application wake, use
 `AgentProcess::take_application_calls` to receive each intent with its owned

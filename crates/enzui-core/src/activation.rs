@@ -27,6 +27,8 @@ pub fn application_object_path(application_id: &str) -> String {
     format!("/{}", application_id.replace('.', "/").replace('-', "_"))
 }
 #[cfg(feature = "application-dbus")]
+pub mod hand_over;
+#[cfg(feature = "application-dbus")]
 pub mod lifecycle;
 
 /// The default lifetime allowed for a token handoff.

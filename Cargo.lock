@@ -1060,6 +1060,7 @@ name = "enzui-agent"
 version = "0.3.0-alpha.1"
 dependencies = [
  "enzui-center-protocol",
+ "enzui-core",
  "enzui-security",
  "hex",
  "iced_futures",
