@@ -37,6 +37,7 @@ mod worker;
 
 use enzui_security::secret::SecretText;
 use enzui_security::secure_dir::{MoveCustody, RetainedDir};
+use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Seek, Write};
@@ -528,6 +529,7 @@ pub fn extract(
         format,
         stream_name: format.is_stream().then(|| PathBuf::from(&base)),
         staging: staging.root.clone(),
+        unconfirmed: is_fuse(&staging.root).then(Vec::new),
         full_tail,
         progress,
         cancelled,
@@ -553,6 +555,7 @@ pub fn extract(
     if cancelled() {
         return Err(ArchiveError::Cancelled);
     }
+    run.confirm()?;
     let mut report = run.report;
     report.output = staging.publish(&base)?;
     Ok(report)
@@ -567,6 +570,8 @@ struct Run<'a> {
     /// The staging folder, held by descriptor: a rename of it or of its
     /// ancestors cannot redirect the writes.
     staging: RetainedDir,
+    /// The written files and their sizes, on a drive that can lose them unnoticed.
+    unconfirmed: Option<Vec<(PathBuf, u64)>>,
     /// A byte-split set whose last present part is full-sized.
     full_tail: bool,
     progress: &'a ExtractProgress,
@@ -759,13 +764,50 @@ impl Run<'_> {
         {
             // A trailing hole.
             file.set_len(size)?;
+            end = size;
+        }
+        if let Some(written) = &mut self.unconfirmed {
+            written.push((rel.to_path_buf(), end));
         }
         if entry.mode & 0o111 != 0 {
             use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(fs::Permissions::from_mode(0o755))?;
+            where_supported(file.set_permissions(fs::Permissions::from_mode(0o755)))?;
         }
         self.report.files += 1;
         Ok(())
+    }
+
+    /// Some network mounts upload a file only after it is closed and report a refused
+    /// upload to nobody, so ask the drive for each file before publishing.
+    fn confirm(&self) -> Result<(), ArchiveError> {
+        for (rel, size) in self.unconfirmed.iter().flatten() {
+            if !self.kept(rel, *size)? {
+                return Err(
+                    io::Error::other(format!("the drive did not keep {}", rel.display())).into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Opening a file asks the drive itself. A lookup alone also finds a file whose
+    /// upload has yet to begin, and waits for one that is under way.
+    fn kept(&self, rel: &Path, size: u64) -> Result<bool, ArchiveError> {
+        for _ in 0..100 {
+            if (self.cancelled)() {
+                return Err(ArchiveError::Cancelled);
+            }
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            if let Ok(file) = rustix::fs::openat(&self.staging, rel, flags, Mode::empty()) {
+                return Ok(File::from(file).metadata()?.len() == size);
+            }
+            let look = AtFlags::SYMLINK_NOFOLLOW | AtFlags::STATX_FORCE_SYNC;
+            if rustix::fs::statx(&self.staging, rel, look, StatxFlags::SIZE).is_err() {
+                return Ok(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Ok(false)
     }
 
     /// Names a native failure for the user: encryption, an absent volume of
@@ -810,6 +852,27 @@ impl Run<'_> {
 impl ExtractProgress {
     fn input(&self) -> u64 {
         self.0.input.load(Ordering::Relaxed)
+    }
+}
+
+fn is_fuse(directory: &RetainedDir) -> bool {
+    const FUSE_SUPER_MAGIC: rustix::fs::FsWord = 0x6573_5546;
+    rustix::fs::fstatfs(directory).is_ok_and(|fs| fs.f_type == FUSE_SUPER_MAGIC)
+}
+
+/// Some network and USB filesystems have no Unix permissions to change, and their
+/// files are still good without them.
+fn where_supported(changed: io::Result<()>) -> io::Result<()> {
+    match changed {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(())
+        }
+        changed => changed,
     }
 }
 
@@ -879,7 +942,7 @@ impl Staging {
     /// Renames staging to the first free `base`, `base (2)`, ... without
     /// ever replacing an entry another process created meanwhile.
     fn publish(mut self, base: &OsStr) -> Result<PathBuf, ArchiveError> {
-        self.root.set_mode(0o755)?;
+        where_supported(self.root.set_mode(0o755))?;
         let mut entry = self.parent.retain_entry(&self.name)?;
         if entry.identity() != self.root.identity() {
             return Err(io::Error::new(
