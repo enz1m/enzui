@@ -335,6 +335,8 @@ pub enum ArchiveError {
     DuplicateEntry(PathBuf),
     /// The archive is damaged or not what its name says.
     Corrupt(String),
+    /// The drive took this file and then did not have it, or had only a part.
+    NotKept(PathBuf),
     /// The filesystem refused.
     Io(Arc<io::Error>),
 }
@@ -376,6 +378,7 @@ impl std::fmt::Display for ArchiveError {
                 path.to_string_lossy()
             ),
             Self::Corrupt(detail) => write!(f, "The archive is damaged ({detail})"),
+            Self::NotKept(file) => write!(f, "The drive did not keep {}", file.display()),
             Self::Io(error) => {
                 use enzui_core::io_class::IoFailureCategory;
                 f.write_str(match IoFailureCategory::classify(error) {
@@ -782,9 +785,7 @@ impl Run<'_> {
     fn confirm(&self) -> Result<(), ArchiveError> {
         for (rel, size) in self.unconfirmed.iter().flatten() {
             if !self.kept(rel, *size)? {
-                return Err(
-                    io::Error::other(format!("the drive did not keep {}", rel.display())).into(),
-                );
+                return Err(ArchiveError::NotKept(rel.clone()));
             }
         }
         Ok(())
