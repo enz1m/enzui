@@ -5,8 +5,9 @@
 //! accept only basenames and never resolve those ancestors again. Paths are
 //! diagnostic, not authority. Use `SecureRoot` when private adoption is required.
 //!
-//! Linux moves use kernel no-clobber rename. Only `EXDEV` enables regular-file
-//! copy fallback; it publishes a synced held inode before removing the source.
+//! Linux moves use kernel no-clobber rename, or a check followed by a rename on
+//! filesystems without it. Only `EXDEV` enables regular-file copy fallback; it
+//! publishes a synced held inode before removing the source.
 //! Sources must be quiescent: identity checks are not content snapshots. Copy
 //! preserves rwx bits and timestamps, not set-ID/sticky bits, ownership, ACLs or xattrs.
 //! Rename and unlink still have a check-to-syscall window: POSIX has neither
