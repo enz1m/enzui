@@ -349,6 +349,12 @@ impl FallbackChooser {
         match event {
             FallbackEvent::Select(path) => {
                 self.confirm_replace = false;
+                // On a touch screen, tapping a folder opens it directly instead of
+                // merely highlighting it (which would leave Save writing outside it).
+                if crate::phone::is_phone() && path.is_dir() {
+                    self.navigate(path);
+                    return None;
+                }
                 if self.operation == PortalOperation::OpenMultiple {
                     if let Some(index) = self.selected.iter().position(|p| *p == path) {
                         self.selected.remove(index);
@@ -452,6 +458,13 @@ impl FallbackChooser {
                 _ => vec![self.directory.clone()],
             },
             PortalOperation::SaveFile => {
+                if let [only] = self.selected.as_slice()
+                    && only.is_dir()
+                {
+                    let only = only.clone();
+                    self.navigate(only);
+                    return None;
+                }
                 let name = self.name.trim();
                 if name.is_empty() || name.contains('/') || name == "." || name == ".." {
                     self.error = Some(text("enzui-file-chooser-invalid-name"));
@@ -900,5 +913,26 @@ impl iced::advanced::Widget<FallbackEvent, iced::Theme, iced::Renderer> for Loca
         self.content
             .as_widget_mut()
             .overlay(tree, layout, renderer, viewport, translation, window)
+    }
+}
+
+#[cfg(test)]
+mod save_dir_tests {
+    use super::*;
+
+    #[test]
+    fn save_accept_enters_selected_directory_instead_of_saving_in_parent() {
+        let root = std::env::temp_dir().join(format!("enz_fc_save_{}", std::process::id()));
+        let sub = root.join("Documents");
+        let _ = std::fs::create_dir_all(&sub);
+        let opts = ChooserOptions::new()
+            .current_folder(&root)
+            .current_name("page.pdf");
+        let mut chooser = FallbackChooser::new(PortalOperation::SaveFile, &opts);
+        let _ = chooser.update(FallbackEvent::Select(sub.clone()));
+        let outcome = chooser.update(FallbackEvent::Accept);
+        assert!(outcome.is_none());
+        assert_eq!(chooser.directory(), sub.as_path());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
