@@ -123,6 +123,7 @@ pub struct EnzButton<'a, Message> {
     audit_contrast: bool,
     audit_elision: bool,
     ellipsis: text::Ellipsis,
+    wrap: bool,
     reclaim_focus_on_return: Option<iced::advanced::widget::Id>,
     relinquish_focus_while_open: bool,
     material: Option<enzui_theme::MaterialStyle>,
@@ -172,6 +173,7 @@ pub fn enz_button<'a, Message>(
         audit_contrast: false,
         audit_elision: false,
         ellipsis: text::Ellipsis::End,
+        wrap: false,
         reclaim_focus_on_return: None,
         relinquish_focus_while_open: false,
         material: None,
@@ -226,6 +228,7 @@ pub fn enz_button_with<'a, Message>(
         audit_contrast: false,
         audit_elision: false,
         ellipsis: text::Ellipsis::End,
+        wrap: false,
         reclaim_focus_on_return: None,
         relinquish_focus_while_open: false,
         material: None,
@@ -266,6 +269,7 @@ pub fn enz_disabled_button<'a, Message: Clone + 'a>(
         audit_contrast: false,
         audit_elision: false,
         ellipsis: text::Ellipsis::End,
+        wrap: false,
         reclaim_focus_on_return: None,
         relinquish_focus_while_open: false,
         material: None,
@@ -308,6 +312,7 @@ pub fn enz_inert_button<'a, Message: Clone + 'a>(
         audit_contrast: false,
         audit_elision: false,
         ellipsis: text::Ellipsis::End,
+        wrap: false,
         reclaim_focus_on_return: None,
         relinquish_focus_while_open: false,
         material: None,
@@ -511,6 +516,15 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
         self.ellipsis = ellipsis;
         self
     }
+    /// Wrap the label onto multiple lines instead of eliding, letting the
+    /// button grow taller than its minimum height when needed.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        if wrap {
+            self.ellipsis = text::Ellipsis::None;
+        }
+        self
+    }
     /// Build the button and its optional glass and accessibility audit wrappers.
     pub fn into_element(mut self) -> Element<'a, Message> {
         let mnemonic = self.mnemonic.then(|| {
@@ -558,6 +572,7 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
                 audit_elision: self.audit_elision,
                 audit_id: self.id.clone(),
                 ellipsis: self.ellipsis,
+                wrap: self.wrap,
                 mnemonic_at: mnemonic.as_ref().and_then(|mnemonic| mnemonic.at.clone()),
             },
         );
@@ -625,18 +640,29 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
         };
 
         let min_width = self.min_width;
+        let padding = if self.wrap {
+            Padding {
+                top: 12.0,
+                right: padding_x,
+                bottom: 12.0,
+                left: padding_x,
+            }
+        } else {
+            label_only_padding(&self.label, &self.icon, &size_tokens, padding_x)
+        };
+        let height = if self.wrap {
+            self.height
+                .unwrap_or(Length::Fit.min(size_tokens.height.max(48.0)))
+        } else {
+            self.height.unwrap_or(Length::Fixed(size_tokens.height))
+        };
         let mut fb = if let Some(lazy) = effective_lazy {
             crate::focus_button::focus_button_maybe_with(content, Some(lazy))
         } else {
             crate::focus_button::focus_button_maybe(content, effective_message)
         }
-        .padding(label_only_padding(
-            &self.label,
-            &self.icon,
-            &size_tokens,
-            padding_x,
-        ))
-        .height(self.height.unwrap_or(Length::Fixed(size_tokens.height)))
+        .padding(padding)
+        .height(height)
         .relinquish_focus_while(self.relinquish_focus_while_open)
         .reclaim_focus_on_return(self.reclaim_focus_on_return.clone());
         if icon_only(&self.label, &self.icon, self.icon_position) {
@@ -653,7 +679,7 @@ impl<'a, Message: Clone + 'a> EnzButton<'a, Message> {
         // A touch theme lifts a small button to its minimum target height; it draws its fill at
         // the theme's visual height, centred (Material: a 40 dp button in a 48 dp target, a 40 dp
         // circle for an icon button), so the target grows without the button looking bulky.
-        if self.height.is_none() {
+        if self.height.is_none() && !self.wrap {
             let hit = size_tokens.height;
             let visual = enzui_theme::control_scale::visual_px(hit);
             if visual < hit {
@@ -1127,13 +1153,19 @@ fn button_label<'a>(
     label: &str,
     text_size: f32,
     ellipsis: text::Ellipsis,
+    wrap: bool,
 ) -> text::Text<'a, iced::Theme> {
-    text(label.to_owned())
+    let t = text(label.to_owned())
         .size(text_size)
         .font(label_font())
-        .wrapping(text::Wrapping::None)
-        .ellipsis(ellipsis)
-        .center()
+        .wrapping(if wrap {
+            text::Wrapping::WordOrGlyph
+        } else {
+            text::Wrapping::None
+        })
+        .ellipsis(if wrap { text::Ellipsis::None } else { ellipsis })
+        .center();
+    if wrap { t.width(Length::Fill) } else { t }
 }
 struct ButtonContentSpec {
     position: ButtonIconPosition,
@@ -1148,6 +1180,7 @@ struct ButtonContentSpec {
     audit_elision: bool,
     audit_id: Option<iced::advanced::widget::Id>,
     ellipsis: text::Ellipsis,
+    wrap: bool,
     /// The access key's letter in the label, underlined while Alt is held.
     mnemonic_at: Option<std::ops::Range<usize>>,
 }
@@ -1172,6 +1205,7 @@ fn build_button_content<'a, Message: 'a>(
         audit_elision,
         audit_id,
         ellipsis,
+        wrap,
         mnemonic_at,
     } = spec;
     // The label, and the same label with the access key underlined, when
@@ -1183,7 +1217,7 @@ fn build_button_content<'a, Message: 'a>(
         ) -> iced::widget::text::Rich<'a, (), Message, iced::Theme>|
          -> Element<'a, Message> {
             let plain: Element<'a, Message> =
-                shape(button_label(label, text_size, ellipsis)).into();
+                shape(button_label(label, text_size, ellipsis, wrap)).into();
             let Some(at) = mnemonic_at
                 .clone()
                 .filter(|at| label.get(at.clone()).is_some())

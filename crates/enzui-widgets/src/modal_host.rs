@@ -143,6 +143,9 @@ pub enum SurfacePlacement {
     /// Horizontally centred at a top inset in logical pixels, clamped to the
     /// window margin. Content grows downward as its height changes.
     TopInset(u16),
+    /// Horizontally centred above the bottom edge by an inset in logical pixels,
+    /// keeping the standard window side margin (e.g. a phone lower card).
+    BottomInset(u16),
 }
 
 impl SurfacePlacement {
@@ -155,7 +158,7 @@ impl SurfacePlacement {
     pub const fn vertical_alignment(self) -> iced::alignment::Vertical {
         match self {
             Self::Centred => iced::alignment::Vertical::Center,
-            Self::BottomEdge => iced::alignment::Vertical::Bottom,
+            Self::BottomEdge | Self::BottomInset(_) => iced::alignment::Vertical::Bottom,
             Self::TopInset(_) => iced::alignment::Vertical::Top,
         }
     }
@@ -1487,7 +1490,9 @@ impl<'a, Message: Clone + 'a> EnzModalHost<'a, Message> {
         // A centred dialog keeps a margin from the window edge, as phone
         // alerts and adaptive desktop dialogs do; an edge sheet attaches.
         let margin = match self.placement {
-            SurfacePlacement::Centred | SurfacePlacement::TopInset(_) => DIALOG_WINDOW_MARGIN,
+            SurfacePlacement::Centred
+            | SurfacePlacement::TopInset(_)
+            | SurfacePlacement::BottomInset(_) => DIALOG_WINDOW_MARGIN,
             SurfacePlacement::BottomEdge => 0.0,
         };
         let mut placed = match self.placement {
@@ -1509,6 +1514,15 @@ impl<'a, Message: Clone + 'a> EnzModalHost<'a, Message> {
                 })
                 .center_x(Length::Fill)
                 .align_y(self.placement.vertical_alignment()),
+            SurfacePlacement::BottomInset(bottom) => container(surface)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(iced::Padding {
+                    bottom: f32::from(bottom).max(margin),
+                    ..iced::Padding::new(margin)
+                })
+                .center_x(Length::Fill)
+                .align_y(self.placement.vertical_alignment()),
         };
 
         if let Some(scope) = self.scope {
@@ -1519,7 +1533,7 @@ impl<'a, Message: Clone + 'a> EnzModalHost<'a, Message> {
             SurfacePlacement::Centred | SurfacePlacement::TopInset(_) => {
                 crate::motion::MotionEffect::Scale
             }
-            SurfacePlacement::BottomEdge => {
+            SurfacePlacement::BottomEdge | SurfacePlacement::BottomInset(_) => {
                 crate::motion::MotionEffect::Slide(crate::motion::SlideDirection::Down)
             }
         };

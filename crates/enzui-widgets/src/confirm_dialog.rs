@@ -34,6 +34,91 @@ use enzui_core::semantics::{Role, Semantics, Toggle};
 use iced::widget::{column, row};
 use iced::{Element, Length};
 
+/// Bottom inset for the phone lower-card confirmation dialog (Design A).
+pub(crate) const PHONE_DIALOG_BOTTOM_INSET: u16 = 48;
+
+/// Corner radius for the phone lower-card confirmation dialog (Design A).
+pub(crate) const PHONE_DIALOG_RADIUS: f32 = 24.0;
+
+/// Full-width pill geometry for phone confirmation dialog actions.
+pub(crate) fn phone_action_button_size() -> crate::tokens::ButtonSizeTokens {
+    let text_size = enzui_theme::text_scale::ui_px(16.0);
+    let height = enzui_theme::control_scale::control_px(48.0).max(48.0);
+    crate::tokens::ButtonSizeTokens {
+        height,
+        padding_x: 18.0,
+        text_size,
+        icon_size: text_size,
+        radius: height / 2.0,
+        gap: 8.0,
+    }
+}
+
+/// Phone confirmation action order for [`EnzConfirmDialog`]: safe action first
+/// (Cancel on destructive prompts, Confirm otherwise), destructive last.
+#[must_use]
+pub const fn phone_confirm_action_order(destructive: bool) -> [DismissCause; 2] {
+    if destructive {
+        [DismissCause::CancelAction, DismissCause::DefaultAction]
+    } else {
+        [DismissCause::DefaultAction, DismissCause::CancelAction]
+    }
+}
+
+/// Shared Design A lower-card layout for phone confirmation and save-changes dialogs.
+pub(crate) fn phone_confirm_surface<'a, Message: Clone + 'a>(
+    title: String,
+    message: String,
+    extra: Vec<Element<'a, Message>>,
+    actions: Vec<Element<'a, Message>>,
+    material: Option<enzui_theme::MaterialStyle>,
+    grain: enzui_theme::GrainSpec,
+    wrap_keyboard: impl FnOnce(Element<'a, Message>) -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let mut copy = column![
+        iced::widget::text(title)
+            .size(enzui_theme::text_scale::ui_px(21.0))
+            .font(enzui_theme::text_defaults::font(
+                enzui_theme::FontRole::Ui,
+                enzui_theme::WeightRung::Semibold,
+            )),
+        iced::widget::text(message)
+            .size(enzui_theme::text_scale::ui_px(15.0))
+            .style(|theme: &iced::Theme| iced::widget::text::Style {
+                color: Some(crate::theme_lookup::palette(theme).text_muted),
+            }),
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+
+    for item in extra {
+        copy = copy.push(item);
+    }
+
+    let action_col = iced::widget::Column::with_children(actions)
+        .spacing(6)
+        .width(Length::Fill);
+
+    let body = column![
+        copy,
+        iced::widget::container(action_col)
+            .width(Length::Fill)
+            .padding(iced::Padding::ZERO.top(20.0)),
+    ]
+    .width(Length::Fill);
+
+    let captured = wrap_keyboard(body.into());
+
+    crate::modal_surface::enz_modal_surface(captured)
+        .material_opt(material)
+        .grain(grain)
+        .radius(PHONE_DIALOG_RADIUS)
+        .padding(20.0)
+        .padding_top(24.0)
+        .width(Length::Fill.max(360.0))
+        .into_element()
+}
+
 /// The dismiss cause the trailing action reports.
 ///
 /// The action always sits at the trailing edge and Cancel before it, as
@@ -550,6 +635,113 @@ impl<'a, Message: Clone + 'a> EnzConfirmDialog<'a, Message> {
         let on_event: std::rc::Rc<dyn Fn(ConfirmDialogEvent) -> Message + 'a> =
             std::rc::Rc::from(self.on_event);
 
+        if crate::phone::is_phone() {
+            let mut extra: Vec<Element<'a, Message>> = Vec::new();
+            if let Some(spec) = self.state.checkbox() {
+                let checked = self.state.is_checked();
+                let toggle = {
+                    let on_event = std::rc::Rc::clone(&on_event);
+                    move |next: bool| on_event(ConfirmDialogEvent::CheckboxToggled(next))
+                };
+                extra.push(
+                    crate::checkbox::enz_checkbox(checked, spec.label.as_str(), toggle)
+                        .enabled(spec.enabled)
+                        .id(checkbox_id)
+                        .into_element(),
+                );
+            }
+            #[cfg(test)]
+            if enter_route_probe {
+                extra.push(
+                    crate::focus_button::focus_button_maybe::<Message, iced::Theme, iced::Renderer>(
+                        iced::widget::text("focus target"),
+                        None,
+                    )
+                    .focusable_without_activation(true)
+                    .id(iced::advanced::widget::Id::new("confirm-enter-route-probe"))
+                    .into(),
+                );
+            }
+            let size = phone_action_button_size();
+            let destructive = self.destructive;
+            let mut action_buttons: Vec<Element<'a, Message>> = Vec::new();
+            for cause in phone_confirm_action_order(destructive) {
+                match cause {
+                    DismissCause::CancelAction => {
+                        if self.cancel_label.is_empty() {
+                            continue;
+                        }
+                        let kind = if destructive {
+                            crate::button::ButtonKind::Accent
+                        } else {
+                            crate::button::ButtonKind::Secondary
+                        };
+                        let on_event = std::rc::Rc::clone(&on_event);
+                        action_buttons.push(
+                            crate::button::enz_button_with(self.cancel_label.clone(), move || {
+                                on_event(ConfirmDialogEvent::Resolved(DismissCause::CancelAction))
+                            })
+                            .kind(kind)
+                            .size_tokens(size)
+                            .width(Length::Fill)
+                            .wrap(true)
+                            .id(cancel_id.clone())
+                            .into_element(),
+                        );
+                    }
+                    DismissCause::DefaultAction => {
+                        let kind = if destructive {
+                            crate::button::ButtonKind::QuietDestructive
+                        } else {
+                            crate::button::ButtonKind::Accent
+                        };
+                        let on_event = std::rc::Rc::clone(&on_event);
+                        action_buttons.push(
+                            crate::button::enz_button_with(self.confirm_label.clone(), move || {
+                                on_event(ConfirmDialogEvent::Resolved(DismissCause::DefaultAction))
+                            })
+                            .kind(kind)
+                            .size_tokens(size)
+                            .width(Length::Fill)
+                            .wrap(true)
+                            .id(confirm_id.clone())
+                            .into_element(),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            let enter_event = std::rc::Rc::clone(&on_event);
+            return phone_confirm_surface(
+                self.title,
+                self.message,
+                extra,
+                action_buttons,
+                self.material,
+                self.grain,
+                move |body| {
+                    crate::keyboard_capture::keyboard_capture_unscoped(body, move |key, modifiers| {
+                        if !matches!(
+                            key,
+                            iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+                        ) {
+                            return None;
+                        }
+                        if modifiers.control()
+                            || modifiers.alt()
+                            || modifiers.logo()
+                            || modifiers.shift()
+                        {
+                            return None;
+                        }
+                        Some(enter_event(ConfirmDialogEvent::Resolved(
+                            enter_default_cause(destructive),
+                        )))
+                    })
+                },
+            );
+        }
+
         let mut body = column![
             iced::widget::text(self.title)
                 .size(enzui_theme::text_scale::ui_px(17.0))
@@ -733,7 +925,7 @@ impl<'a, Message: Clone + 'a> EnzConfirmDialog<'a, Message> {
         }
         .into_surface_body();
 
-        crate::modal_host::enz_modal_host(background, Some(surface), move |event| {
+        let host = crate::modal_host::enz_modal_host(background, Some(surface), move |event| {
             // The funnel: Escape and the scrim arrive here as
             // `Resolved(cause)`, indistinguishable from a button press, so
             // the application's single `Resolved` arm snapshots the
@@ -742,6 +934,13 @@ impl<'a, Message: Clone + 'a> EnzConfirmDialog<'a, Message> {
         })
         .policy(policy)
         .alert(alert)
-        .label(label)
+        .label(label);
+        if crate::phone::is_phone() {
+            host.placement(crate::modal_host::SurfacePlacement::BottomInset(
+                PHONE_DIALOG_BOTTOM_INSET,
+            ))
+        } else {
+            host
+        }
     }
 }

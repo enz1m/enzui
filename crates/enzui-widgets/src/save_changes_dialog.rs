@@ -26,10 +26,17 @@ pub enum SaveChangesAction {
 }
 
 impl SaveChangesAction {
-    /// Returns the actions in leading-to-trailing visual and focus order.
+    /// Returns the actions in leading-to-trailing visual and focus order (desktop).
     #[must_use]
     pub const fn action_order() -> [Self; 3] {
         [Self::Discard, Self::Cancel, Self::SaveAll]
+    }
+
+    /// Returns the actions in top-to-bottom order for the phone lower card:
+    /// safe action first (filled), neutral middle, destructive last (red text).
+    #[must_use]
+    pub const fn phone_action_order() -> [Self; 3] {
+        [Self::SaveAll, Self::Cancel, Self::Discard]
     }
 
     /// Returns the trailing action selected by unmodified Enter.
@@ -280,6 +287,16 @@ impl<'a, Message> EnzSaveChangesDialog<'a, Message> {
             SaveChangesAction::Cancel => crate::button::ButtonKind::Quiet,
         }
     }
+
+    /// Returns the visual kind for an action on the phone lower card.
+    #[must_use]
+    pub const fn phone_button_kind(action: SaveChangesAction) -> crate::button::ButtonKind {
+        match action {
+            SaveChangesAction::SaveAll => crate::button::ButtonKind::Accent,
+            SaveChangesAction::Cancel => crate::button::ButtonKind::Secondary,
+            SaveChangesAction::Discard => crate::button::ButtonKind::QuietDestructive,
+        }
+    }
 }
 
 impl<'a, Message: Clone + 'a> EnzSaveChangesDialog<'a, Message> {
@@ -311,6 +328,87 @@ impl<'a, Message: Clone + 'a> EnzSaveChangesDialog<'a, Message> {
         let id_prefix = self.effective_id_prefix();
         let on_event: std::rc::Rc<dyn Fn(SaveChangesEvent) -> Message + 'a> =
             std::rc::Rc::from(self.on_event);
+
+        if crate::phone::is_phone() {
+            let mut extra: Vec<Element<'a, Message>> = Vec::new();
+            if let Some(detail) = self.detail {
+                extra.push(
+                    iced::widget::text(detail)
+                        .size(enzui_theme::text_scale::ui_px(15.0))
+                        .style(|theme: &iced::Theme| iced::widget::text::Style {
+                            color: Some(crate::theme_lookup::palette(theme).text_muted),
+                        })
+                        .into(),
+                );
+            }
+            #[cfg(test)]
+            if enter_route_probe {
+                extra.push(
+                    crate::focus_button::focus_button_maybe::<Message, iced::Theme, iced::Renderer>(
+                        iced::widget::text("focus target"),
+                        None,
+                    )
+                    .focusable_without_activation(true)
+                    .id(iced::advanced::widget::Id::new(
+                        "save-changes-enter-route-probe",
+                    ))
+                    .into(),
+                );
+            }
+            let size = crate::confirm_dialog::phone_action_button_size();
+            let mut actions: Vec<Element<'a, Message>> = Vec::new();
+            for action in SaveChangesAction::phone_action_order() {
+                let (label, enabled) = match action {
+                    SaveChangesAction::SaveAll if saving => (
+                        enzui_core::localization::text("enzui-save-changes-dialog-saving"),
+                        false,
+                    ),
+                    SaveChangesAction::SaveAll => (self.save_label.clone(), true),
+                    SaveChangesAction::Discard => (self.discard_label.clone(), true),
+                    SaveChangesAction::Cancel => (self.cancel_label.clone(), true),
+                };
+                let on_event = std::rc::Rc::clone(&on_event);
+                let id = enzui_core::identity::derive_id(&id_prefix, action_id_suffix(action));
+                actions.push(
+                    crate::button::enz_button_with(label, move || {
+                        on_event(SaveChangesEvent::Action(action))
+                    })
+                    .kind(Self::phone_button_kind(action))
+                    .size_tokens(size)
+                    .width(Length::Fill)
+                    .wrap(true)
+                    .enabled(enabled)
+                    .id(id)
+                    .into_element(),
+                );
+            }
+            let enter_event = std::rc::Rc::clone(&on_event);
+            return crate::confirm_dialog::phone_confirm_surface(
+                self.title,
+                self.message,
+                extra,
+                actions,
+                self.material,
+                self.grain,
+                move |body| {
+                    let guarded =
+                        crate::keyboard_capture::keyboard_precapture(body, |key, modifiers| {
+                            is_enter(key) && has_modifier(modifiers)
+                        });
+                    crate::keyboard_capture::keyboard_capture_unscoped(
+                        guarded,
+                        move |key, modifiers| {
+                            if saving || !is_enter(key) || has_modifier(modifiers) {
+                                return None;
+                            }
+                            Some(enter_event(SaveChangesEvent::Action(
+                                SaveChangesAction::keyboard_default(),
+                            )))
+                        },
+                    )
+                },
+            );
+        }
 
         let mut body = column![
             iced::widget::text(self.title).size(enzui_theme::text_scale::ui_px(18.0)),
@@ -422,12 +520,19 @@ impl<'a, Message: Clone + 'a> EnzSaveChangesDialog<'a, Message> {
         this.on_event = Box::new(surface_event);
         let surface = this.into_body();
 
-        crate::modal_host::enz_modal_host(background, Some(surface), move |event| {
+        let host = crate::modal_host::enz_modal_host(background, Some(surface), move |event| {
             on_event(SaveChangesEvent::from_host(event))
         })
         .policy(policy)
         .alert(insistent)
-        .label(label)
+        .label(label);
+        if crate::phone::is_phone() {
+            host.placement(crate::modal_host::SurfacePlacement::BottomInset(
+                crate::confirm_dialog::PHONE_DIALOG_BOTTOM_INSET,
+            ))
+        } else {
+            host
+        }
     }
 }
 
@@ -480,4 +585,53 @@ where
         scope,
         iced::advanced::widget::operation::focusable::focus(id),
     ))
+}
+
+#[cfg(test)]
+mod phone_tests {
+    use super::*;
+    use crate::button::ButtonKind;
+    use crate::confirm_dialog::phone_confirm_action_order;
+    use crate::modal_host::SurfacePlacement;
+    use enzui_core::modal::DismissCause;
+
+    #[test]
+    fn phone_save_changes_order_and_kinds() {
+        assert_eq!(
+            SaveChangesAction::phone_action_order(),
+            [
+                SaveChangesAction::SaveAll,
+                SaveChangesAction::Cancel,
+                SaveChangesAction::Discard,
+            ]
+        );
+        assert_eq!(
+            EnzSaveChangesDialog::<()>::phone_button_kind(SaveChangesAction::SaveAll),
+            ButtonKind::Accent
+        );
+        assert_eq!(
+            EnzSaveChangesDialog::<()>::phone_button_kind(SaveChangesAction::Cancel),
+            ButtonKind::Secondary
+        );
+        assert_eq!(
+            EnzSaveChangesDialog::<()>::phone_button_kind(SaveChangesAction::Discard),
+            ButtonKind::QuietDestructive
+        );
+    }
+
+    #[test]
+    fn phone_confirm_order_puts_safe_action_first() {
+        assert_eq!(
+            phone_confirm_action_order(true),
+            [DismissCause::CancelAction, DismissCause::DefaultAction]
+        );
+        assert_eq!(
+            phone_confirm_action_order(false),
+            [DismissCause::DefaultAction, DismissCause::CancelAction]
+        );
+        assert_eq!(
+            SurfacePlacement::BottomInset(48).vertical_alignment(),
+            iced::alignment::Vertical::Bottom
+        );
+    }
 }

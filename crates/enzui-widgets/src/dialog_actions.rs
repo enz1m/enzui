@@ -88,7 +88,8 @@ impl<Message> DialogAction<Message> {
         let mut button = enz_button(self.label.clone(), self.message.clone())
             .kind(self.kind)
             .enabled(self.enabled)
-            .width(width);
+            .width(width)
+            .wrap(width == Length::Fill);
         if let Some(id) = &self.id {
             button = button.id(id.clone());
         }
