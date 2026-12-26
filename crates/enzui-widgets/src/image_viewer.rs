@@ -402,6 +402,10 @@ struct ViewerState {
     touches: Vec<(iced::touch::Finger, Point)>,
     /// A two-finger pinch: the transform, finger spread and local midpoint it began with.
     pinch: Option<(ViewTransform, f32, Point)>,
+    /// Initial single-finger press for double-tap zoom detection.
+    tap_down: Option<(iced::touch::Finger, Point)>,
+    /// Most recent completed single-finger tap for double-tap zoom detection.
+    last_tap: Option<(std::time::Instant, Point)>,
     focus: enzui_core::focus::FocusState,
     grab: Option<ActiveGrab>,
     /// A routed AT value change (`Increment`/`Decrement`/`SetValue`) latched by
@@ -769,6 +773,7 @@ where
                 state.touches.push((*id, *position));
                 match state.touches.len() {
                     1 => {
+                        state.tap_down = Some((*id, *position));
                         let local = Point::new(position.x - bounds.x, position.y - bounds.y);
                         state.grab = Some(ActiveGrab {
                             session: GrabSession::begin(local, transform),
@@ -776,6 +781,8 @@ where
                         });
                     }
                     2 => {
+                        state.tap_down = None;
+                        state.last_tap = None;
                         let (a, b) = (state.touches[0].1, state.touches[1].1);
                         let spread = a.distance(b).max(1.0);
                         let mid =
@@ -792,6 +799,12 @@ where
                     return;
                 };
                 touch.1 = *position;
+                if state
+                    .tap_down
+                    .is_some_and(|(f, start)| f == *id && start.distance(*position) > 16.0)
+                {
+                    state.tap_down = None;
+                }
                 if let (Some((start, spread0, mid0)), 2) = (state.pinch, state.touches.len()) {
                     let (a, b) = (state.touches[0].1, state.touches[1].1);
                     let spread = a.distance(b).max(1.0);
@@ -820,8 +833,8 @@ where
                 }
             }
             Event::Touch(
-                iced::touch::Event::FingerLifted { id, .. }
-                | iced::touch::Event::FingerLost { id, .. },
+                ev @ (iced::touch::Event::FingerLifted { id, .. }
+                | iced::touch::Event::FingerLost { id, .. }),
             ) => {
                 let pinching = state.pinch.is_some();
                 let Some(index) = state.touches.iter().position(|(finger, _)| finger == id) else {
@@ -834,9 +847,36 @@ where
                 if state.touches.is_empty() {
                     state.grab = None;
                 }
+                let tap_start = state.tap_down.take();
                 if pinching {
                     // The lift that ends a pinch is not a tap.
+                    state.last_tap = None;
                     shell.capture_event();
+                } else if let iced::touch::Event::FingerLifted { position, .. } = ev
+                    && let Some((f, start)) = tap_start
+                    && f == *id
+                    && start.distance(*position) <= 16.0
+                {
+                    let now = std::time::Instant::now();
+                    if let Some((prev_at, prev_pos)) = state.last_tap
+                        && now.duration_since(prev_at) <= std::time::Duration::from_millis(350)
+                        && prev_pos.distance(*position) <= 36.0
+                    {
+                        state.last_tap = None;
+                        let local = Point::new(position.x - bounds.x, position.y - bounds.y);
+                        let next = if transform.scale() > 1.05 {
+                            fit_transform(self.range)
+                        } else {
+                            zoom_by_factor(transform, geometry, self.range, 2.5, local)
+                        };
+                        if publish(next, shell) {
+                            shell.capture_event();
+                        }
+                    } else {
+                        state.last_tap = Some((now, *position));
+                    }
+                } else if matches!(ev, iced::touch::Event::FingerLost { .. }) {
+                    state.last_tap = None;
                 }
             }
 

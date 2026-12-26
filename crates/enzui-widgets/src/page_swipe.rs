@@ -33,6 +33,9 @@ const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
 /// A press recorded this recently was recorded during the same event dispatch (by a nested pager).
 const FRESH: std::time::Duration = std::time::Duration::from_millis(30);
 
+/// Vertical pull-down travel that dismisses a media viewer.
+const DISMISS_TRAVEL: f32 = 110.0;
+
 #[derive(Clone, Copy)]
 struct Down {
     finger: touch::Finger,
@@ -41,7 +44,10 @@ struct Down {
     /// on (the innermost that saw it) answers it.
     owner: Rectangle,
     sideways: bool,
+    vertical: bool,
+    direct: bool,
     dx: f32,
+    dy: f32,
     at: std::time::Instant,
 }
 
@@ -85,6 +91,21 @@ pub fn page_swipe<'a, Message: 'a>(
     Element::new(PageSwipe {
         child: page.into(),
         on_swipe: Box::new(on_swipe),
+        on_dismiss_down: None,
+    })
+}
+
+/// Like [`page_swipe`], but also follows the finger 1:1 sideways and lets a
+/// downward pull past [`DISMISS_TRAVEL`] dismiss the viewer (e.g. Photos).
+pub fn page_swipe_with_dismiss<'a, Message: Clone + 'a>(
+    page: impl Into<Element<'a, Message>>,
+    on_swipe: impl Fn(bool) -> Option<Message> + 'a,
+    on_dismiss_down: Option<Message>,
+) -> Element<'a, Message> {
+    Element::new(PageSwipe {
+        child: page.into(),
+        on_swipe: Box::new(on_swipe),
+        on_dismiss_down: on_dismiss_down.map(|m| Box::new(move || m.clone()) as Box<dyn Fn() -> Message + 'a>),
     })
 }
 
@@ -102,16 +123,25 @@ pub fn claim_sideways_press() {
 struct PageSwipe<'a, Message> {
     child: Element<'a, Message>,
     on_swipe: Box<dyn Fn(bool) -> Option<Message> + 'a>,
+    on_dismiss_down: Option<Box<dyn Fn() -> Message + 'a>>,
 }
 
 struct Exempt<'a, Message> {
     child: Element<'a, Message>,
 }
 
-fn offset_for(bounds: Rectangle) -> f32 {
+fn offset_for(bounds: Rectangle) -> Vector {
     match DOWN.get() {
-        Some(d) if d.owner == bounds && d.sideways => (d.dx * FOLLOW).clamp(-FOLLOW_MAX, FOLLOW_MAX),
-        _ => 0.0,
+        Some(d) if d.owner == bounds && d.sideways => {
+            let x = if d.direct {
+                d.dx
+            } else {
+                (d.dx * FOLLOW).clamp(-FOLLOW_MAX, FOLLOW_MAX)
+            };
+            Vector::new(x, 0.0)
+        }
+        Some(d) if d.owner == bounds && d.vertical => Vector::new(0.0, d.dy.max(0.0)),
+        _ => Vector::ZERO,
     }
 }
 
@@ -278,7 +308,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                 }
                 let claimed = DOWN.get().is_some_and(|d| fresh(&d));
                 if !claimed && !EXEMPT.get() {
-                    DOWN.set(Some(Down { finger: *id, from: *position, owner: bounds, sideways: false, dx: 0.0, at: std::time::Instant::now() }));
+                    DOWN.set(Some(Down {
+                        finger: *id,
+                        from: *position,
+                        owner: bounds,
+                        sideways: false,
+                        vertical: false,
+                        direct: self.on_dismiss_down.is_some(),
+                        dx: 0.0,
+                        dy: 0.0,
+                        at: std::time::Instant::now(),
+                    }));
                 }
                 if EXEMPT.get() {
                     // An exempt region inside a nested pager: nobody outside swipes either.
@@ -297,6 +337,23 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                     if d.sideways {
                         d.dx = dx;
                         DOWN.set(Some(d));
+                        shell.request_redraw();
+                        shell.capture_event();
+                        return;
+                    }
+                    if d.vertical {
+                        d.dy = dy;
+                        DOWN.set(Some(d));
+                        shell.request_redraw();
+                        shell.capture_event();
+                        return;
+                    }
+                    if self.on_dismiss_down.is_some() && dy > SLOP && dy > dx.abs() * 1.25 && d.at.elapsed() <= LONG_PRESS {
+                        d.vertical = true;
+                        d.dy = dy;
+                        DOWN.set(Some(d));
+                        let lost = Event::Touch(touch::Event::FingerLost { id: *id, position: *position });
+                        self.child.as_widget_mut().update(tree, &lost, layout, cursor, renderer, shell, viewport);
                         shell.request_redraw();
                         shell.capture_event();
                         return;
@@ -333,6 +390,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                         shell.capture_event();
                         return;
                     }
+                    if d.vertical {
+                        let dy = position.y - d.from.y;
+                        if dy >= DISMISS_TRAVEL
+                            && let Some(dismiss) = self.on_dismiss_down.as_ref()
+                        {
+                            shell.publish(dismiss());
+                        }
+                        shell.request_redraw();
+                        shell.capture_event();
+                        return;
+                    }
                 }
             }
             Event::Touch(touch::Event::FingerLost { id, .. }) => {
@@ -341,7 +409,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
                     && mine(&d)
                 {
                     DOWN.set(None);
-                    if d.sideways {
+                    if d.sideways || d.vertical {
                         shell.request_redraw();
                         return;
                     }
@@ -363,14 +431,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PageSwipe<'_, Mes
         viewport: &Rectangle,
     ) {
         let offset = offset_for(layout.bounds());
-        if offset == 0.0 {
+        if offset == Vector::ZERO {
             self.child.as_widget().draw(tree, renderer, theme, style, layout, cursor, viewport);
             return;
         }
         use iced::advanced::Renderer as _;
         let bounds = layout.bounds();
         renderer.with_layer(bounds, |renderer| {
-            renderer.with_translation(Vector::new(offset, 0.0), |renderer| {
+            renderer.with_translation(offset, |renderer| {
                 self.child.as_widget().draw(tree, renderer, theme, style, layout, mouse::Cursor::Unavailable, viewport);
             });
         });
@@ -385,13 +453,15 @@ mod tests {
     fn the_page_follows_only_its_own_sideways_finger() {
         let owner = Rectangle::new(Point::ORIGIN, Size::new(100.0, 100.0));
         let other = Rectangle::new(Point::new(0.0, 100.0), Size::new(100.0, 100.0));
-        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: false, dx: 40.0, at: std::time::Instant::now() }));
-        assert_eq!(offset_for(owner), 0.0);
-        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, dx: 40.0, at: std::time::Instant::now() }));
-        assert_eq!(offset_for(owner), 12.0);
-        assert_eq!(offset_for(other), 0.0);
-        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, dx: -1000.0, at: std::time::Instant::now() }));
-        assert_eq!(offset_for(owner), -FOLLOW_MAX);
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: false, vertical: false, direct: false, dx: 40.0, dy: 0.0, at: std::time::Instant::now() }));
+        assert_eq!(offset_for(owner), Vector::ZERO);
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, vertical: false, direct: false, dx: 40.0, dy: 0.0, at: std::time::Instant::now() }));
+        assert_eq!(offset_for(owner), Vector::new(12.0, 0.0));
+        assert_eq!(offset_for(other), Vector::ZERO);
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: true, vertical: false, direct: false, dx: -1000.0, dy: 0.0, at: std::time::Instant::now() }));
+        assert_eq!(offset_for(owner), Vector::new(-FOLLOW_MAX, 0.0));
+        DOWN.set(Some(Down { finger: touch::Finger(1), from: Point::ORIGIN, owner, sideways: false, vertical: true, direct: true, dx: 0.0, dy: 90.0, at: std::time::Instant::now() }));
+        assert_eq!(offset_for(owner), Vector::new(0.0, 90.0));
         DOWN.set(None);
     }
 }

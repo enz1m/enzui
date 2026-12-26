@@ -173,6 +173,24 @@ pub fn enz_swipe_pages<'a, Message: Clone + 'a>(
     crate::page_swipe::page_swipe(page, move |forward| if forward { next.clone() } else { prev.clone() })
 }
 
+/// Like [`enz_swipe_pages`], for media viewers: follows the finger 1:1 sideways and
+/// lets a downward pull dismiss the viewer.
+pub fn enz_swipe_pages_dismiss<'a, Message: Clone + 'a>(
+    page: impl Into<Element<'a, Message>>,
+    prev: Option<Message>,
+    next: Option<Message>,
+    dismiss: Option<Message>,
+) -> Element<'a, Message> {
+    if prev.is_none() && next.is_none() && dismiss.is_none() {
+        return page.into();
+    }
+    crate::page_swipe::page_swipe_with_dismiss(
+        page,
+        move |forward| if forward { next.clone() } else { prev.clone() },
+        dismiss,
+    )
+}
+
 /// A section's page with the bottom navigation bar (solid or floating, see [`enz_nav_frame`]),
 /// swiping sideways to the neighbouring sections (Material's "swipe between tabs")
 pub fn enz_nav_pages<'a, Message: Clone + 'a>(
