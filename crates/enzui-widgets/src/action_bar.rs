@@ -417,6 +417,14 @@ impl<'a, Message> ActionItem<'a, Message> {
         self
     }
 
+    /// Which actions stay in the bar when there isn't room for all: a lower priority folds into
+    /// the menu first (0 unless set).
+    #[must_use]
+    pub fn priority(mut self, priority: u32) -> Self {
+        self.descriptor.priority = enzui_core::action_overflow::VisibilityPriority(priority);
+        self
+    }
+
     /// Set a named overflow-menu group for commands; opaque items are unchanged.
     ///
     /// A transition after a named group inserts a separator when the next group

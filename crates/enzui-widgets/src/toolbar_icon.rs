@@ -140,7 +140,9 @@ impl TitlebarAffordanceTokens {
     /// Glyph size at the current text size.
     #[must_use]
     pub fn effective_glyph_size(self) -> f32 {
-        enzui_theme::text_scale::ui_px(self.glyph_size)
+        let px = enzui_theme::text_scale::ui_px(self.glyph_size);
+        // (a phone's bar: a glyph that fits its finger-sized target)
+        if crate::phone::is_phone() { px.max(crate::phone::APP_BAR_GLYPH) } else { px }
     }
 
     /// Slot height at the current text size.

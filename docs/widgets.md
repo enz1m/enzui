@@ -990,7 +990,7 @@ not.
 
 ## What is not on this page
 
-The crate declares 329 `pub mod`s; 249 of them are tier 1 and listed
+The crate declares 330 `pub mod`s; 249 of them are tier 1 and listed
 above. The remainder are **internal-composition** modules (public only so
 widgets in this crate and the probe can compose them) and **audit/probe**
 modules (they power the test and A/B harness). Both lists, and the reason

@@ -33,6 +33,7 @@ pub struct EnzComboBox<'a, Message> {
     pub(crate) search: Option<ComboSearch<'a, Message>>,
     pub(crate) popup_width: f32,
     pub(crate) hug: Option<f32>,
+    pub(crate) as_title: bool,
     pub(crate) shown_as: Option<String>,
 }
 
@@ -84,6 +85,7 @@ pub fn enz_combo_box<'a, Message: Clone + 'a>(
         search: None,
         popup_width: 0.0,
         hug: None,
+        as_title: false,
         shown_as: None,
     }
 }
@@ -256,6 +258,16 @@ impl<'a, Message: Clone + 'a> EnzComboBox<'a, Message> {
         self.width = Length::Shrink;
         self.hug = Some(enzui_core::metrics::FiniteNonNeg::new_or(max, 0.0).get());
         self
+    }
+
+    /// In a phone's title bar, the choice is the page's title: the trigger is the title's text
+    /// with a chevron right after it (no body), as wide as they are up to `max` logical pixels.
+    /// The list keeps its own text size.
+    pub fn as_title(mut self, max: f32) -> Self {
+        self.as_title = true;
+        self.variant = crate::tokens::FieldVariant::Inline;
+        self.titlebar = true;
+        self.hug(max)
     }
 
     /// Show `text` in the trigger for the selected option, such as a short

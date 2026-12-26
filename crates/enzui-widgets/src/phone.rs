@@ -7,7 +7,8 @@
 //! - top-level sections go to a [bottom navigation bar](enz_bottom_nav)
 //! - sub-pages are full-screen pages with a [header that has a back button](enz_page_header); the
 //!   system back gesture (delivered as Alt+Left, see [`is_back_key`]) does the same as that button
-//! - root pages start with a [large title](enz_large_title)
+//! - every page starts with the same one-line title bar ([main screens](enz_root_header),
+//!   [sub-pages](enz_page_header), or a [`crate::title_bar`])
 //! - sibling pages (the bottom bar's sections, a chip bar's sub-sections) turn with a sideways
 //!   finger swipe too ([`enz_swipe_pages`], [`enz_nav_pages`]; see [`crate::page_swipe`])
 //!
@@ -27,13 +28,22 @@ use crate::theme_lookup::palette;
 pub const COMPACT_WIDTH: f32 = 600.0;
 /// Room left under the bottom navigation bar for the system gesture handle
 pub const GESTURE_INSET: f32 = 14.0;
-/// A phone app bar's title size (Material 3's top app bar: 22)
-pub const APP_BAR_TITLE: f32 = 22.0;
-/// A phone app's main screen title (its large title: `enz_large_title`, a title bar's
-/// `phone_large_title`)
-pub const LARGE_TITLE: f32 = 30.0;
-/// The band a large title sits in
-pub const LARGE_TITLE_BAR: f32 = 60.0;
+/// A phone's title bar, the same on every screen: one line with the title right after the
+/// leading button (or at the page's inset, on a main screen), at most two actions and a menu
+/// for the rest. Its title size at 100% text ([`title_size`])
+pub const APP_BAR_TITLE: f32 = 20.0;
+/// The least height of a phone's title bar ([`bar_height`])
+pub const APP_BAR_HEIGHT: f32 = 56.0;
+/// Where the title starts without a leading button (the pages' own inset)
+pub const APP_BAR_INSET: f32 = 16.0;
+/// The inset before a leading button (its touch target reaches further than its glyph)
+pub const APP_BAR_LEADING_INSET: f32 = 4.0;
+/// Between a leading button ([`TOUCH`] wide) and the title, and the title and its actions
+pub const APP_BAR_GAP: f32 = 8.0;
+/// The inset after the last action
+pub const APP_BAR_TRAILING_INSET: f32 = 8.0;
+/// A phone's bar and header buttons' glyph, at least
+pub const APP_BAR_GLYPH: f32 = 20.0;
 /// Minimum touch target (Material / Apple HIG: 44–48)
 pub const TOUCH: f32 = 48.0;
 /// The smallest a dense surface's icon button gets on a phone (a row's close / action buttons)
@@ -43,6 +53,27 @@ pub const MIN_TAP: f32 = 40.0;
 /// shown on a desktop (the phone's desktop mode forwards its apps there), not on the phone's own
 /// screen (~400 wide upright, ~800 in landscape)
 pub const DESKTOP_WIDTH: f32 = 900.0;
+
+/// A phone title bar's title size at the current text size
+#[must_use]
+pub fn title_size() -> f32 {
+    enzui_theme::text_scale::ui_px(APP_BAR_TITLE)
+}
+
+/// A phone title bar's glyph size at the current text size
+#[must_use]
+pub fn bar_glyph() -> f32 {
+    enzui_theme::text_scale::ui_px(crate::icon::DEFAULT_ICON_SIZE).max(APP_BAR_GLYPH)
+}
+
+/// The height of a phone's title bar: [`APP_BAR_HEIGHT`], more where larger text or controls
+/// need it
+#[must_use]
+pub fn bar_height() -> f32 {
+    let line = crate::enz_text::line_box_px(title_size()) + 16.0;
+    let control = crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_control_size() + 8.0;
+    APP_BAR_HEIGHT.max(line).max(control)
+}
 
 /// Use the phone layout: the session is a phone (`ENZ_FORM_FACTOR=phone`) and the window isn't a
 /// wide one on a desktop. Moving between the two switches the layout live (see
@@ -474,20 +505,54 @@ pub fn enz_nav_frame_above_bar<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// A round header button (back, close, an action): 44 px target, a wash when pressed
+/// A round header button (back, close, an action): [`TOUCH`] target, a wash when pressed
 pub fn enz_header_button<'a, Message: Clone + 'a>(icon: &'static str, on_press: Message) -> Element<'a, Message> {
-    button(container(enz_icon(icon).size(22.0).tint_resolved(|theme| palette(theme).text).into_element()).center_x(Length::Fixed(44.0)).center_y(Length::Fixed(44.0)))
+    button(container(enz_icon(icon).size(bar_glyph()).tint_resolved(|theme| palette(theme).text).into_element()).center_x(Length::Fixed(TOUCH)).center_y(Length::Fixed(TOUCH)))
         .on_press(on_press)
         .padding(0)
         .style(|theme: &iced::Theme, status| {
             let p = palette(theme);
             button::Style {
                 background: matches!(status, button::Status::Pressed).then(|| Background::Color(p.surface_selected)),
-                border: Border { radius: 22.0.into(), ..Default::default() },
+                border: Border { radius: (TOUCH / 2.0).into(), ..Default::default() },
                 text_color: p.text,
                 ..Default::default()
             }
         })
+        .into()
+}
+
+/// A page's header, laid out as [`crate::title_bar`]'s phone bar is
+fn header_row<'a, Message: Clone + 'a>(
+    title: String,
+    leading: Option<Element<'a, Message>>,
+    trailing: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut r = row![].align_y(Alignment::Center).height(Length::Fixed(bar_height()));
+    let left = if leading.is_some() { APP_BAR_LEADING_INSET } else { APP_BAR_INSET };
+    if let Some(leading) = leading {
+        r = r.push(leading).push(Space::new().width(Length::Fixed(APP_BAR_GAP)));
+    }
+    r = r.push(
+        container(
+            crate::enz_text::enz_text(title)
+                .size_px(title_size())
+                .weight_rung(enzui_theme::WeightRung::Semibold)
+                .single_line_elided()
+                .full_width()
+                .into_element(),
+        )
+        .width(Length::Fill),
+    );
+    if !trailing.is_empty() {
+        r = r.push(Space::new().width(Length::Fixed(APP_BAR_GAP)));
+    }
+    for t in trailing {
+        r = r.push(t);
+    }
+    container(r)
+        .padding(Padding { top: 0.0, right: APP_BAR_TRAILING_INSET, bottom: 0.0, left })
+        .width(Length::Fill)
         .into()
 }
 
@@ -497,41 +562,12 @@ pub fn enz_page_header<'a, Message: Clone + 'a>(
     on_back: Option<Message>,
     trailing: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let mut r = row![].spacing(4).align_y(Alignment::Center).height(Length::Fixed(56.0));
-    match on_back {
-        Some(m) => r = r.push(enz_header_button("arrow-left", m)),
-        None => r = r.push(Space::new().width(Length::Fixed(12.0))),
-    }
-    r = r.push(
-        text(title.into())
-            .size(APP_BAR_TITLE)
-            .font(semibold())
-            .wrapping(text::Wrapping::None)
-            .width(Length::Fill)
-            .style(|theme: &iced::Theme| text::Style { color: Some(palette(theme).text) }),
-    );
-    for t in trailing {
-        r = r.push(t);
-    }
-    container(r).padding(Padding { top: 0.0, right: 6.0, bottom: 0.0, left: 4.0 }).width(Length::Fill).into()
+    header_row(title.into(), on_back.map(|m| enz_header_button("arrow-left", m)), trailing)
 }
 
-/// A root page's large title (with optional trailing actions)
-pub fn enz_large_title<'a, Message: Clone + 'a>(title: impl Into<String>, trailing: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let mut r = row![
-        text(title.into())
-            .size(LARGE_TITLE)
-            .font(Font { weight: iced::font::Weight::Bold, ..Font::DEFAULT })
-            .width(Length::Fill)
-            .style(|theme: &iced::Theme| text::Style { color: Some(palette(theme).text) })
-    ]
-    .spacing(4)
-    .align_y(Alignment::Center);
-    for t in trailing {
-        r = r.push(t);
-    }
-    // (on the same line as a title bar's `phone_large_title`)
-    container(r).padding(Padding { top: 0.0, right: 8.0, bottom: 6.0, left: 16.0 }).width(Length::Fill).into()
+/// A main screen's header: its title (with optional trailing actions), no leading button
+pub fn enz_root_header<'a, Message: Clone + 'a>(title: impl Into<String>, trailing: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    header_row(title.into(), None, trailing)
 }
 
 /// Horizontal chips to pick a sub-section (what a desktop sidebar listed), scrolls sideways
@@ -613,11 +649,14 @@ pub fn enz_phone_frame<'a, Message: Clone + 'a>(
     content: Element<'a, Message>,
     bottom: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    let header_shown = header.is_some();
     let mut col = column![].width(Length::Fill).height(Length::Fill);
     if let Some(h) = header {
         col = col.push(h);
     }
-    col = col.push(container(content).width(Length::Fill).height(Length::Fill));
+    // the header rests on the page; a line marks it once the content is scrolled under it
+    let edge = crate::scroll_edge::enz_scroll_edge(container(content).width(Length::Fill).height(Length::Fill), 0.0, header_shown);
+    col = col.push(edge);
     if let Some(b) = bottom {
         col = col.push(b);
     }

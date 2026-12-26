@@ -940,6 +940,7 @@
 //!    [`sans_serif_fallback`](mod@sans_serif_fallback),
 //!    [`scrim_click`](mod@scrim_click),
 //!    [`scroll_arrows`](mod@scroll_arrows),
+//!    [`scroll_edge`](mod@scroll_edge),
 //!    [`scroll_fade_edge`](mod@scroll_fade_edge),
 //!    [`semantics_container`](mod@semantics_container),
 //!    [`surface_interaction`](mod@surface_interaction),
@@ -1096,6 +1097,7 @@
 //! rounded_clip - shared rounded-rect masking wrapper; consumed by container widgets.
 //! sans_serif_fallback - installed-face fallback for Family::SansSerif at every framework weight; process-wide setup, not a widget.
 //! scroll_arrows - scroll-arrow affordance primitive; tab_list / overflow_row consume it via composition.
+//! scroll_edge - the line under a phone's title bar while the page is scrolled beneath it; `app_shell` and `phone::enz_phone_frame` draw it, a page with a header of its own may wrap its scroller in it.
 //! scroll_fade_edge - edge fade indicator primitive; scroll containers consume it.
 //! semantics_container - publish-grouping-a11y-node wrapper; consumed inside widget internals.
 //! surface_interaction - shared interaction/hover/press helpers for pressable surfaces.
@@ -1428,6 +1430,7 @@ pub mod scrim_click;
 pub mod scroll_arrows;
 pub mod scroll_card;
 pub mod scroll_column;
+pub mod scroll_edge;
 pub mod scroll_fade_edge;
 pub mod scroll_view;
 // Population gate over every raw `scrollable(..)` construction in

@@ -31,6 +31,30 @@ thread_local! {
         = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// Whether the shell puts its sidebar toggle right before the bar being built.
+    static AFTER_TOGGLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct AfterToggleGuard(bool);
+
+impl Drop for AfterToggleGuard {
+    fn drop(&mut self) {
+        AFTER_TOGGLE.with(|c| c.set(self.0));
+    }
+}
+
+/// Build `f`'s value knowing whether the shell's sidebar toggle stands right before the bar: a
+/// phone's title then starts where it does after a back button.
+pub(crate) fn with_leading_toggle<R>(toggle: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = AfterToggleGuard(AFTER_TOGGLE.with(|c| c.replace(toggle)));
+    f()
+}
+
+fn after_toggle() -> bool {
+    AFTER_TOGGLE.with(std::cell::Cell::get)
+}
+
 struct ShellControlsGuard(bool);
 
 impl Drop for ShellControlsGuard {

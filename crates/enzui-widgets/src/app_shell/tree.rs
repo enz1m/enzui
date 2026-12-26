@@ -403,6 +403,14 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
 
     fn content_region_body(&self, geometry: ShellGeometry) -> Element<'a, Message> {
         let primary = self.content_pane(geometry);
+        // a phone's title bar rests on the page: a line marks it once the page is scrolled under it
+        let primary = if crate::phone::is_phone() || crate::phone::phone_os() {
+            let bar = if self.layout.floats_titlebar() { self.tokens_normalized().titlebar_height } else { 0.0 };
+            let shown = crate::phone::is_phone() && self.titlebar.is_some();
+            crate::scroll_edge::enz_scroll_edge(primary, bar, shown).into()
+        } else {
+            primary
+        };
         if !geometry.secondary_content_fits {
             return primary;
         }
@@ -856,7 +864,8 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         let body_of_island = container(cluster)
             .height(height)
             .align_y(iced::alignment::Vertical::Center)
-            .padding([0.0, ISLAND_INSET]);
+            // (a phone's plain bar: no capsule to stand off from)
+            .padding([0.0, if crate::phone::is_phone() { 0.0 } else { ISLAND_INSET }]);
         // A phone's app bar is plain (Material): the floating glass capsule is the desktop's
         let island: Element<'a, Message> = if crate::phone::is_phone() {
             body_of_island.into()
@@ -995,9 +1004,12 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         let owns_controls = self.draws_no_window_chrome()
             || self.island_material.is_some()
             || self.window_controls_element().is_some();
-        crate::title_bar::with_shell_window_controls(owns_controls, || {
-            Self::in_band(tokens.titlebar.tone, tokens.titlebar_height, || {
-                slot.build(&geometry)
+        let toggle = self.would_render_toggle(geometry) && !geometry.sidebar.is_inline();
+        crate::title_bar::with_leading_toggle(toggle, || {
+            crate::title_bar::with_shell_window_controls(owns_controls, || {
+                Self::in_band(tokens.titlebar.tone, tokens.titlebar_height, || {
+                    slot.build(&geometry)
+                })
             })
         })
     }

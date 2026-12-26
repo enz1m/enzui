@@ -633,17 +633,19 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             None => self.tokens,
         };
         let mut tokens = base.with_flush_defaults(self.layout);
-        if self.island_material.is_some() {
+        // (a phone's bar is plain: no floating island to make room for)
+        if self.island_material.is_some() && !crate::phone::is_phone() {
             use super::tree::{ISLAND_MARGIN, island_height};
             tokens.titlebar_height = tokens
                 .titlebar_height
                 .max(island_height() + 2.0 * ISLAND_MARGIN);
-            // (a phone's window fills the screen square: no corner to match the island to)
-            if !crate::phone::is_phone() {
-                tokens.window_radius = tokens
-                    .window_radius
-                    .max(island_height() / 2.0 + ISLAND_MARGIN);
-            }
+            tokens.window_radius = tokens
+                .window_radius
+                .max(island_height() / 2.0 + ISLAND_MARGIN);
+        }
+        // a phone's title bar has one height, whatever band the desktop layout asked for
+        if crate::phone::is_phone() && tokens.titlebar_height > 0.0 {
+            tokens.titlebar_height = tokens.titlebar_height.max(crate::phone::bar_height());
         }
         tokens
     }

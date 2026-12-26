@@ -132,9 +132,15 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
             .unwrap_or_else(|| placeholder.into_owned());
         // Elision needs the remaining bounded width rather than the text's intrinsic width.
         let hug = builder.hug;
+        let as_title = builder.as_title;
         let trigger_text = enz_text(shown)
-            .size_px(tokens.text_size)
+            .size_px(if as_title { crate::phone::title_size() } else { tokens.text_size })
             .single_line_elided();
+        let trigger_text = if as_title {
+            trigger_text.weight_rung(enzui_theme::WeightRung::Semibold)
+        } else {
+            trigger_text
+        };
         let trigger_text = match hug {
             Some(max) => trigger_text.text_max_width(max),
             None => trigger_text.full_width(),
@@ -162,7 +168,7 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         } else {
             "navigation.down"
         })
-        .size(tokens.text_size.min(14.0))
+        .size(if as_title { crate::phone::APP_BAR_GLYPH } else { tokens.text_size.min(14.0) })
         .tint_resolved(move |theme: &iced::Theme| chevron_resolve(theme).text_muted);
         // The chevron points up while the list is open.
         let indicator = if read_only {

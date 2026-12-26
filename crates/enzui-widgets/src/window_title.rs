@@ -71,13 +71,14 @@ pub struct EnzWindowTitle {
     heading: Option<HeadingLevel>,
     audit_elision: bool,
     pane_header: bool,
-    large: bool,
+    file_name: bool,
 }
 
 impl EnzWindowTitle {
-    /// A phone app's main screen: the large bold title (`phone::LARGE_TITLE`) in a taller band
-    pub fn large(mut self, on: bool) -> Self {
-        self.large = on;
+    /// The title names a file: a name too long for the bar loses its middle, so its beginning
+    /// and its extension both stay readable, instead of its end.
+    pub fn file_name(mut self, on: bool) -> Self {
+        self.file_name = on;
         self
     }
     /// Set the subtitle; empty text removes its line and selects the single-line height.
@@ -199,7 +200,15 @@ impl EnzWindowTitle {
         } else {
             t.height_single
         };
-        let height = if self.large { height.max(crate::phone::LARGE_TITLE + 12.0) } else { height };
+        let phone_bar = crate::phone::is_phone()
+            && self.tokens.is_none()
+            && !self.centered
+            && self.subtitle.is_empty();
+        let height = if phone_bar {
+            height.max(crate::enz_text::line_box_px(crate::phone::title_size()))
+        } else {
+            height
+        };
 
         let text_align = if self.centered {
             TextAlign::Center
@@ -211,15 +220,9 @@ impl EnzWindowTitle {
         } else {
             Alignment::Start
         };
-        let (title_size, title_weight) = if self.large {
-            (crate::phone::LARGE_TITLE, enzui_theme::WeightRung::Bold)
-        } else if crate::phone::is_phone()
-            && self.tokens.is_none()
-            && !self.centered
-            && self.subtitle.is_empty()
-        {
-            // A phone's app bar (window or pane): the title as Material's top app bar sets it
-            (crate::phone::APP_BAR_TITLE, enzui_theme::WeightRung::Semibold)
+        let (title_size, title_weight) = if phone_bar {
+            // A phone's title bar: one size and weight on every screen
+            (crate::phone::title_size(), enzui_theme::WeightRung::Semibold)
         } else if self.pane_header {
             let size = if self.tokens.is_some() {
                 t.title_size
@@ -237,6 +240,9 @@ impl EnzWindowTitle {
             .align(text_align)
             .single_line_elided()
             .full_width();
+        if self.file_name {
+            title_run = title_run.ellipsis(iced::widget::text::Ellipsis::Middle);
+        }
         if let Some(level) = self.heading {
             title_run = title_run.heading(level);
         }
@@ -305,6 +311,6 @@ pub fn enz_window_title(title: impl Into<String>) -> EnzWindowTitle {
         heading: None,
         audit_elision: false,
         pane_header: false,
-        large: false,
+        file_name: false,
     }
 }
