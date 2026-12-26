@@ -1,5 +1,5 @@
 //! EnzSearchField: search-flavoured text input with a search-icon
-//! prefix, optional clear-button suffix, and a "Search…"
+//! prefix, clear-button suffix, and a "Search…"
 //! placeholder default. Layer 1 primitive.
 //!
 //! # Where this belongs
@@ -19,7 +19,7 @@
 //! * Prefix search icon (Lucide `action.search`, `text_muted`-tinted).
 //! * Filled chrome by default; [`SearchFieldChrome::Ghost`] keeps resting paint
 //!   transparent while retaining hover and focus feedback.
-//! * Optional trailing clear (`action.close`): fires `on_clear` on click;
+//! * Trailing clear (`action.close`) sends an empty query or the caller’s `on_clear`;
 //!   visible only when non-empty.
 //! * `Sm`/`Md`/`Lg` sizes matching [`TextFieldSize`].
 //! * `on_submit` on Enter.
@@ -163,6 +163,7 @@ fn placeholder_with_composition<'a, Message: 'a>(
     composition: Option<std::rc::Rc<std::cell::Cell<bool>>>,
 ) -> Element<'a, Message> {
     iced::widget::text(placeholder)
+        .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
         .size(text_size)
         .wrapping(PLACEHOLDER_WRAPPING)
         .ellipsis(PLACEHOLDER_ELLIPSIS)
@@ -256,6 +257,9 @@ where
         results: None,
         results_open: None,
         on_results_open: None,
+        results_width: None,
+        on_press: None,
+        on_key: None,
     }
 }
 
@@ -335,6 +339,12 @@ pub struct EnzSearchField<'a, Message> {
     results_open: Option<bool>,
     // Publication of the effective result-surface open state.
     on_results_open: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+    // Result-surface width when it differs from the field's.
+    results_width: Option<f32>,
+    // Published by a press on the field while the surface is closed.
+    on_press: Option<Message>,
+    // Keys the caller takes from the focused field.
+    on_key: Option<responsive::KeyDecoder<'a, Message>>,
 }
 
 impl<Message> EnzSearchField<'_, Message> {
@@ -502,6 +512,31 @@ where
         self
     }
 
+    /// Give the result surface its own width in logical pixels, bounded by the
+    /// window. By default it takes the field's width.
+    pub fn results_width(mut self, width: f32) -> Self {
+        self.results_width = Some(width);
+        self
+    }
+
+    /// Publish `msg` when the field is pressed while its result surface is
+    /// closed, so a caller that controls [`results_open`](Self::results_open)
+    /// can offer recent searches. The press still places the caret.
+    pub fn on_press(mut self, msg: Message) -> Self {
+        self.on_press = Some(msg);
+        self
+    }
+
+    /// Take keys from the focused field, for moving through results with the
+    /// arrow keys. A key that `decode` maps to a message does not edit the query.
+    pub fn on_key(
+        mut self,
+        decode: impl Fn(&iced::keyboard::Key, iced::keyboard::Modifiers) -> Option<Message> + 'a,
+    ) -> Self {
+        self.on_key = Some(Box::new(decode));
+        self
+    }
+
     /// Set the size tier (default `Md`). Unpinned expanded-field corners take
     /// the theme's `shape.search_field` step (a pill by default); other
     /// metrics use fixed presets.
@@ -524,8 +559,7 @@ where
         self
     }
 
-    /// Attach a clear-button message. The clear button only renders
-    /// when the field is non-empty and the field is enabled.
+    /// Override the empty input message sent by the clear button and unhandled Escape.
     pub fn on_clear(mut self, msg: Message) -> Self {
         self.on_clear = Some(msg);
         self
@@ -747,9 +781,8 @@ where
             }
         }
         if w.titlebar && !phone_titlebar {
-            tokens.height = tokens
-                .height
-                .max(responsive::ResponsiveSearch::<Message>::compact_control_size());
+            tokens.height =
+                crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.field_height(tokens.height);
         }
         let pinned_input = w.palette.clone();
         let pinned_outer = w.palette.clone();
@@ -772,7 +805,6 @@ where
         let responsive_label = w.placeholder.clone();
         let responsive_shortcut = w.shortcut.clone();
         let responsive_active = !w.value.is_empty();
-        let responsive_value = w.value.to_owned();
         let query_is_blank = w.value.trim().is_empty();
         let responsive_interactive = w.enabled;
         let responsive_presentation = w.presentation;
@@ -877,6 +909,7 @@ where
             // overlays: `text_input` value rendering paints (caller-identical
             // appearances).
             let mut input = text_input("", w.value)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .align_x(crate::text::TextAlign::Start.into_horizontal())
                 .size(tokens.text_size)
                 .padding(Padding::from([padding_y, 0.0]))
@@ -915,6 +948,13 @@ where
                     )
                 }
             });
+            let input = crate::edit_menu::edit_menu(
+                input.into(),
+                crate::edit_menu::EditMenuOptions {
+                    editable: true,
+                    secure: false,
+                },
+            );
             // `select_all_on_focus` needs a target; the input
             // carries `probe_id`, so the select can point at it.
             // The flag is still gated on a caller-supplied id
@@ -923,9 +963,9 @@ where
             // made addressable.
             let input_element: Element<'a, Message> = match (w.select_all_on_focus, w.id.clone()) {
                 (true, Some(id)) => Element::from(
-                    select_all_on_focus_wrapper::SelectAllOnFocus::new(input.into(), id),
+                    select_all_on_focus_wrapper::SelectAllOnFocus::new(input, id),
                 ),
-                _ => input.into(),
+                _ => input,
             };
             // Ellipsised-placeholder overlays on empty fields. Slots persist
             // while placeholders configure: overlays carry empty strings
@@ -975,6 +1015,7 @@ where
             } else {
                 let disp_pinned = pinned_input;
                 iced::widget::text(w.value.to_owned())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(tokens.text_size)
                     .wrapping(PLACEHOLDER_WRAPPING)
                     .ellipsis(PLACEHOLDER_ELLIPSIS)
@@ -1016,7 +1057,12 @@ where
 
         // --- Suffixes: optional filter preferences, then clear.
         let has_text = !w.value.is_empty();
-        let show_clear = has_text && w.enabled && w.on_clear.is_some();
+        let clear = (has_text && w.enabled).then(|| {
+            let custom = w.on_clear;
+            std::rc::Rc::new(move || custom.clone().unwrap_or_else(|| on_input(String::new())))
+                as std::rc::Rc<dyn Fn() -> Message>
+        });
+        let refocus = std::rc::Rc::new(std::cell::Cell::new(false));
         let show_filters = w.enabled && w.filters.is_some() && w.on_toggle_filters.is_some();
         // Row fills the full chrome height so the clickable hit region for the
         // input matches the painted border rather than a shorter, centred
@@ -1079,27 +1125,33 @@ where
                 })
                 .into();
             row = row.push(inert_clear);
-        } else if show_clear {
+        } else if let Some(action) = clear.clone() {
             let clear_icon = enz_icon("action.close").size(tokens.icon_size);
-            let msg = w.on_clear.clone().expect("show_clear requires on_clear");
+            let request = std::rc::Rc::clone(&refocus);
             let pinned_clear = pinned_outer.clone();
             let clear_id = enzui_core::identity::derive_id(&identity_namespace, "clear");
-            let clear_btn = focus_button(clear_icon, msg)
-                .id(clear_id)
-                .padding(Padding::from([2.0, 4.0]))
-                .semantics(
-                    Semantics::new(Role::Button)
-                        .label(enzui_core::localization::text(
-                            "enzui-search-field-clear-search",
-                        ))
-                        .default_action(),
-                )
-                .style_focus(move |theme: &iced::Theme, status: FocusStatus| {
-                    let palette = pinned_clear
-                        .clone()
-                        .unwrap_or_else(|| crate::theme_lookup::palette(theme));
-                    clear_button_style(&palette, status)
-                });
+            let clear_btn = crate::focus_button::focus_button_maybe_with(
+                clear_icon,
+                Some(Box::new(move || {
+                    request.set(true);
+                    action()
+                })),
+            )
+            .id(clear_id)
+            .padding(Padding::from([2.0, 4.0]))
+            .semantics(
+                Semantics::new(Role::Button)
+                    .label(enzui_core::localization::text(
+                        "enzui-search-field-clear-search",
+                    ))
+                    .default_action(),
+            )
+            .style_focus(move |theme: &iced::Theme, status: FocusStatus| {
+                let palette = pinned_clear
+                    .clone()
+                    .unwrap_or_else(|| crate::theme_lookup::palette(theme));
+                clear_button_style(&palette, status)
+            });
             row = row.push(clear_btn);
         }
 
@@ -1191,11 +1243,14 @@ where
         // The responsive owner assigns width; a popover gives the same field a wider slot.
         let outer: Element<'a, Message> =
             iced::widget::container(chrome).width(Length::Fill).into();
-        let outer = if focus_on_mount {
-            focus_on_mount_wrapper::FocusOnMount::new(outer, mount_focus_target).into()
-        } else {
-            outer
-        };
+        let outer = focus_on_mount_wrapper::FocusOnMount::new(
+            outer,
+            mount_focus_target,
+            focus_on_mount,
+            clear,
+            refocus,
+        )
+        .into();
 
         // Retention must restore the caret before mount focus can move it to the end.
         let outer = if retain_focus {
@@ -1226,7 +1281,7 @@ where
             // inline field prefix. Read the existing icon-scale authority
             // directly; `tokens.icon_size` remains the field-size ladder used
             // by the expanded prefix and usability probe.
-            .size(crate::icon::DEFAULT_ICON_SIZE)
+            .size(crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size())
             .tint_resolved({
                 let palette = responsive_palette.clone();
                 move |theme| {
@@ -1278,7 +1333,6 @@ where
             responsive_interactive,
             responsive_enabled,
             responsive_active,
-            responsive_value,
             probe_id,
             collapsed_trigger_id,
             trigger_semantics,
@@ -1300,6 +1354,9 @@ where
                 },
                 open: w.results_open,
                 on_open: w.on_results_open,
+                width: w.results_width,
+                on_press: w.on_press,
+                on_key: w.on_key,
             },
         )
         .into()

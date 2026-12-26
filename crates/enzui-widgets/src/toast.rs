@@ -164,7 +164,7 @@ pub struct ToastTokens {
     pub description_size: f32,
     /// Leading status-icon size in px (default 16).
     pub icon_size: f32,
-    /// Dismiss (×) glyph size in px (default 16, the banner's X).
+    /// Dismiss (×) glyph size in px at 100% text (default 16, the banner's X).
     pub dismiss_glyph_size: f32,
     /// Elevation level (0-5) of the drop shadow on the theme's elevation
     /// ladder (default 2: a toast floats above the content).
@@ -288,7 +288,7 @@ impl ToastTokens {
             border_width: 1.0,
             title_size: enzui_theme::text_scale::ui_px(13.0),
             description_size: enzui_theme::text_scale::ui_px(11.0),
-            icon_size: 16.0,
+            icon_size: enzui_theme::text_scale::ui_px(16.0),
             dismiss_glyph_size: 16.0,
             elevation: 2,
 
@@ -813,7 +813,7 @@ impl<'a, Message: Clone + 'a> EnzToast<'a, Message> {
                     );
                 }
                 let close_icon = crate::icon::enz_icon("action.close")
-                    .size(geom.dismiss_glyph_size)
+                    .size(enzui_theme::text_scale::ui_px(geom.dismiss_glyph_size))
                     .tint_resolved(move |theme| resolve_chrome(theme).0);
                 let dismiss_msg = on_dismiss.clone();
                 let dismiss_enabled = dismiss_msg.is_some();
@@ -843,7 +843,8 @@ impl<'a, Message: Clone + 'a> EnzToast<'a, Message> {
                             border: Border {
                                 color: border_c,
                                 width: border_w,
-                                radius: (TOAST_CLOSE_SIZE / 2.0).into(),
+                                radius: (enzui_theme::text_scale::ui_px(TOAST_CLOSE_SIZE) / 2.0)
+                                    .into(),
                             },
                             ..ButtonStyle::default()
                         }

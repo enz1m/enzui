@@ -6,7 +6,8 @@
 //! Use unique keys and separate id prefixes for menus that share item keys.
 //!
 //! Fixed width defaults to 240 px; hug mode defaults to a 240 px floor and
-//! 420 px ceiling, subject to parent limits. Rows scroll within clipped chrome.
+//! 420 px ceiling, subject to parent limits. The defaults grow with the text size
+//! so that labels keep their room. Rows scroll within clipped chrome.
 //! This surface does not position, open or dismiss itself; popup hosts include
 //! [`crate::menu_button`] and [`crate::context_menu_host`].
 
@@ -72,6 +73,7 @@ pub struct EnzMenuItem<'a, Message> {
     entry: MenuEntryModel,
     on_activate: ItemActivation<'a, Message>,
     icon_source: Option<crate::icon::IconSource>,
+    attention: Option<String>,
 }
 
 enum ItemActivation<'a, Message> {
@@ -121,6 +123,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
             entry: MenuEntryModel::command(key, label),
             on_activate: ItemActivation::Eager(on_activate),
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -130,6 +133,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
             entry: MenuEntryModel::separator(key),
             on_activate: ItemActivation::None,
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -144,6 +148,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
             entry: MenuEntryModel::submenu(key, label),
             on_activate: ItemActivation::Eager(on_activate),
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -158,6 +163,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
                 None => ItemActivation::None,
             },
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -176,6 +182,7 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
                 None => ItemActivation::None,
             },
             icon_source: None,
+            attention: None,
         }
     }
 
@@ -222,6 +229,14 @@ impl<'a, Message> EnzMenuItem<'a, Message> {
     #[must_use]
     pub fn icon_source(mut self, source: impl Into<crate::icon::IconSource>) -> Self {
         self.icon_source = Some(source.into());
+        self
+    }
+
+    /// Mark the row as wanting attention with a dot in the accent colour.
+    /// `reason` is spoken with the row and not shown.
+    #[must_use]
+    pub fn attention(mut self, reason: impl Into<String>) -> Self {
+        self.attention = Some(reason.into());
         self
     }
 
@@ -276,6 +291,7 @@ pub struct EnzMenu<'a, Message> {
     hug_max_width: f32,
     padding: f32,
     radius: f32,
+    inline: bool,
     material: Option<enzui_theme::MaterialStyle>,
     tokens: Option<MenuTokens>,
     row_tokens: Option<crate::menu_row::MenuRowTokens>,
@@ -292,14 +308,16 @@ pub struct EnzMenu<'a, Message> {
 
 /// Construct a menu surface.
 pub fn enz_menu<'a, Message: 'a>() -> EnzMenu<'a, Message> {
+    let text = enzui_theme::text_scale::effective();
     EnzMenu {
         children: Vec::new(),
-        width: 240.0,
+        width: text.apply_px(240.0),
         hug_content: false,
         hug_min_width: 240.0,
-        hug_max_width: 420.0,
+        hug_max_width: text.apply_px(420.0),
         padding: 4.0,
         radius: enzui_theme::text_defaults::shape_radius(|s| s.popup),
+        inline: false,
         material: None,
         tokens: None,
         row_tokens: None,
@@ -353,6 +371,13 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
     /// built-in theme). Non-finite or negative input keeps the theme's.
     pub fn radius(mut self, r: f32) -> Self {
         self.radius = FiniteNonNeg::new_or(r, self.radius).get();
+        self
+    }
+    /// Lay the rows straight on the parent's surface, without a surface, border,
+    /// shadow or padding of their own. For a menu that is a page of a panel.
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
+        self.padding = 0.0;
         self
     }
     /// Put the menu on liquid glass of `style` (see [`crate::glass`]). Its
@@ -547,6 +572,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
             entry,
             on_activate,
             icon_source,
+            attention,
         } = item;
 
         if entry.kind() == EntryKind::Separator {
@@ -591,10 +617,13 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(source) = icon_source {
             row = row.icon_source(source);
         } else if let Some(icon) = entry.icon_name() {
-            row = row.icon(icon.to_owned());
+            row = row.icon_source(icon_named(icon));
         }
         if let Some(color) = entry.icon_tint_color() {
             row = row.icon_tint(color);
+        }
+        if let Some(reason) = attention {
+            row = row.attention(reason);
         }
         if let Some(shortcut) = entry.shortcut_hint() {
             row = row.trailing(shortcut.to_owned());
@@ -627,16 +656,22 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         if let Some(tokens) = row_tokens {
             row = row.tokens(tokens);
         }
+        if entry.kind() == EntryKind::Submenu {
+            row = row.submenu_indicator(true);
+        }
         if let Some(source) = item.icon_source.clone() {
             row = row.icon_source(source);
         } else if let Some(icon) = entry.icon_name() {
-            row = row.icon(icon.to_owned());
+            row = row.icon_source(icon_named(icon));
         }
         if let Some(shortcut) = entry.shortcut_hint() {
             row = row.trailing(shortcut.to_owned());
         }
         if let Some(description) = entry.description_text() {
             row = row.description(description.to_owned());
+        }
+        if let Some(reason) = &item.attention {
+            row = row.attention(reason.clone());
         }
         if entry.check_state().is_checkable() {
             row = row
@@ -653,6 +688,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
         Message: Clone,
     {
         let radius = self.radius;
+        let inline = self.inline;
         let material = self.material;
         let pinned = self.tokens;
         // Only icons need the leading gutter: a checkmark draws in the
@@ -747,6 +783,12 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
             child: rows_column,
             row: std::rc::Rc::clone(&highlight),
             tokens: self.row_tokens,
+            surface: Box::new(move |theme| {
+                let surface = pinned.unwrap_or_else(|| {
+                    crate::theme_lookup::resolve(theme, MenuTokens::from_palette)
+                });
+                (surface.background, 0.0)
+            }),
         })
         .id(scroll_id.clone())
         .width(rows_width)
@@ -766,7 +808,7 @@ impl<'a, Message: 'a> EnzMenu<'a, Message> {
             .padding(Padding::from(self.padding))
             .clip(true)
             .style(move |theme: &iced::Theme| {
-                if material.is_some() {
+                if inline || material.is_some() {
                     return container::Style::default();
                 }
                 let t = pinned.unwrap_or_else(|| {
@@ -862,6 +904,9 @@ struct MenuRovingState {
     focus: enzui_core::focus::FocusState,
     cursor: Option<EntryId>,
     space_armed: Option<EntryId>,
+    /// Focus that arrives by Tab marks the first row until a key moves on.
+    tabbed: enzui_core::focus::FocusRingLatch,
+    marks_first: bool,
 }
 
 impl iced::advanced::widget::operation::Focusable for MenuRovingState {
@@ -909,6 +954,25 @@ enum RovingMode<'a, Message> {
 struct SelfCursorMode {
     focus_on_mount: bool,
     focus_return_to: Option<iced::advanced::widget::Id>,
+}
+
+impl<Message> MenuRovingWidget<'_, Message> {
+    /// The row the self-roving cursor is on: the one keys act on and the one
+    /// painted.
+    fn current_row<'a>(&'a self, state: &'a MenuRovingState) -> Option<&'a EntryId> {
+        state.cursor.as_ref().or(self.active.as_ref()).or_else(|| {
+            state
+                .marks_first
+                .then(|| {
+                    self.model
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.is_focusable())
+                })
+                .flatten()
+                .map(MenuEntryModel::id)
+        })
+    }
 }
 
 impl<Message: Clone> MenuRovingWidget<'_, Message> {
@@ -1001,10 +1065,30 @@ impl<'a, Message: 'a> From<HoverReporter<'a, Message>> for Element<'a, Message> 
 
 type RowHighlightCell = std::rc::Rc<std::cell::Cell<Option<usize>>>;
 
+/// The color and corner radius of the surface the rows fade into.
+type FadeSurface<'a> = Box<dyn Fn(&iced::Theme) -> (Color, f32) + 'a>;
+
 struct RowHighlight<'a, Message> {
     child: Element<'a, Message>,
     row: RowHighlightCell,
     tokens: Option<crate::menu_row::MenuRowTokens>,
+    /// The colour behind the rows and the corner radius they are clipped to.
+    surface: FadeSurface<'a>,
+}
+
+/// Fades the ends of a popup list's scrolled `child` that hide more rows.
+/// `surface` gives the colour behind the rows and their corner radius.
+pub(crate) fn fade_clipped_rows<'a, Message: 'a>(
+    child: impl Into<Element<'a, Message>>,
+    surface: impl Fn(&iced::Theme) -> (Color, f32) + 'a,
+) -> Element<'a, Message> {
+    RowHighlight {
+        child: child.into(),
+        row: RowHighlightCell::default(),
+        tokens: None,
+        surface: Box::new(surface),
+    }
+    .into()
 }
 
 impl<'a, Message: 'a> From<RowHighlight<'a, Message>> for Element<'a, Message> {
@@ -1017,6 +1101,8 @@ struct RevealRow {
     id: iced::advanced::widget::Id,
     top: f32,
     bottom: f32,
+    /// Room to leave beside the row, so it stays clear of the fades.
+    room: f32,
 }
 
 impl RevealRow {
@@ -1035,6 +1121,7 @@ impl RevealRow {
             id: id.clone(),
             top,
             bottom: top + row.bounds().height,
+            room: crate::scroll_fade_edge::list_fade_height(),
         })
     }
 }
@@ -1048,6 +1135,9 @@ struct ActiveReveal<'a, Message> {
 #[derive(Default)]
 struct ActiveRevealState {
     revealed: Option<usize>,
+    /// The pointer moved last. A row it marks scrolls in without extra room:
+    /// the list would otherwise run on under a pointer near its end.
+    pointed: bool,
 }
 
 impl<'a, Message: 'a> From<ActiveReveal<'a, Message>> for Element<'a, Message> {
@@ -1073,10 +1163,13 @@ impl iced::advanced::widget::Operation for RevealRow {
             return;
         }
         let offset = translation.y;
-        let target = if self.top < offset {
-            Some(self.top)
-        } else if self.bottom > offset + bounds.height {
-            Some(self.bottom - bounds.height)
+        let last = (content_bounds.height - bounds.height).max(0.0);
+        let first_offset = (self.top - self.room).clamp(0.0, last);
+        let last_offset = (self.bottom + self.room - bounds.height).clamp(0.0, last);
+        let target = if first_offset < offset {
+            Some(first_offset)
+        } else if last_offset > offset {
+            Some(last_offset)
         } else {
             None
         };
@@ -1103,4 +1196,13 @@ fn through_pass_throughs(
         tree = &tree.children[index];
     }
     (layout, tree)
+}
+// An absolute path names an image file; see `ContextMenuItem::icon_file`.
+fn icon_named(icon: &str) -> crate::icon::IconSource {
+    let path = std::path::Path::new(icon);
+    if path.is_absolute() {
+        crate::icon::IconSource::from_file(path)
+    } else {
+        icon.into()
+    }
 }

@@ -41,8 +41,12 @@ pub struct KeyedRow<'a, Message> {
     equal_cells: bool,
     equal_cells_below: Option<f32>,
     balance_shrink: bool,
+    contents: Vec<f32>,
     mirrored: bool,
 }
+
+/// The least space beside a cell's content while others can give some up.
+const CONTENT_ROOM: f32 = 6.0;
 
 struct KeyedRowState {
     keys: Vec<String>,
@@ -73,6 +77,7 @@ where
         equal_cells: false,
         equal_cells_below: None,
         balance_shrink: false,
+        contents: Vec::new(),
         mirrored: false,
     }
 }
@@ -152,6 +157,48 @@ where
     pub(crate) fn balance_shrink(mut self) -> Self {
         self.balance_shrink = true;
         self
+    }
+
+    /// Give the content width of each cell. Cells of a filling row stay equal
+    /// until a content would come within `CONTENT_ROOM` of its cell's edge;
+    /// that cell then takes the room from the others.
+    pub(crate) fn contents(mut self, widths: Vec<f32>) -> Self {
+        self.contents = widths;
+        self
+    }
+
+    /// Widths for a row of `width`, or `None` while equal cells serve.
+    fn cells_around_contents(&self, width: f32) -> Option<Vec<Option<f32>>> {
+        let count = self.contents.len();
+        if self.vertical || count == 0 || count != self.children.len() || !width.is_finite() {
+            return None;
+        }
+        let free = width - self.contents.iter().sum::<f32>();
+        if free < 0.0 {
+            return None;
+        }
+        let room = CONTENT_ROOM.min(free / (2 * count) as f32);
+        let mut needs: Vec<f32> = self.contents.iter().map(|w| w + 2.0 * room).collect();
+        if needs.iter().all(|need| *need <= width / count as f32) {
+            return None;
+        }
+        let cells = needs.clone();
+        needs.sort_by(|a, b| b.total_cmp(a));
+        let mut left = width;
+        let mut share = 0.0;
+        for (i, need) in needs.iter().enumerate() {
+            share = left / (count - i) as f32;
+            if *need <= share {
+                break;
+            }
+            left -= need;
+        }
+        Some(
+            cells
+                .into_iter()
+                .map(|need| Some(need.max(share)))
+                .collect(),
+        )
     }
 
     /// Set the collection width; defaults to [`Length::Fit`].
@@ -281,8 +328,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for KeyedRow<'_, Mess
             } else {
                 None
             }
-        } else {
+        } else if equalise {
             None
+        } else {
+            let gaps = self.spacing * self.children.len().saturating_sub(1) as f32;
+            let max = limits.width(self.width).max().width;
+            self.cells_around_contents(max - self.padding.left - self.padding.right - gaps)
         };
         if (equalise || balanced_widths.is_some()) && !self.vertical && !self.children.is_empty() {
             let limits = limits.width(self.width).height(self.height);

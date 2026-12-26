@@ -243,6 +243,25 @@ impl PopupReveal {
             .track(&mut self.frame_at, event, open, reveal_ms(), shell);
     }
 
+    pub(crate) fn track_context_menu<Message>(
+        &mut self,
+        event: &iced::Event,
+        open: bool,
+        reduced_motion: bool,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+    ) {
+        // Keep a paced wake so a live motion preference change can resume the reveal.
+        let delay = reduced_motion.then(|| iced::time::Duration::from_millis(16));
+        self.reveal.track_with_frame_delay(
+            &mut self.frame_at,
+            event,
+            open,
+            reveal_ms(),
+            delay,
+            shell,
+        );
+    }
+
     /// Whether the last presented frame was mid-reveal, so the owner keeps
     /// asking for frames.
     pub(crate) fn is_revealing(&self) -> bool {

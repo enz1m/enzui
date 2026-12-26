@@ -10,7 +10,7 @@ pub type ComboBoxSize = TextFieldSize;
 pub const POPUP_GAP: f32 = 4.0;
 
 /// Maximum nominal visible row count before scrolling; placement may shrink further.
-pub const VISIBLE_ROWS: usize = 6;
+pub const VISIBLE_ROWS: usize = 8;
 
 pub(crate) const POPUP_PADDING: f32 = 4.0;
 

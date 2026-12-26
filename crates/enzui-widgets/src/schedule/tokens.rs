@@ -84,7 +84,13 @@ fn blend(under: Color, over: Color, alpha: f32) -> Color {
     }
 }
 
-fn recessed_band(surface: Color, floor: f32) -> Color {
+/// `page` sets the hue of the band when it is the darker of the two.
+fn recessed_band(surface: Color, page: Color, floor: f32) -> Color {
+    let from = if contrast_ratio(page, Color::BLACK) < contrast_ratio(surface, Color::BLACK) {
+        page
+    } else {
+        surface
+    };
     // Near-black surfaces may need a lighter band to reach the target.
     let target = if contrast_ratio(surface, Color::BLACK) >= floor {
         Color::BLACK
@@ -95,13 +101,13 @@ fn recessed_band(surface: Color, floor: f32) -> Color {
     let mut high = 1.0;
     for _ in 0..16 {
         let mid = (low + high) * 0.5;
-        if contrast_ratio(surface, blend(surface, target, mid)) >= floor {
+        if contrast_ratio(surface, blend(from, target, mid)) >= floor {
             high = mid;
         } else {
             low = mid;
         }
     }
-    blend(surface, target, high)
+    blend(from, target, high)
 }
 
 fn rule_matching_contrast(
@@ -185,7 +191,7 @@ impl ScheduleTokens {
     pub fn from_palette(p: &Palette) -> Self {
         let rule = blend(p.surface, p.border, 0.85);
         let minor_rule = blend(p.surface, p.border, 0.40);
-        let off_hours_fill = recessed_band(p.surface, OFF_HOURS_MIN_CONTRAST);
+        let off_hours_fill = recessed_band(p.surface, p.background, OFF_HOURS_MIN_CONTRAST);
         Self {
             background: p.surface,
             header_background: p.surface_alt,
@@ -218,7 +224,7 @@ impl ScheduleTokens {
             selection_ring_width: 1.5,
             block_radius: 4.0,
             header_text_size: enzui_theme::text_scale::ui_px(11.0),
-            day_number_size: 17.0,
+            day_number_size: enzui_theme::text_scale::ui_px(17.0),
             hour_label_size: enzui_theme::text_scale::ui_px(11.0),
             block_title_size: enzui_theme::text_scale::ui_px(11.0),
             block_subtitle_size: enzui_theme::text_scale::ui_px(10.0),

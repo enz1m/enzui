@@ -203,6 +203,7 @@ pub struct EnzMenuRow<'a, Message> {
     radio: bool,
     embedded: bool,
     submenu_indicator: bool,
+    attention: Option<String>,
     /// Writing direction override; `None` follows the locale.
     direction: Option<enzui_core::placement::Direction>,
     id: Option<iced::advanced::widget::Id>,
@@ -384,6 +385,13 @@ impl<'a, Message: Clone + 'a> EnzMenuRow<'a, Message> {
         self
     }
 
+    /// Mark the row as wanting attention: a dot in the accent colour before the
+    /// trailing chevron and hint. `reason` is spoken with the row and not shown.
+    pub fn attention(mut self, reason: impl Into<String>) -> Self {
+        self.attention = Some(reason.into());
+        self
+    }
+
     fn label_tone(&self) -> LabelTone {
         if !self.enabled {
             LabelTone::Disabled
@@ -442,7 +450,13 @@ impl<'a, Message: Clone + 'a> EnzMenuRow<'a, Message> {
             self.label.clone_from(&mnemonic.text);
         }
         let a11y_label = self.label.clone();
-        let a11y_description = self.description.clone();
+        let attention = self.attention.take();
+        let a11y_description = [Some(self.description.as_str()), attention.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(". ");
         let a11y_shortcut = (!self.trailing.is_empty()).then(|| self.trailing.clone());
         let selected = self.selected;
         let label_tone = self.label_tone();
@@ -568,12 +582,16 @@ impl<'a, Message: Clone + 'a> EnzMenuRow<'a, Message> {
                     color_of(theme, |t| t.trailing)
                 }),
             };
-            Some(
-                text(self.trailing)
-                    .size(body_size)
-                    .style(trailing_style)
-                    .into(),
-            )
+            let hint = text(self.trailing).size(body_size).style(trailing_style);
+            // The menu's own width leaves clear room between the longest label
+            // and its hint; a menu held narrower gives that room up first.
+            Some(if self.measure_shrink {
+                container(hint)
+                    .padding(iced::Padding::ZERO.left(2.0 * t.row_gap))
+                    .into()
+            } else {
+                hint.into()
+            })
         };
         let icon_size = t.icon_size;
         let icon_tint = self.icon_tint;
@@ -674,6 +692,19 @@ impl<'a, Message: Clone + 'a> EnzMenuRow<'a, Message> {
         }
         if let Some(chk) = selected_check {
             cells.push(chk);
+        }
+        if attention.is_some() {
+            let dot =
+                crate::status_dot::enz_status_dot(crate::status_dot::StatusKind::Info).decorative();
+            cells.push(match pinned {
+                Some(pinned) => dot
+                    .tokens(crate::status_dot::StatusDotTokens {
+                        info_color: pinned.check_accent,
+                        ..crate::status_dot::StatusDotTokens::dark()
+                    })
+                    .into(),
+                None => dot.into(),
+            });
         }
         if let Some(chev) = submenu_chevron {
             cells.push(chev);
@@ -849,6 +880,7 @@ pub fn enz_menu_row_maybe<'a, Message: Clone + 'a>(
         radio: false,
         embedded: false,
         submenu_indicator: false,
+        attention: None,
         direction: None,
         id: None,
         set_position: None,
@@ -885,6 +917,7 @@ pub fn enz_menu_row_maybe_with<'a, Message: Clone + 'a>(
         radio: false,
         embedded: false,
         submenu_indicator: false,
+        attention: None,
         direction: None,
         id: None,
         set_position: None,
@@ -924,6 +957,7 @@ pub fn enz_menu_separator_builder<'a, Message: Clone + 'a>() -> EnzMenuRow<'a, M
         radio: false,
         embedded: false,
         submenu_indicator: false,
+        attention: None,
         direction: None,
         id: None,
         set_position: None,

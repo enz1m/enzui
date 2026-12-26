@@ -1,7 +1,8 @@
 use crate::specimen::SIZE_NAMES;
 use crate::*;
 use enzui_widgets::TextFieldSize;
-use iced::widget::column;
+use enzui_widgets::enz_toolbar_icon;
+use iced::widget::{column, container};
 
 const FRUITS: [&str; 11] = [
     "Apple",
@@ -204,9 +205,97 @@ impl Gallery {
                 ))
                 .into_element()
             },
+            self.specimen(
+                "enz_row_card",
+                "Settings rows in one filled card, with a line between them. A row can carry a switch and a button after it. A section adds a title and a note.",
+                enzui_widgets::enz_row_section(enzui_widgets::enz_row_card([
+                    (
+                        0,
+                        enz_preferences_row("Pictures")
+                            .subtitle("Home · 128 photos")
+                            .icon("folder")
+                            .id_prefix("row-card-pictures")
+                            .switch(self.notify, Message::Notify)
+                            .trailing(
+                                container(
+                                    enz_toolbar_icon("ellipsis", Message::Clicked("Actions"))
+                                        .aria_label("Actions for Pictures"),
+                                )
+                                .padding(iced::Padding::ZERO.right(8.0)),
+                            )
+                            .into_element(),
+                    ),
+                    (
+                        1,
+                        enz_preferences_row("Camera")
+                            .subtitle("Home · 12 photos")
+                            .icon("folder")
+                            .id_prefix("row-card-camera")
+                            .action("Import", Message::Clicked("Import"))
+                            .into_element(),
+                    ),
+                ]))
+                .title("Folders")
+                .note("Hiding a folder keeps its photos on this computer."),
+            )
+            .code_text(
+                "use enzui_widgets::{enz_preferences_row, enz_row_card, enz_row_section};\n\n\
+                 enz_row_section(enz_row_card(folders.iter().map(|folder| {\n    \
+                     let row = enz_preferences_row(&folder.name)\n        \
+                         .switch(folder.shown, Message::Show)\n        \
+                         .trailing(menu);\n    \
+                     (folder.id, row.into_element())\n\
+                 })))\n\
+                 .title(\"Folders\")\n\
+                 .note(\"Hiding a folder keeps its photos on this computer.\")"
+                    .to_owned(),
+            )
+            .into_element(),
+            self.choice_rows(),
         ]
         .spacing(32)
         .width(Length::Fill)
         .into()
+    }
+
+    fn choice_rows(&self) -> Element<'_, Message> {
+        const CHOICES: [(&str, &str); 3] = [
+            ("Default shell", "Your usual shell"),
+            ("Work", "~/Projects"),
+            ("Python", "Starts python3"),
+        ];
+        let chosen = self.knobs.pick("choice.row", 1);
+        self.specimen(
+            "enz_preferences_row().radio()",
+            "One choice of several, where a choice has more to it than a label: a line about it, or buttons to edit and remove it. Use a radio group for plain labels.",
+            enzui_widgets::enz_row_card(CHOICES.iter().enumerate().map(|(index, (name, about))| {
+                let mut row = enz_preferences_row(*name)
+                    .subtitle(*about)
+                    .id_prefix("choice-row")
+                    .radio(
+                        index == chosen,
+                        Message::Knob("choice.row", Knob::Pick(index)),
+                    );
+                if index > 0 {
+                    row = row.suffix(
+                        enz_toolbar_icon("pencil", Message::Clicked("Edit"))
+                            .aria_label(format!("Edit {name}")),
+                    );
+                }
+                (index, row.into_element())
+            })),
+        )
+        .code_text(
+            "use enzui_widgets::{enz_preferences_row, enz_row_card};\n\n\
+             enz_row_card(profiles.iter().map(|profile| {\n    \
+                 let row = enz_preferences_row(&profile.name)\n        \
+                     .subtitle(&profile.about)\n        \
+                     .radio(profile.id == chosen, Message::Choose(profile.id))\n        \
+                     .suffix(edit);\n    \
+                 (profile.id, row.into_element())\n\
+             }))"
+                .to_owned(),
+        )
+        .into_element()
     }
 }

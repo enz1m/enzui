@@ -20,24 +20,10 @@ use iced::{Element, Event, Length, Rectangle, Size};
 /// Maximum age of a retained focus claim: 400 milliseconds.
 pub const RETENTION_WINDOW: std::time::Duration = std::time::Duration::from_millis(400);
 
-/// A caret or selection stored in UTF-8 byte indices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetainedCursor {
-    /// A collapsed caret at this byte index.
-    Index(usize),
-    /// A selection spanning these byte indices.
-    Selection {
-        /// Anchor.
-        start: usize,
-        /// Focus end.
-        end: usize,
-    },
-}
-
 #[derive(Debug, Clone)]
 struct Record {
     id: Id,
-    cursor: RetainedCursor,
+    cursor: text_input::Cursor,
     at: std::time::Instant,
 }
 
@@ -82,7 +68,7 @@ impl Drop for FocusScope {
     }
 }
 
-fn write_claim(id: Id, cursor: RetainedCursor) {
+fn write_claim(id: Id, cursor: text_input::Cursor) {
     enzui_core::widget_runtime::with_state::<ClaimSlot, _>(|slot| {
         slot.0 = Some(Record {
             id,
@@ -100,7 +86,7 @@ fn drop_claim_for(id: &Id) {
     });
 }
 
-fn take_claim_for(id: &Id) -> Option<RetainedCursor> {
+fn take_claim_for(id: &Id) -> Option<text_input::Cursor> {
     enzui_core::widget_runtime::with_state::<ClaimSlot, _>(|slot| {
         let fresh = slot
             .0
@@ -117,8 +103,7 @@ fn take_claim_for(id: &Id) -> Option<RetainedCursor> {
 #[derive(Default)]
 struct FocusProbe {
     focused: Option<Id>,
-    text: Option<String>,
-    pending: Option<(Option<Id>, String)>,
+    pending: Option<Option<Id>>,
 }
 
 impl<T> Operation<T> for FocusProbe {
@@ -130,9 +115,9 @@ impl<T> Operation<T> for FocusProbe {
         &mut self,
         id: Option<&Id>,
         _bounds: Rectangle,
-        state: &mut dyn operation::text_input::TextInput,
+        _state: &mut dyn operation::text_input::TextInput,
     ) {
-        self.pending = Some((id.cloned(), state.text().into_owned()));
+        self.pending = Some(id.cloned());
     }
 
     fn focusable(
@@ -142,12 +127,11 @@ impl<T> Operation<T> for FocusProbe {
         state: &mut dyn operation::Focusable,
     ) {
         if state.is_focused() {
-            if let Some((input_id, text)) = self.pending.take()
-                && input_id.as_ref() == id
-                && let Some(input_id) = input_id
+            if let Some(input) = self.pending.take()
+                && input.as_ref() == id
+                && input.is_some()
             {
-                self.focused = Some(input_id);
-                self.text = Some(text);
+                self.focused = input;
             }
         } else {
             self.pending = None;
@@ -155,7 +139,7 @@ impl<T> Operation<T> for FocusProbe {
     }
 }
 
-fn focused_cursor_in(tree: &Tree) -> Option<text_input::Cursor> {
+pub(crate) fn focused_cursor_in(tree: &Tree) -> Option<text_input::Cursor> {
     type InputState =
         text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
@@ -169,29 +153,44 @@ fn focused_cursor_in(tree: &Tree) -> Option<text_input::Cursor> {
     tree.children.iter().find_map(focused_cursor_in)
 }
 
-fn retained_cursor(cursor: text_input::Cursor, text: &str) -> RetainedCursor {
-    // Input cursors count graphemes; restoring operations require byte indices.
-    let byte = |grapheme: usize| {
-        unicode_segmentation::UnicodeSegmentation::grapheme_indices(text, true)
-            .nth(grapheme)
-            .map_or(text.len(), |(byte, _)| byte)
-    };
+/// Puts a cursor back into the text input that replaced its own.
+///
+/// An edit moves the cursor before the input lays out the new text, so only
+/// the replacement knows the text the cursor belongs to.
+pub(crate) struct RestoreCursor<'a> {
+    pub(crate) target: &'a Id,
+    pub(crate) cursor: text_input::Cursor,
+}
 
-    match cursor.state(&text_input::Value::new(text)) {
-        text_input::cursor::State::Index(position) => RetainedCursor::Index(byte(position)),
-        text_input::cursor::State::Selection { start, end } => RetainedCursor::Selection {
-            start: byte(start),
-            end: byte(end),
-        },
+impl<T> Operation<T> for RestoreCursor<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
     }
-}
 
-pub(crate) fn line_position(index: usize) -> iced::advanced::text::Position {
-    iced::advanced::text::Position { line: 0, index }
-}
-
-pub(crate) fn focused_retained_cursor(tree: &Tree, text: &str) -> Option<RetainedCursor> {
-    focused_cursor_in(tree).map(|cursor| retained_cursor(cursor, text))
+    fn text_input(
+        &mut self,
+        id: Option<&Id>,
+        _bounds: Rectangle,
+        state: &mut dyn operation::text_input::TextInput,
+    ) {
+        if id != Some(self.target) {
+            return;
+        }
+        // Cursors count graphemes; the input takes byte positions.
+        let text = state.text().into_owned();
+        let position = |grapheme: usize| iced::advanced::text::Position {
+            line: 0,
+            index: unicode_segmentation::UnicodeSegmentation::grapheme_indices(&*text, true)
+                .nth(grapheme)
+                .map_or(text.len(), |(byte, _)| byte),
+        };
+        match self.cursor.state(&text_input::Value::new(&text)) {
+            text_input::cursor::State::Index(index) => state.move_cursor_to(position(index)),
+            text_input::cursor::State::Selection { start, end } => {
+                state.select_range(position(start), position(end));
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -252,29 +251,18 @@ impl<'a, Message> FocusRetention<'a, Message> {
         if self.probe(tree, layout, renderer) {
             return false;
         }
-        let Some(caret) = take_claim_for(&self.target) else {
+        let Some(cursor) = take_claim_for(&self.target) else {
             return false;
         };
 
         let mut focus = operation::focusable::focus::<()>(self.target.clone());
         self.run(tree, layout, renderer, &mut focus);
-        match caret {
-            RetainedCursor::Index(position) => {
-                let mut op = operation::text_input::move_cursor_to::<()>(
-                    self.target.clone(),
-                    line_position(position),
-                );
-                self.run(tree, layout, renderer, &mut op);
-            }
-            RetainedCursor::Selection { start, end } => {
-                let mut op = operation::text_input::select_range::<()>(
-                    self.target.clone(),
-                    line_position(start),
-                    line_position(end),
-                );
-                self.run(tree, layout, renderer, &mut op);
-            }
-        }
+        let target = self.target.clone();
+        let mut restore = RestoreCursor {
+            target: &target,
+            cursor,
+        };
+        self.run(tree, layout, renderer, &mut restore);
         true
     }
 
@@ -288,11 +276,9 @@ impl<'a, Message> FocusRetention<'a, Message> {
             renderer,
             &mut probe,
         );
-        match (probe.focused, probe.text) {
-            (Some(id), Some(text)) if id == self.target => {
-                if let Some(cursor) = focused_cursor_in(&tree.children[0]) {
-                    write_claim(self.target.clone(), retained_cursor(cursor, &text));
-                }
+        match focused_cursor_in(&tree.children[0]) {
+            Some(cursor) if probe.focused.as_ref() == Some(&self.target) => {
+                write_claim(self.target.clone(), cursor);
             }
             _ => drop_claim_for(&self.target),
         }

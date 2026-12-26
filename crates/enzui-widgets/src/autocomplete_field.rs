@@ -7,8 +7,10 @@
 //! Toolkit focus stays in the input; the editable-combobox node identifies the
 //! highlighted option through `active_descendant`. Suggestions appear while the
 //! operable input is focused and has options, loading state, or an edited nonempty
-//! query. Escape suppresses them until the value changes. A commit also absorbs
-//! one subsequent value change so the caller's chosen-label rewrite stays closed.
+//! query. An edited query without options shows a notice, except where custom values
+//! are accepted: there the popup stays closed rather than cover what is below.
+//! Escape suppresses them until the value changes. A commit also absorbs one
+//! subsequent value change so the caller's chosen-label rewrite stays closed.
 //!
 //! Narrow fields collapse to a named search button by default, using the shared
 //! [`crate::search_field`] layout and hidden-input focus routing. Read-only fields
@@ -557,7 +559,6 @@ where
         let responsive_enabled = self.responsive;
         let responsive_interactive = self.enabled;
         let responsive_active = !self.value.is_empty();
-        let responsive_value = self.value.to_owned();
         let responsive_label = self.accessible_label();
         let responsive_shortcut = self.shortcut.clone();
         let responsive_palette = self.palette.clone();
@@ -573,7 +574,7 @@ where
 
         // ResponsiveSearch owns the compact control node; this icon is decorative.
         let compact_icon: Element<'a, Message> = crate::icon::enz_icon("action.search")
-            .size(crate::icon::DEFAULT_ICON_SIZE)
+            .size(crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size())
             .tint_resolved({
                 let palette = responsive_palette.clone();
                 move |theme| {
@@ -614,7 +615,6 @@ where
             responsive_interactive,
             responsive_enabled,
             responsive_active,
-            responsive_value,
             field_id,
             trigger_id,
             trigger_semantics,
@@ -676,6 +676,7 @@ where
         let on_input: std::rc::Rc<dyn Fn(String) -> Message + 'a> =
             std::rc::Rc::from(builder.on_input);
         let mut input = iced::widget::text_input(&builder.placeholder, builder.value)
+            .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
             .id(node_id.clone())
             .size(tokens.text_size)
             .padding(Padding::from([tokens.padding_y(), 0.0]))
@@ -711,7 +712,13 @@ where
         }
 
         let inner: Element<'a, Message> = if enabled {
-            input.into()
+            crate::edit_menu::edit_menu(
+                input.into(),
+                crate::edit_menu::EditMenuOptions {
+                    editable: operable,
+                    secure: false,
+                },
+            )
         } else {
             let shown_is_placeholder = builder.value.is_empty();
             let shown = if shown_is_placeholder {
@@ -721,6 +728,7 @@ where
             };
             let disp_resolve = resolve.clone();
             text(shown)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(tokens.text_size)
                 .style(move |theme: &iced::Theme| {
                     let p = disp_resolve(theme);
@@ -805,6 +813,7 @@ where
             chrome_child = 1;
             Some(
                 text(builder.label.clone())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
                         color: Some(label_resolve(theme).text_muted),
@@ -820,6 +829,7 @@ where
             .map(|err| {
                 let err_resolve = resolve.clone();
                 text(err.into_owned())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(11.0))
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
                         color: Some(err_resolve(theme).error),
@@ -878,7 +888,8 @@ where
     }
 
     fn has_content(&self, state: &AutocompleteState) -> bool {
-        !self.options.is_empty() || self.loading || (state.edited && !self.value.is_empty())
+        let notice = self.on_custom_value.is_none() && state.edited && !self.value.is_empty();
+        !self.options.is_empty() || self.loading || notice
     }
 
     fn is_open(&self, state: &AutocompleteState, focused: bool) -> bool {
@@ -971,11 +982,14 @@ where
                 self.empty_text.clone()
             };
             let notice_resolve = resolve.clone();
-            let cell = container(text(notice.clone()).size(tokens.text_size).style(
-                move |theme: &iced::Theme| iced::widget::text::Style {
-                    color: Some(notice_resolve(theme).text_muted),
-                },
-            ))
+            let cell = container(
+                text(notice.clone())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+                    .size(tokens.text_size)
+                    .style(move |theme: &iced::Theme| iced::widget::text::Style {
+                        color: Some(notice_resolve(theme).text_muted),
+                    }),
+            )
             .width(Length::Fill)
             .height(tokens.height)
             .center_y(tokens.height)
@@ -1040,6 +1054,13 @@ where
         }
 
         let content = container(list).padding(POPUP_PADDING).width(Length::Fill);
+        let fade_resolve = resolve.clone();
+        let content = crate::menu::fade_clipped_rows(content, move |theme| {
+            (
+                fade_resolve(theme).surface_elevated,
+                crate::theme_lookup::shape_radius(theme, |s| s.popup),
+            )
+        });
 
         let scroller = crate::scroll_view::enz_scrollable(content)
             .height(Length::Shrink)
@@ -1278,11 +1299,12 @@ where
         };
 
         // Descendant bounds precede scroll translation; subtract the viewport origin for content coordinates.
+        let room = crate::scroll_fade_edge::list_fade_height();
         let new_y = enzui_core::focus::reveal_axis_offset(
             current.y,
             view.height,
-            row.y - view.y,
-            row.height,
+            (row.y - view.y - room).max(0.0),
+            row.height + 2.0 * room,
         );
         if (new_y - current.y).abs() < 0.5 {
             return;

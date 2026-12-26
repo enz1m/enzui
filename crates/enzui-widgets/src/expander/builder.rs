@@ -3,6 +3,11 @@
 use super::*;
 use iced::widget::column;
 
+/// Line height of the header's text, relative to its size.
+const SUBTITLE_LINE_HEIGHT: f32 = 1.4;
+/// Space above and below a header with a title and a subtitle.
+const SUBTITLE_HEADER_PADDING: f32 = 10.0;
+
 // ---------------------------------------------------------------------------
 // Builder
 // ---------------------------------------------------------------------------
@@ -11,6 +16,7 @@ use iced::widget::column;
 #[must_use]
 pub struct EnzExpander<'a, Message> {
     pub(crate) title: String,
+    pub(crate) title_weight: enzui_theme::WeightRung,
     pub(crate) subtitle: String,
     pub(crate) icon: String,
     /// App-owned leading icon slot. When set, wins over `icon`;
@@ -65,6 +71,7 @@ pub fn enz_expander<'a, Message: Clone + 'a>(
 ) -> EnzExpander<'a, Message> {
     EnzExpander {
         title: title.into(),
+        title_weight: enzui_theme::WeightRung::Semibold,
         subtitle: String::new(),
         icon: String::new(),
         icon_source: None,
@@ -87,6 +94,13 @@ pub fn enz_expander<'a, Message: Clone + 'a>(
 }
 
 impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
+    /// Title weight; Semibold by default. Use Medium beside
+    /// [`crate::sidebar_row`] rows, whose labels are Medium.
+    pub fn title_weight(mut self, weight: enzui_theme::WeightRung) -> Self {
+        self.title_weight = weight;
+        self
+    }
+
     /// Optional muted subtitle line, rendered below the title.
     pub fn subtitle(mut self, s: impl Into<String>) -> Self {
         self.subtitle = s.into();
@@ -410,7 +424,7 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
         let title_widget = crate::enz_text::enz_text(self.title)
             .size(crate::enz_text::TextSize::Callout)
             .size_px(geom.title_size)
-            .weight_rung(enzui_theme::WeightRung::Semibold)
+            .weight_rung(self.title_weight)
             .color_resolved(move |theme| {
                 if section_active {
                     resolve(theme).title_color
@@ -418,6 +432,14 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
                     crate::theme_lookup::resolve(theme, |p| p.text_muted)
                 }
             });
+        // A second line needs a taller header than the title alone.
+        let header_height = if self.subtitle.is_empty() {
+            geom.header_height
+        } else {
+            let lines = (geom.title_size + geom.subtitle_size) * SUBTITLE_LINE_HEIGHT;
+            geom.header_height
+                .max(lines + 2.0 * SUBTITLE_HEADER_PADDING)
+        };
         let stack: Element<'a, Message> = if self.subtitle.is_empty() {
             title_widget.into()
         } else {
@@ -515,8 +537,6 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
             .spacing(geom.content_gap)
             .align_y(Alignment::Center);
 
-        let header_height = geom.header_height;
-
         // Accessibility: the header is a keyboard-focusable disclosure control.
         // `accessible-expandable` follows `section_active`; `expanded` follows
         // the effective (gated) state.
@@ -612,7 +632,12 @@ impl<'a, Message: Clone + 'a> EnzExpander<'a, Message> {
         // measure its preferred height and interpolate between 0 and that
         // value. The wrapper clips the overflow during the transition.
         let body_padding = Padding {
-            top: geom.content_gap,
+            // Under the card's divider the content keeps one inset all round.
+            top: if self.variant == ExpanderVariant::Card {
+                geom.content_inset
+            } else {
+                geom.content_gap
+            },
             right: geom.content_inset,
             bottom: geom.content_inset,
             left: geom.content_inset,

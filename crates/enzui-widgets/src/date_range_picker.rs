@@ -221,7 +221,7 @@ pub fn enz_date_range_picker<'a, Message>(
         placeholder: None,
         today: None,
         labels: &enzui_core::localization::LocalizedCalendarLabels,
-        metrics: FieldSizeTokens::MD,
+        metrics: crate::text_field::TextFieldSize::Md.tokens(),
         width: Length::Fixed(240.0),
         enabled: true,
         fill_variant: crate::tokens::FieldVariant::default(),

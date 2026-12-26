@@ -92,11 +92,16 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for RevealWidth<'_, Message
             &layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, limits.max().height)),
         );
         let natural = child.size();
-        layout::Node::with_children(
-            Size::new((natural.width * shown).round(), natural.height),
-            vec![child],
-        )
-        .apply(tree);
+        let size = Size::new((natural.width * shown).round(), natural.height);
+        // Until it is open the child is wider than its slot and clipped to it.
+        // Leaving it unplaced keeps the hidden part out of overflow checks, so
+        // a title bar does not cut its content where a closed label would end.
+        let node = if shown >= 1.0 {
+            layout::Node::with_children(size, vec![child])
+        } else {
+            layout::Node::new(size).with_placed([])
+        };
+        node.apply(tree);
     }
 
     fn update(
@@ -257,5 +262,31 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for RevealWidth<'_, Message
             translation,
             window,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::renderer::Headless as _;
+
+    #[test]
+    fn a_closed_child_does_not_reach_past_its_slot() {
+        let renderer = iced::futures::executor::block_on(Renderer::new(
+            renderer::Settings::default(),
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ))
+        .expect("headless renderer");
+        let reach = |open| {
+            let mut reveal: Element<'_, ()> =
+                reveal_width(iced::widget::Space::new().width(200).height(10), open);
+            let mut tree = Tree::new(reveal.as_widget());
+            reveal.as_widget_mut().diff(&mut tree);
+            let limits = layout::Limits::new(Size::ZERO, Size::new(50.0, 40.0));
+            reveal.as_widget_mut().layout(&mut tree, &renderer, &limits);
+            layout::priority_band::tree_extent(&tree).width
+        };
+        assert_eq!(reach(false), 0.0);
+        assert_eq!(reach(true), 200.0);
     }
 }

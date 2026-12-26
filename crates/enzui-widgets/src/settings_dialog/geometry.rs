@@ -15,6 +15,13 @@ pub enum DialogSize {
     Large,
 }
 
+/// Size of a [`EnzSettingsDialog::page_sidebar`] dialog, in logical pixels.
+const SETTINGS_WINDOW_SIZE: (f32, f32) = (740.0, 540.0);
+/// Narrowest such dialog that keeps its sidebar.
+const SETTINGS_WINDOW_MIN_SPLIT: f32 = 600.0;
+/// Space beside its page content.
+const SETTINGS_WINDOW_PADDING: f32 = 24.0;
+
 /// Choose a centered dialog, bottom sheet, or viewport-based selection.
 /// Defaults to Adaptive ([`enz_settings_presentation_for`]): a centred dialog,
 /// and a sheet from the bottom edge in a small window, as every app should.

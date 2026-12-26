@@ -12,18 +12,25 @@ pub(crate) fn dense_focus_ring_width() -> f32 {
     0.75 * enzui_theme::text_defaults::focus_ring_width()
 }
 
-// Preferred-ring contrast threshold; the fallback does not guarantee this ratio.
+// Contrast the declared ring needs; the text fallback may miss it over a fill.
 const MIN_RING_CONTRAST: f32 = 3.0;
 
 /// Theme policy for default focus rings, neutral fills and disabled foregrounds.
 /// The `iced::Theme` implementation composites fill over the palette page
-/// background. It prefers the declared ring at contrast ratio 3 or above;
-/// otherwise it chooses whichever of palette text/background contrasts better.
-/// The fallback does not guarantee a minimum ratio or inspect ancestor paint.
+/// background. It takes the declared ring at contrast ratio 3 or above against
+/// both, and the palette text otherwise. An inner line in the opposite tone
+/// keeps the default ring visible over ancestor paint it cannot inspect.
 pub trait FocusRingTheme {
     /// Resolve ring ink over a solid fill, or the page background when absent.
     /// A gradient is represented by `None`; the theme cannot inspect its colours.
     fn enz_focus_ring_color(&self, fill: Option<Color>) -> Color;
+
+    /// The thin line just inside the default button ring, or `None` for no line.
+    /// It opposes `ring`, so one of the two shows over a photo or a surface of
+    /// the button's own color.
+    fn enz_focus_ring_inner_color(&self, _ring: Color) -> Option<Color> {
+        None
+    }
 
     /// The focus-visible ring width. Defaults to [`DEFAULT_FOCUS_RING_WIDTH`].
     fn enz_focus_ring_width(&self) -> f32 {
@@ -120,12 +127,24 @@ impl FocusRingTheme for iced::Theme {
             Some(c) => composite_over(c, p.background),
             None => p.background,
         };
-        if contrast_ratio(p.focus_ring, painted) >= MIN_RING_CONTRAST {
-            return p.focus_ring;
+        // The ring's outer edge meets the page as well as the fill.
+        let stands_out = |on| contrast_ratio(p.focus_ring, on) >= MIN_RING_CONTRAST;
+        if stands_out(painted) && stands_out(p.background) {
+            p.focus_ring
+        } else {
+            p.text
         }
-        let text = contrast_ratio(p.text, painted);
-        let bg = contrast_ratio(p.background, painted);
-        if text >= bg { p.text } else { p.background }
+    }
+
+    fn enz_focus_ring_inner_color(&self, ring: Color) -> Option<Color> {
+        use crate::accessibility_metrics::contrast_ratio;
+        let p = crate::theme_lookup::palette(self);
+        let opposes = |c| contrast_ratio(c, ring);
+        Some(if opposes(p.background) >= opposes(p.text) {
+            p.background
+        } else {
+            p.text
+        })
     }
 
     fn enz_disabled_on(&self, preferred: Color, backdrop: Color) -> Color {
@@ -153,17 +172,6 @@ impl FocusRingTheme for iced::Theme {
                 ..base
             },
         }
-    }
-}
-
-/// Resolve shared icon-action ring ink and width for the supplied fill and radius.
-/// Translucent fill is composited over the palette page background; ancestor
-/// surfaces are not sampled. The radius is in logical pixels.
-pub fn icon_action_focus_ring(theme: &iced::Theme, fill: Color, radius: f32) -> Border {
-    Border {
-        radius: radius.into(),
-        width: theme.enz_focus_ring_width(),
-        color: theme.enz_focus_ring_color(Some(fill)),
     }
 }
 
@@ -218,4 +226,25 @@ where
         },
         Background::Color(Color::TRANSPARENT),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accessibility_metrics::contrast_ratio;
+
+    #[test]
+    fn ring_shows_over_every_page_and_fill() {
+        for theme in [iced::Theme::Light, iced::Theme::Dark] {
+            let p = crate::theme_lookup::palette(&theme);
+            for fill in [None, Some(p.accent), Some(p.danger), Some(p.surface)] {
+                let ring = theme.enz_focus_ring_color(fill);
+                let inner = theme
+                    .enz_focus_ring_inner_color(ring)
+                    .expect("Inner ring line");
+                assert!(contrast_ratio(ring, p.background) >= MIN_RING_CONTRAST);
+                assert!(contrast_ratio(ring, inner) >= MIN_RING_CONTRAST);
+            }
+        }
+    }
 }

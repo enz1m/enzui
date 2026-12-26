@@ -49,7 +49,7 @@ pub use spans::{
 pub(crate) use tokens::*;
 pub use tokens::{CalendarTokens, CellMetrics, DayEmphasis};
 
-/// Default day-cell edge length in pixels: 34.
+/// Default day-cell edge length in pixels at the default text size: 34.
 pub const CELL_SIZE: f32 = 34.0;
 
 /// Month-chooser cell corner radius in pixels; day highlights use cell geometry.
@@ -58,23 +58,26 @@ pub const CELL_RADIUS: f32 = 6.0;
 /// Corner radius of the calendar surface in pixels.
 pub const SURFACE_RADIUS: f32 = 10.0;
 
-/// Header navigation control height in pixels.
+/// Header navigation control height in pixels at 100% text.
 pub const NAV_SIZE: f32 = 26.0;
 
-/// Half the header control height, in pixels.
+/// Half the header control height in pixels, at the current text size.
 #[must_use]
 pub fn nav_pill_radius() -> f32 {
     nav_size() / 2.0
 }
 
-/// [`NAV_SIZE`] at the published control scale (finger-sized on a touch theme)
+/// [`NAV_SIZE`] at the text size and the control scale (finger-sized on a touch theme)
 #[must_use]
 pub fn nav_size() -> f32 {
-    enzui_theme::control_scale::control_px(NAV_SIZE)
+    enzui_theme::control_scale::control_px(enzui_theme::text_scale::ui_px(NAV_SIZE))
 }
 
-/// Chevron glyph size in pixels.
+/// Chevron glyph size in pixels at 100% text.
 pub const NAV_ICON_SIZE: f32 = 14.0;
+
+/// Day-number text size in pixels at 100% text.
+const DAY_NUMBER_SIZE: f32 = 13.0;
 
 /// Maximum marker-dot diameter in pixels; the enclosing day is the hit target.
 pub const MARKER_DOT_SIZE: f32 = 4.0;
@@ -168,7 +171,7 @@ pub fn enz_calendar<'a, Message>(
         on_event: std::rc::Rc::new(on_event),
         on_day_context: None,
         tokens: None,
-        cell_size: enzui_theme::control_scale::control_px(CELL_SIZE),
+        cell_size: enzui_theme::control_scale::control_px(enzui_theme::text_scale::ui_px(CELL_SIZE)),
         fill_width: false,
         round_days: false,
         cell_spacing: 0.0,
@@ -266,7 +269,8 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
 
     /// Day-cell edge length, or height in fill-width mode, in pixels.
     ///
-    /// Defaults to 34; nonpositive or nonfinite inputs fall back to 34. Cells below
+    /// Defaults to 34 at the default text size, growing with larger text;
+    /// nonpositive or nonfinite inputs fall back to 34. Cells below
     /// the framework hit-target floor miss WCAG 2.2 SC 2.5.8 and are declared as
     /// small targets, as reported by [`Self::cell_size_is_below_the_hit_floor`];
     /// see the module header's hazard section.
@@ -512,7 +516,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                 });
 
                 let label = text(self.labels.day_number(cell.date.day()))
-                    .size(enzui_theme::text_scale::ui_px(13.0))
+                    .size(enzui_theme::text_scale::ui_px(DAY_NUMBER_SIZE))
                     .font(Font {
                         weight: if DayEmphasis::resolve(state, FocusStatus::Active)
                             .numeral_is_emphasised()
@@ -542,9 +546,23 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                     &id_namespace,
                     &format!("day-{}", cell.date.to_days()),
                 );
-                let body: Element<'a, Message> = {
+                let (inset_x, inset_y) = metrics.surface_inset(state);
+                let round = self.round_days && metrics.width.is_none() && state.range.is_none();
+                let surface_w: Length = match metrics.width {
+                    Some(w) => Length::Fixed((w - 2.0 * inset_x).max(0.0)),
+                    None if round => Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0)),
+                    None => Length::Fill,
+                };
+                let surface_h = Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0));
+                // The dot lies over the day, so a low cell cannot squeeze it.
+                let label = container(label).center_x(surface_w).center_y(surface_h);
+                let body: Element<'a, Message> = if state.marker.is_present() {
                     let dot_size = marker_dot_diameter_for(metrics);
-                    let dot_slot: Element<'a, Message> = if state.marker.is_present() {
+                    let number = f32::from(iced::widget::text::LineHeight::default().to_absolute(
+                        iced::Pixels(enzui_theme::text_scale::ui_px(DAY_NUMBER_SIZE)),
+                    ));
+                    let below = (metrics.height - 2.0 * inset_y - number) / 2.0 - dot_size - 1.0;
+                    let dot =
                         container(iced::widget::Space::new().width(dot_size).height(dot_size))
                             .style({
                                 let resolve = std::rc::Rc::clone(&resolve);
@@ -560,27 +578,18 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
                                     },
                                     ..container::Style::default()
                                 }
-                            })
-                            .into()
-                    } else {
-                        iced::widget::Space::new()
-                            .width(dot_size)
-                            .height(dot_size)
-                            .into()
-                    };
-                    column![iced::widget::Space::new().height(dot_size), label, dot_slot]
-                        .spacing(1.0)
-                        .align_x(iced::Alignment::Center)
-                        .into()
+                            });
+                    iced::widget::stack![
+                        label,
+                        container(dot)
+                            .center_x(surface_w)
+                            .align_bottom(surface_h)
+                            .padding(Padding::ZERO.bottom(below.max(1.0))),
+                    ]
+                    .into()
+                } else {
+                    label.into()
                 };
-                let (inset_x, inset_y) = metrics.surface_inset(state);
-                let round = self.round_days && metrics.width.is_none() && state.range.is_none();
-                let surface_w: Length = match metrics.width {
-                    Some(w) => Length::Fixed((w - 2.0 * inset_x).max(0.0)),
-                    None if round => Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0)),
-                    None => Length::Fill,
-                };
-                let surface_h = Length::Fixed((metrics.height - 2.0 * inset_y).max(0.0));
                 if Some(index) == cursor_index {
                     cursor_inset = (inset_x, inset_y);
                     cursor_round = round;
@@ -912,7 +921,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             let on_event = std::rc::Rc::clone(&self.on_event);
             let available = self.enabled && self.controller.can_page_months(months);
             let glyph = crate::icon::enz_icon(icon)
-                .size(NAV_ICON_SIZE)
+                .size(enzui_theme::text_scale::ui_px(NAV_ICON_SIZE))
                 .tint_resolved({
                     let resolve = std::rc::Rc::clone(&resolve);
                     move |theme: &iced::Theme| {
@@ -992,7 +1001,7 @@ impl<'a, Message: Clone + 'a> EnzCalendar<'a, Message> {
             let target = self.controller.year_step_target(delta);
             let available = self.enabled && target.is_some();
             let glyph = crate::icon::enz_icon(icon)
-                .size(NAV_ICON_SIZE)
+                .size(enzui_theme::text_scale::ui_px(NAV_ICON_SIZE))
                 .tint_resolved({
                     let resolve = std::rc::Rc::clone(&resolve);
                     move |theme: &iced::Theme| {

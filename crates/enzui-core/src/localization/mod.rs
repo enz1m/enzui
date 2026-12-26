@@ -37,22 +37,7 @@ pub use pseudo::{PSEUDO_LOCALE, pseudolocalize};
 /// The built-in English widget catalog, also usable as a translator's template.
 pub const ENGLISH: &str = include_str!("locales/en-US.ftl");
 
-/// The framework's own translations of [`ENGLISH`], by language tag. A
-/// [`Localizer`] uses them after the app's catalog for the same language and
-/// before the app's fallback language, so framework widgets speak the user's
-/// language without the app shipping these strings.
-pub const FRAMEWORK_TRANSLATIONS: &[(&str, &str)] = &[
-    ("de", include_str!("locales/de.ftl")),
-    ("en-GB", include_str!("locales/en-GB.ftl")),
-    ("es", include_str!("locales/es.ftl")),
-    ("fr", include_str!("locales/fr.ftl")),
-    ("hu", include_str!("locales/hu.ftl")),
-    ("it", include_str!("locales/it.ftl")),
-    ("nl", include_str!("locales/nl.ftl")),
-    ("pl", include_str!("locales/pl.ftl")),
-    ("pt-BR", include_str!("locales/pt-BR.ftl")),
-    ("sv", include_str!("locales/sv.ftl")),
-];
+include!(concat!(env!("OUT_DIR"), "/framework_translations.rs"));
 
 pub(crate) fn safe_text(key: &str) -> String {
     text(key)

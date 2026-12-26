@@ -53,6 +53,7 @@ struct MenuOverlay<'a, 'b, Message> {
     interactive_header: bool,
     /// The root menu fading and scaling in as it opens.
     reveal: crate::anchored_overlay::PopupReveal,
+    reduced_motion: &'b Cell<bool>,
 }
 
 impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::Renderer>
@@ -113,6 +114,14 @@ where
                                 parent.width,
                                 parent.height,
                             ),
+                            row.map(|row| {
+                                CoreRect::new(
+                                    row.x - viewport.x,
+                                    row.y - viewport.y,
+                                    row.width,
+                                    row.height,
+                                )
+                            }),
                             (size.width, size.height),
                             (viewport.width, viewport.height),
                             edge_margin,
@@ -159,6 +168,8 @@ where
         layout: iced::advanced::layout::Placed<'_>,
         cursor: mouse::Cursor,
     ) {
+        self.reduced_motion
+            .set(crate::theme_lookup::reduced_motion(theme));
         let anchor = self.invocation.anchor();
         let anchor = Rectangle::new(Point::new(anchor.x, anchor.y), Size::ZERO);
         for (level, ((surface, tree), child)) in self
@@ -271,9 +282,8 @@ where
             if keyboard_depth.is_some_and(|deepest| depth != deepest) {
                 continue;
             }
-            if cursor.is_over(child.bounds()) {
-                any_over = true;
-            }
+            let over = cursor.is_over(child.bounds());
+            any_over |= over;
             surface.as_widget_mut().update(
                 tree,
                 event,
@@ -287,6 +297,10 @@ where
                 if !press {
                     return;
                 }
+                cursor = cursor.levitate();
+            }
+            // Rows covered by this surface are not under the pointer.
+            if over {
                 cursor = cursor.levitate();
             }
         }

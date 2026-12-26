@@ -217,7 +217,7 @@ pub fn enz_date_picker<'a, Message>(
         on_event: Box::new(on_event),
         value_text: None,
         today: None,
-        metrics: FieldSizeTokens::MD,
+        metrics: crate::text_field::TextFieldSize::Md.tokens(),
         enabled: true,
         fill_variant: crate::tokens::FieldVariant::default(),
         width: Length::Shrink,

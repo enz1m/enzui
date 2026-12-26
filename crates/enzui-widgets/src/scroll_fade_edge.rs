@@ -282,6 +282,79 @@ impl<'a, Message: 'a> From<ScrollFadeEdge<'a, Message>> for Element<'a, Message>
     }
 }
 
+/// Height of the fade over a clipped popup list, at the baseline text size.
+const LIST_FADE_HEIGHT: f32 = 26.0;
+
+/// How far a popup list fades towards rows it hides. Revealing a row leaves
+/// this much room beside it, so the current row never ends up in the fade.
+pub(crate) fn list_fade_height() -> f32 {
+    enzui_theme::text_scale::ui_px(LIST_FADE_HEIGHT).round()
+}
+
+/// Fades the clipped ends of a popup list into its surface colour.
+///
+/// Called from inside the scrolled content, where `viewport` is the visible
+/// part of `content`. The fade grows with the hidden length, so it neither
+/// jumps in on the first wheel step nor hides the last row.
+pub(crate) fn paint_list_fades(
+    renderer: &mut iced::Renderer,
+    content: iced::Rectangle,
+    viewport: &iced::Rectangle,
+    surface: Color,
+    radius: f32,
+) {
+    use iced::advanced::Renderer as _;
+    let Some(visible) = content.intersection(viewport) else {
+        return;
+    };
+    let above = visible.y - content.y;
+    let below = (content.y + content.height) - (visible.y + visible.height);
+    if above < 1.0 && below < 1.0 {
+        return;
+    }
+    let height = list_fade_height().min(visible.height / 3.0);
+    let clear = Color { a: 0.0, ..surface };
+    renderer.with_layer(visible, |renderer| {
+        for (hidden, top) in [(above, true), (below, false)] {
+            if hidden < 1.0 {
+                continue;
+            }
+            let opaque = Color {
+                a: (hidden / height).min(1.0),
+                ..surface
+            };
+            let angle = if top { 180.0_f32 } else { 0.0 };
+            let ramp = iced::gradient::Linear::new(iced::Radians(angle.to_radians()))
+                .add_stop(0.0, opaque)
+                .add_stop(1.0, clear);
+            let corners = if top {
+                iced::border::top(radius)
+            } else {
+                iced::border::bottom(radius)
+            };
+            renderer.fill_quad(
+                iced::advanced::renderer::Quad {
+                    bounds: iced::Rectangle {
+                        y: if top {
+                            visible.y
+                        } else {
+                            visible.y + visible.height - height
+                        },
+                        height,
+                        ..visible
+                    },
+                    border: iced::Border {
+                        radius: corners,
+                        ..iced::Border::default()
+                    },
+                    ..iced::advanced::renderer::Quad::default()
+                },
+                Background::Gradient(ramp.into()),
+            );
+        }
+    });
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------

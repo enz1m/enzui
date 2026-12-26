@@ -362,9 +362,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer>
                 }
                 shell.capture_event();
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                if let Some((selection, moved)) = state.gesture.as_mut() {
-                    let point = local(*position);
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // The event carries window coordinates; only the cursor follows scrolling.
+                if let Some(position) = cursor.observe().position()
+                    && let Some((selection, moved)) = state.gesture.as_mut()
+                {
+                    let point = local(position);
                     let focus = self.text.caret_at(point.x, point.y);
                     if focus != selection.focus {
                         selection.focus = focus;

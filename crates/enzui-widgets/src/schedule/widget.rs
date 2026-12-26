@@ -15,7 +15,8 @@ use iced::{
 };
 
 use super::geometry::{
-    COLUMN_RULE_WIDTH_PX, ScheduleBlock, ScheduleColumn, ScheduleConfig, ScheduleFrame, ScheduleHit,
+    COLUMN_RULE_WIDTH_PX, ScheduleBlock, ScheduleColumn, ScheduleConfig, ScheduleFrame,
+    ScheduleHit, header_height_for, line_box,
 };
 use super::tokens::{ColumnEmphasis, ScheduleTokens, selection_ring_for};
 use crate::theme_lookup;
@@ -104,6 +105,7 @@ pub fn enz_schedule<'a, Message>(
         initial_scroll_minute: None,
         hour_label: Box::new(default_hour_label),
         compact: false,
+        all_day_label: None,
         label: None,
         id_prefix: None,
     }
@@ -166,6 +168,7 @@ pub struct EnzSchedule<'a, Message> {
     initial_scroll_minute: Option<i32>,
     hour_label: Box<dyn Fn(i32) -> String + 'a>,
     compact: bool,
+    all_day_label: Option<String>,
     label: Option<String>,
     id_prefix: Option<String>,
 }
@@ -282,6 +285,18 @@ impl<'a, Message> EnzSchedule<'a, Message> {
         if self.compact {
             config.gutter_width = 30.0;
         }
+        let tokens = self.tokens.unwrap_or_default();
+        if config.header_height > 0.0 {
+            config.header_height = config.header_height.max(header_height_for(
+                tokens.header_text_size,
+                tokens.day_number_size,
+            ));
+        }
+        if config.all_day_row_height > 0.0 {
+            config.all_day_row_height = config
+                .all_day_row_height
+                .max(line_box(tokens.block_title_size) + 2.0);
+        }
         if !config.gutter_width.is_finite() || config.gutter_width <= 0.0 {
             return config;
         }
@@ -291,7 +306,7 @@ impl<'a, Message> EnzSchedule<'a, Message> {
         );
         let typography =
             crate::text_measure::MeasureTypography::new(crate::text::TextSize::Footnote)
-                .pin_size_px(self.tokens.unwrap_or_default().hour_label_size)
+                .pin_size_px(tokens.hour_label_size)
                 .font_family(font.family)
                 .weight(font.weight)
                 .shaping(iced::widget::text::Shaping::Advanced);
@@ -313,7 +328,34 @@ impl<'a, Message> EnzSchedule<'a, Message> {
                 .gutter_width
                 .max(width.ceil() + 2.0 * HOUR_LABEL_INSET_PX);
         }
+        if self.blocks.iter().any(|b| b.all_day) {
+            let all_day_typography = typography.pin_size_px(tokens.block_subtitle_size);
+            let width = crate::text_measure::enz_text_measure_width(
+                &self.resolved_all_day_label(),
+                all_day_typography,
+            );
+            config.gutter_width = config
+                .gutter_width
+                .max(width.ceil() + 2.0 * HOUR_LABEL_INSET_PX);
+        }
         config
+    }
+
+    /// Override the gutter label for the all-day band (defaults to `"all-day"`, or `"all"` when compact).
+    #[must_use]
+    pub fn all_day_label(mut self, label: impl Into<String>) -> Self {
+        self.all_day_label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn resolved_all_day_label(&self) -> String {
+        self.all_day_label.clone().unwrap_or_else(|| {
+            if self.compact {
+                "all".to_owned()
+            } else {
+                "all-day".to_owned()
+            }
+        })
     }
 
     /// Accessible group name; defaults to `"Schedule"`.
@@ -1085,11 +1127,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzSchedule<'_, M
                 }
                 label(
                     r,
-                    if self.compact {
-                        "all".to_owned()
-                    } else {
-                        "all-day".to_owned()
-                    },
+                    self.resolved_all_day_label(),
                     Point::new(
                         frame.gutter.x + frame.gutter.width - 6.0,
                         frame.all_day_band.center_y(),

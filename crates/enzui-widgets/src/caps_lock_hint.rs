@@ -14,16 +14,19 @@ use iced::{Element, Event, Length, Rectangle, Size, Vector};
 
 use crate::icon::{IconTone, enz_icon};
 
-/// The symbol's size and the gap before it, in logical pixels.
-const ICON: f32 = 16.0;
+/// The gap before the symbol, in logical pixels.
 const GAP: f32 = 6.0;
+
+fn icon_size() -> f32 {
+    enzui_theme::text_scale::ui_px(16.0)
+}
 
 /// Wraps a secure field's `input` with the Caps Lock warning.
 pub(crate) fn caps_lock_hint<'a, Message: 'a>(input: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(CapsLockHint {
         input,
         icon: enz_icon("arrow-big-up-dash")
-            .size(ICON)
+            .size(icon_size())
             .tint_theme_tone(IconTone::Warning)
             .into_element(),
     })
@@ -68,7 +71,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for CapsLockHint<'_, 
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) {
         let on = tree.state.downcast_ref::<State>().on;
-        let reserved = if on { ICON + GAP } else { 0.0 };
+        let reserved = if on { icon_size() + GAP } else { 0.0 };
         let input = self.input.as_widget_mut().measure(
             &mut tree.children[0],
             renderer,
@@ -85,7 +88,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for CapsLockHint<'_, 
         let icon = self.icon.as_widget_mut().measure(
             &mut tree.children[1],
             renderer,
-            &layout::Limits::new(Size::ZERO, Size::new(ICON, ICON)),
+            &layout::Limits::new(Size::ZERO, Size::new(icon_size(), icon_size())),
         );
         let icon_at = iced::Point::new(
             size.width - icon.size().width,

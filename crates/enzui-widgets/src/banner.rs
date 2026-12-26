@@ -618,8 +618,8 @@ impl<'a, Message: 'a + Clone> EnzBanner<'a, Message> {
 /// Content-aware compact breakpoint. `trailing_width` is measured from the
 /// actual localized controls, including the gap between action and dismiss.
 fn compact_breakpoint(tokens: BannerTokens, has_icon: bool, trailing_width: f32) -> f32 {
-    const MIN_SINGLE_ROW_TEXT: f32 = 132.0;
-    let mut width = tokens.padding_x * 2.0 + MIN_SINGLE_ROW_TEXT;
+    const MIN_SINGLE_ROW_TEXT: f32 = 220.0;
+    let mut width = tokens.padding_x * 2.0 + enzui_theme::text_scale::ui_px(MIN_SINGLE_ROW_TEXT);
     if has_icon {
         width += tokens.icon_badge + tokens.gap;
     }
@@ -638,7 +638,11 @@ fn narrow_breakpoint(tokens: BannerTokens, has_icon: bool) -> f32 {
     } else {
         0.0
     };
-    tokens.padding_x * 2.0 + glyph + MIN_TEXT + DISMISS_GAP + DISMISS_SIZE
+    tokens.padding_x * 2.0
+        + glyph
+        + MIN_TEXT
+        + DISMISS_GAP
+        + enzui_theme::text_scale::ui_px(DISMISS_SIZE)
 }
 
 /// Build the exact trailing control row used both for rendering and intrinsic
@@ -1127,6 +1131,11 @@ fn build_banner<'a, Message: 'a + Clone>(
     // pinned to the top-right corner, outside that row. Compact
     // banners stack the action under both.
     let mut lead_row: Vec<Element<'a, Message>> = Vec::new();
+    let text_inset = if leading.is_some() {
+        tokens.icon_badge + tokens.gap
+    } else {
+        0.0
+    };
     if let Some(l) = leading {
         lead_row.push(l);
     }
@@ -1154,13 +1163,16 @@ fn build_banner<'a, Message: 'a + Clone>(
             .into(),
         None => main,
     };
-    // A stacked action spans the banner's full width, under the X too, so a
+    // A stacked action starts under the text and runs under the X too, so a
     // long localized label keeps its intrinsic width.
     let content: Element<'a, Message> = match stacked_action {
-        Some(action) => column![header, action]
-            .spacing(tokens.gap)
-            .width(Length::Fill)
-            .into(),
+        Some(action) => column![
+            header,
+            container(action).padding(Padding::ZERO.left(text_inset))
+        ]
+        .spacing(tokens.gap)
+        .width(Length::Fill)
+        .into(),
         None => header,
     };
 

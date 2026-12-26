@@ -247,7 +247,7 @@ pub fn date_field<'a, Message: Clone + 'a>(
     let glyph = {
         let resolve = std::rc::Rc::clone(&resolve);
         crate::icon::enz_icon(FIELD_ICON)
-            .size(FIELD_ICON_SIZE)
+            .size(enzui_theme::text_scale::ui_px(FIELD_ICON_SIZE))
             .tint_resolved(move |theme: &iced::Theme| resolve(theme).icon)
     };
 

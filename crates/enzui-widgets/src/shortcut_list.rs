@@ -1,4 +1,4 @@
-//! Sectioned shortcut references with stacked alternate keycaps and elided descriptions.
+//! Sectioned shortcut references with alternate keycaps side by side and elided descriptions.
 //!
 //! Headers follow changes from the immediately preceding entry; empty sections
 //! emit no header. Alternate badges split on `", "`, `" or "`, and the localized alternate separator. Unpinned ink
@@ -35,7 +35,7 @@ pub struct ShortcutEntry {
     pub section: String,
     /// The key chord(s) displayed in the leading slot (e.g. `"Ctrl+N"`,
     /// `"⌘K"`). Alternate bindings joined by `", "` or `" or "` render as
-    /// separate stacked keycaps.
+    /// separate keycaps, side by side when they fit the key column.
     pub key: String,
     /// The description to the right of the badge.
     pub description: String,
@@ -237,6 +237,10 @@ pub const DEFAULT_SCROLLBAR_GUTTER: f32 = 2.0;
 /// Vertical gap, in pixels, between stacked keycaps in a row that displays
 /// alternate bindings.
 pub const DEFAULT_KEYCAP_STACK_GAP: f32 = 4.0;
+
+/// Estimated keycap text width per character, in ems of the badge text size.
+const INLINE_KEYCAP_CHAR_EM: f32 = 0.54;
+
 fn split_chords(key: &str) -> Vec<&str> {
     let separator = enzui_core::localization::text("enzui-shortcut-or");
     let separator = if separator.trim().is_empty() {
@@ -651,21 +655,39 @@ impl EnzShortcutList {
         let heights = lines.iter().map(|l| {
             let base = match l {
                 Line::Header(_) => metrics.section_line_height,
-                Line::Row(i) => self.row_content_height(&self.entries[*i].key),
+                Line::Row(i) => {
+                    self.row_content_height(&self.entries[*i].key, metrics.badge_text_size)
+                }
             };
             base + self.section_gap
         });
         VariableHeightModel::new(heights)
     }
-    fn row_content_height(&self, key: &str) -> f32 {
-        let count = split_chords(key).len();
-        if count <= 1 {
+    fn row_content_height(&self, key: &str, badge_text_size: f32) -> f32 {
+        let chords = split_chords(key);
+        let count = chords.len();
+        if count <= 1 || self.chords_fit_inline(&chords, badge_text_size) {
             self.row_height
         } else {
             let stacked = count as f32 * crate::key_badge::DEFAULT_HEIGHT
-                + (count as f32 - 1.0) * DEFAULT_KEYCAP_STACK_GAP;
+                + (count as f32 + 1.0) * DEFAULT_KEYCAP_STACK_GAP;
             stacked.max(self.row_height)
         }
+    }
+
+    /// Whether every chord fits on one line of the key column. Uses an
+    /// estimated character width, so row heights are known before layout.
+    fn chords_fit_inline(&self, chords: &[&str], badge_text_size: f32) -> bool {
+        let width: f32 = chords
+            .iter()
+            .map(|chord| {
+                (chord.chars().count() as f32 * badge_text_size * INLINE_KEYCAP_CHAR_EM
+                    + 2.0 * crate::key_badge::DEFAULT_PADDING_X)
+                    .max(crate::key_badge::DEFAULT_HEIGHT)
+            })
+            .sum();
+        let gaps = (chords.len() as f32 - 1.0) * DEFAULT_KEYCAP_STACK_GAP;
+        width + gaps <= self.key_width
     }
 
     fn resolved_scroll_offset(&self, metrics: &ResolvedMetrics) -> f32 {
@@ -761,6 +783,7 @@ impl EnzShortcutList {
             ..
         } = metrics;
         let chords = split_chords(&entry.key);
+        let inline = self.chords_fit_inline(&chords, badge_text_size);
         let key_content: Element<'a, Message> = if chords.len() > 1 {
             let badges: Vec<Element<'a, Message>> = chords
                 .into_iter()
@@ -770,10 +793,13 @@ impl EnzShortcutList {
                 })
                 .collect();
             // Alternate keycaps announce one complete chord string through the leaf wrapper.
+            let keycaps: Element<'a, Message> = if inline {
+                row(badges).spacing(DEFAULT_KEYCAP_STACK_GAP).into()
+            } else {
+                column(badges).spacing(DEFAULT_KEYCAP_STACK_GAP).into()
+            };
             SemanticsContainer::leaf(
-                column(badges)
-                    .spacing(DEFAULT_KEYCAP_STACK_GAP)
-                    .width(Length::Shrink),
+                keycaps,
                 Semantics::new(Role::Label).label(entry.key.clone()),
             )
             .into()
@@ -798,7 +824,9 @@ impl EnzShortcutList {
                 .align_y(iced::Alignment::Center)
                 .width(Length::Fill),
         )
-        .height(Length::Fixed(self.row_content_height(&entry.key)))
+        .height(Length::Fixed(
+            self.row_content_height(&entry.key, badge_text_size),
+        ))
         .align_y(iced::alignment::Vertical::Center)
         .width(Length::Fill)
         .into()

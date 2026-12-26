@@ -185,14 +185,17 @@ pub struct EnzWindowControls<'a, Message> {
 /// No instance prefix is assigned by default; the host must identify each cluster.
 pub const DEFAULT_ID_PREFIX: &str = "enz-window-controls";
 
-/// The default per-control hit-target edge length, in logical px.
+/// The default per-control hit-target edge length, in logical px at the
+/// current text size: 28 at 100%.
 ///
 /// Published because [`trailing_inset_for_square_corner`] — and therefore
 /// every band that squares its own close-button corner — is a function of
 /// this number and the band height. A literal `28` at those call sites would
 /// create an independent value that could drift.
-pub const DEFAULT_CONTROL_SIZE: f32 =
-    crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.control_size;
+#[must_use]
+pub fn default_control_size() -> f32 {
+    crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_control_size()
+}
 
 /// Matches the trailing inset to the vertical inset of centred window controls.
 ///
@@ -212,7 +215,7 @@ pub fn enz_window_controls<'a, Message: Clone + 'a>(
     EnzWindowControls {
         on_close,
         tooltip_delay: None,
-        tooltips: true,
+        tooltips: false,
         mirrored: false,
         on_minimize: None,
         on_maximize: None,
@@ -225,10 +228,9 @@ pub fn enz_window_controls<'a, Message: Clone + 'a>(
         order: None,
         fullscreen: false,
         maximized: false,
-        control_size: crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT
-            .effective_control_size(),
+        control_size: default_control_size(),
         control_spacing: 8.0, // spacing-sm
-        icon_size: crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.glyph_size,
+        icon_size: crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size(),
         ghost: false,
         on_drag_ended: None,
         id_prefix: None,
@@ -244,7 +246,8 @@ impl<'a, Message: Clone + 'a> EnzWindowControls<'a, Message> {
         self
     }
 
-    /// Show named control hints; enabled by default without changing accessible names.
+    /// Show named control hints; off by default, as their icons are familiar.
+    /// Accessible names stay either way.
     pub fn tooltips(mut self, enabled: bool) -> Self {
         self.tooltips = enabled;
         self
@@ -327,10 +330,10 @@ impl<'a, Message: Clone + 'a> EnzWindowControls<'a, Message> {
         self
     }
     /// Per-button hit-target edge length in px. Non-finite or non-positive
-    /// input falls back to 28.
+    /// input falls back to [`default_control_size`].
     pub fn control_size(mut self, s: f32) -> Self {
         self.control_size =
-            enzui_core::metrics::FinitePositive::new_or(s, DEFAULT_CONTROL_SIZE).get();
+            enzui_core::metrics::FinitePositive::new_or(s, default_control_size()).get();
         self
     }
     /// Set the gap between controls in logical pixels. Defaults to eight.
@@ -361,7 +364,7 @@ impl<'a, Message: Clone + 'a> EnzWindowControls<'a, Message> {
     pub fn icon_size(mut self, s: f32) -> Self {
         self.icon_size = enzui_core::metrics::FinitePositive::new_or(
             s,
-            crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.glyph_size,
+            crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size(),
         )
         .get();
         self

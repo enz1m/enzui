@@ -389,7 +389,11 @@ impl<'a, Message: Clone + 'a> EnzInputOtp<'a, Message> {
                             !enabled,
                         )),
                     };
-                    text(c).size(geo.char_size).style(ch_col).into()
+                    text(c)
+                        .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+                        .size(geo.char_size)
+                        .style(ch_col)
+                        .into()
                 }
                 None => Space::new().into(),
             };
@@ -437,6 +441,7 @@ impl<'a, Message: Clone + 'a> EnzInputOtp<'a, Message> {
         let content: Element<'a, Message> = if renders_input {
             let typed = std::rc::Rc::clone(&on_input);
             let mut input = text_input("", &value_owned)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(geo.char_size)
                 .width(Length::Fixed(total_w))
                 .padding(iced::Padding::from([editor_pad_y, 0.0]))
@@ -452,6 +457,13 @@ impl<'a, Message: Clone + 'a> EnzInputOtp<'a, Message> {
                     input = input.on_submit(msg);
                 }
             }
+            let input = crate::edit_menu::edit_menu(
+                input.into(),
+                crate::edit_menu::EditMenuOptions {
+                    editable,
+                    secure: false,
+                },
+            );
             let overlay: Element<'a, Message> = container(input)
                 .width(Length::Fixed(total_w))
                 .height(Length::Fixed(cell_height))

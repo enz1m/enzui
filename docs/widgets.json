@@ -404,7 +404,25 @@
     "group": "Text input and forms",
     "summary": "a text field that turns typed or pasted text into removable chips (tags, recipients).",
     "api": ["enz_chip_input", "EnzChipInput"],
-    "keywords": ["chip input", "comma separated input", "keyword entry", "multi value input", "recipients field", "tag input", "tags field", "token field"],
+    "keywords": ["chip input", "comma separated input", "custom name format", "insert variable", "keyword entry", "multi value input", "name template", "placeholder in text", "recipients field", "rename pattern", "tag input", "tags field", "text with tokens", "token field"],
+    "wiring_contract": false
+  },
+  {
+    "module": "app_chooser",
+    "tier": 1,
+    "group": "Text input and forms",
+    "summary": "the list of an Open With dialog: apps that open the file, and a search through every installed app.",
+    "api": ["app_chooser::enz_app_chooser", "app_chooser::EnzAppChooser"],
+    "keywords": ["app chooser", "choose an application", "default app picker", "installed apps list", "open with", "other application"],
+    "wiring_contract": false
+  },
+  {
+    "module": "token_field",
+    "tier": 1,
+    "group": "Text input and forms",
+    "summary": "a text field whose text holds removable tokens (a file name with a number in it).",
+    "api": ["enz_token_field", "EnzTokenField"],
+    "keywords": ["custom name format", "insert variable", "name template", "placeholder in text", "rename pattern", "text with tokens", "token field"],
     "wiring_contract": false
   },
   {
@@ -531,7 +549,7 @@
     "group": "Text input and forms",
     "summary": "a label-aligned form that **co-measures** its labels into one shared label track (no caller pixel widths) and stacks label-over-field below a breakpoint; the measured counterpart to the spacing-only form_layout.",
     "api": ["enz_form", "EnzForm"],
-    "keywords": ["QFormLayout", "align labels", "data entry form", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "two column form", "wrap long rows"],
+    "keywords": ["QFormLayout", "align labels", "data entry form", "date and time row", "date with time", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "starts ends row", "two column form", "two fields on one line", "wrap long rows"],
     "wiring_contract": false
   },
   {
@@ -540,7 +558,7 @@
     "group": "Text input and forms",
     "summary": "spacing-only vertical stack of opaque form rows; each row owns its own label alignment (reach for form when labels should line up).",
     "api": ["enz_form_layout", "EnzFormLayout"],
-    "keywords": ["QFormLayout", "align labels", "data entry form", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "two column form", "wrap long rows"],
+    "keywords": ["QFormLayout", "align labels", "data entry form", "date and time row", "date with time", "field growth", "form", "form layout", "form measured labels", "form row gap", "label aligned form", "label column", "measured form", "settings form", "shared label track", "spacing only form", "stack label over field", "starts ends row", "two column form", "two fields on one line", "wrap long rows"],
     "wiring_contract": false
   },
   {
@@ -568,7 +586,7 @@
     "group": "Text input and forms",
     "summary": "labelled settings row (Adw-style).",
     "api": ["enz_preferences_row", "EnzPreferencesRow"],
-    "keywords": ["AdwActionRow", "AdwActionRow suffix", "AdwSwitchRow", "accessible id", "adw row", "button next to toggle", "choose an option in preferences", "click row to toggle", "edit button beside switch", "field size tier", "owned display text", "pick a value", "preferences row", "preferences row size", "repeated setting identity", "responsive settings row", "restack label over control", "row with two controls", "secondary action in row", "settings field size", "settings picker", "settings row", "settings row with a menu", "settings validation", "stable node identity", "stacked row", "suffix", "switch row", "value button", "week start"],
+    "keywords": ["AdwActionRow", "AdwActionRow suffix", "AdwSwitchRow", "accessible id", "adw row", "button next to toggle", "choose an option in preferences", "click row to toggle", "edit button beside switch", "field size tier", "owned display text", "pick a value", "preferences row", "preferences row size", "radio row", "repeated setting identity", "responsive settings row", "restack label over control", "row with two controls", "secondary action in row", "settings field size", "settings picker", "settings row", "settings row with a menu", "settings validation", "stable node identity", "stacked row", "suffix", "switch row", "value button", "week start"],
     "wiring_contract": false
   },
   {
@@ -1742,6 +1760,15 @@
     "wiring_contract": false
   },
   {
+    "module": "file_preview",
+    "tier": 1,
+    "group": "Media and imagery",
+    "summary": "a file's thumbnail or type icon in a fixed area, as a card with details, or two cards to compare. Works for every file type.",
+    "api": ["enz_file_preview", "enz_file_comparison", "enz_file_card", "EnzFileCard", "EnzFilePreview"],
+    "keywords": ["compare two files", "file card", "file comparison", "file thumbnail", "quick look header", "side by side previews", "thumbnail or icon"],
+    "wiring_contract": false
+  },
+  {
     "module": "qr",
     "tier": 1,
     "group": "Media and imagery",
@@ -1807,6 +1834,51 @@
     "wiring_contract": false
   },
   {
+    "module": "task_dialog",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "one task or question in a small window: title, explanation, scrolling content and pinned buttons. The step window on top of Settings, such as Add account.",
+    "api": ["enz_task_dialog", "EnzTaskDialog"],
+    "keywords": ["add account window", "app chooser", "choose an application", "default app picker", "dialog on top of settings", "installed apps list", "open with", "other application", "replace file dialog", "sheet over a window", "step dialog", "task window", "titled dialog with buttons"],
+    "wiring_contract": false
+  },
+  {
+    "module": "dialog_actions",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "a dialog's buttons, in one line or as equal cells when the labels don't fit.",
+    "api": ["enz_dialog_actions"],
+    "keywords": ["align dialog buttons", "button bar", "button row", "buttons wrap", "dialog buttons", "equal width buttons", "response buttons"],
+    "wiring_contract": false
+  },
+  {
+    "module": "properties_dialog",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "what one file is: picture, name and tabs that stay put while the content below them changes.",
+    "api": ["enz_properties_dialog", "EnzPropertiesDialog"],
+    "keywords": ["file properties", "get info", "item details window", "preview header with tabs", "tabs in a dialog"],
+    "wiring_contract": false
+  },
+  {
+    "module": "row_card",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "settings rows in one filled card, with a line between them.",
+    "api": ["enz_row_card", "enz_row_page", "enz_row_section", "EnzRowSection"],
+    "keywords": ["boxed list", "grouped rows", "inset grouped list", "lines between settings rows", "note under a card", "rows in a card", "settings rows card", "settings section title"],
+    "wiring_contract": false
+  },
+  {
+    "module": "steady_pages",
+    "tier": 1,
+    "group": "Overlays, menus and dialogs",
+    "summary": "tab content that keeps the height of its tallest page.",
+    "api": ["enz_steady_pages", "EnzSteadyPages"],
+    "keywords": ["dialog jumps when changing tabs", "same height tabs", "stable tab height", "tallest page"],
+    "wiring_contract": false
+  },
+  {
     "module": "confirm_dialog",
     "tier": 1,
     "group": "Overlays, menus and dialogs",
@@ -1837,7 +1909,7 @@
     "module": "about_dialog",
     "tier": 1,
     "group": "Overlays, menus and dialogs",
-    "summary": "the application's About dialog: icon, name, version, developer, website and issue links, release notes, credits and legal text, localized.",
+    "summary": "AppAbout Settings page and overflow dialog with app artwork, description, version, licence and external links. EnzAboutDialog supports developer, website and issue links, release notes, credits and legal text, localized.",
     "api": ["about_dialog::enz_about_dialog", "about_dialog::EnzAboutDialog"],
     "keywords": ["about box", "about dialog", "about window", "application info", "credits", "license dialog", "release notes", "report an issue", "version dialog", "what's new"],
     "wiring_contract": false
@@ -1867,7 +1939,7 @@
     "group": "Overlays, menus and dialogs",
     "summary": "the Settings preset over EnzModalHost: dialog → tabs → preference rows, arbitrary pane bodies.",
     "api": ["enz_settings_dialog", "enz_settings_presentation_for", "enz_settings_sheet_height", "EnzSettingsDialog"],
-    "keywords": ["adaptive settings", "compact settings", "dialog action bar", "hidden settings page rebuild", "lazy settings page", "pinned dialog actions", "preferences dialog", "preferences sidebar", "preferences window", "reset button in settings", "save button in settings", "settings bottom sheet", "settings dialog", "settings footer buttons", "settings page factory", "settings page owns scroll", "settings page scroll", "settings pages", "settings presentation", "settings screen", "settings sheet", "settings sidebar", "settings tabs", "settings title typography", "settings window", "small preferences dialog", "tiling settings"],
+    "keywords": ["adaptive settings", "compact settings", "dialog action bar", "hidden settings page rebuild", "lazy settings page", "pages on the left", "pinned dialog actions", "preferences dialog", "preferences sidebar", "preferences window", "reset button in settings", "save button in settings", "settings bottom sheet", "settings dialog", "settings footer buttons", "settings page factory", "settings page owns scroll", "settings page scroll", "settings pages", "settings presentation", "settings screen", "settings sheet", "settings sidebar", "settings tabs", "settings title typography", "settings window", "settings window with sidebar", "small preferences dialog", "tiling settings"],
     "wiring_contract": false
   },
   {

@@ -1,11 +1,12 @@
 //! Size a rendered child using the preferred width of a separate measuring child.
 //!
-//! The measuring child is laid out under an unbounded width and the parent's
-//! maximum height. Supply a content-sized twin with matching content and padding;
-//! it is never painted, operated, updated or overlaid. Both children retain
+//! The measuring child is laid out under an unbounded width and height. Supply a
+//! content-sized twin with matching content and padding; it is never painted,
+//! operated, updated or overlaid. Both children retain
 //! separate positional tree slots.
 //!
-//! The preferred width is floored, capped, then limited by the parent's maximum.
+//! The preferred width is rounded up to whole pixels, floored, capped, then
+//! limited by the parent's maximum.
 //! A ceiling smaller than the floor wins; zero is a real zero-width ceiling.
 //! Invalid or non-positive floors become zero, while negative or non-finite
 //! ceilings become unbounded. Width reports `Shrink`; height follows the rendered
@@ -76,14 +77,18 @@ where
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
         let max = limits.max();
-        // Measure independently of the parent width so a fill-shaped render child cannot set the preference.
-        let measure_limits = layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, max.height));
+        // Measure independently of the parent size: a fill-shaped render child cannot set the
+        // preference, and content below a low parent's edge still counts.
+        let measure_limits = layout::Limits::new(Size::ZERO, Size::INFINITE);
         let preferred = self.children[1]
             .as_widget_mut()
             .measure(&mut tree.children[1], renderer, &measure_limits)
             .size()
             .width;
-        let target = preferred
+        // Whole pixels, with a little room: a fraction lost in layout would
+        // otherwise cut the longest label.
+        let target = (preferred + 0.5)
+            .ceil()
             .max(self.floor)
             .min(self.ceiling)
             .min(max.width)

@@ -2160,7 +2160,7 @@ impl<Message> iced::advanced::Overlay<Message, iced::Theme, iced::Renderer> for 
                 bounds,
                 size: iced::Pixels(size),
                 line_height: iced::advanced::text::LineHeight::default(),
-                font: iced::Font::DEFAULT.tabular(),
+                font: crate::text::ui_font(enzui_theme::WeightRung::Regular).tabular(),
                 align_x: iced::advanced::text::Alignment::Left,
                 align_y: iced::alignment::Vertical::Top,
                 // Tabular figures need the shaper; basic shaping skips features.

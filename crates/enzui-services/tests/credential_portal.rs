@@ -165,8 +165,28 @@ impl Bus {
         let root = scratch();
         let socket = root.join("bus");
         let address = format!("unix:path={}", socket.display());
+        // No service directories: a sandbox's bus doesn't show the host's
+        // Secret Service, so the installed one must not be startable here.
+        let config = root.join("bus.conf");
+        std::fs::write(
+            &config,
+            format!(
+                r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>{address}</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>"#
+            ),
+        )
+        .unwrap();
         let child = std::process::Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--nopidfile"])
+            .arg(format!("--config-file={}", config.display()))
+            .args(["--nofork", "--nopidfile"])
             .arg(format!("--address={address}"))
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

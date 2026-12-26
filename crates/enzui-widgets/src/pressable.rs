@@ -62,7 +62,8 @@ pub struct PressableTokens {
     pub card_bg: Color,
     /// Resting chip fill; defaults to the palette’s hover surface.
     pub chip_bg: Color,
-    /// Resting card outline, derived by shading its elevated fill.
+    /// Resting card outline: its elevated fill shaded darker, or lifted toward
+    /// the text color in a dark palette.
     pub card_border: Color,
     /// Selected card outline; defaults to palette accent.
     pub card_selected_border: Color,
@@ -93,10 +94,15 @@ impl PressableTokens {
         Self {
             card_bg: p.surface_elevated,
             chip_bg: p.surface_hover,
-            card_border: crate::surface_edge::edge_color(
-                p.surface_elevated,
-                crate::surface_edge::DEFAULT_EDGE_DEPTH,
-            ),
+            // Shading a dark fill darker leaves no visible outline.
+            card_border: if p.is_dark() {
+                crate::surface_edge::hover_edge_color(p.surface_elevated, p.text)
+            } else {
+                crate::surface_edge::edge_color(
+                    p.surface_elevated,
+                    crate::surface_edge::DEFAULT_EDGE_DEPTH,
+                )
+            },
             card_selected_border: p.accent,
             card_selected_bg: p.accent_soft,
             row_chip_selected_bg: p.surface_selected,

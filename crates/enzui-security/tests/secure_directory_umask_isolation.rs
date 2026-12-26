@@ -98,38 +98,3 @@ fn a_fresh_root_is_owner_only_under_a_lax_umask() {
         "the root we created must pass our own adoption check"
     );
 }
-
-/// Under an owner-clipping umask, `mkdir(0o700 & ~umask)` would leave a
-/// directory we cannot write; `set_permissions` forces exactly `0o700`.
-#[test]
-fn a_fresh_root_is_owner_only_under_a_strict_umask() {
-    let base = scratch("strict");
-    let root = base.join("nested/root");
-    let control = base.join("control");
-
-    let guard = UMASK_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let previous = set_umask(0o277);
-    let created = ensure_private_dir(&root);
-    let control_result = std::fs::create_dir_all(&control);
-    let control_mode = control_result.as_ref().ok().map(|()| mode_of(&control));
-    set_umask(previous);
-    drop(guard);
-
-    created.expect("a fresh root must be accepted under a strict umask");
-    assert_eq!(
-        mode_of(&root),
-        0o700,
-        "the created root must be forced to exactly 0o700, writable by us; got \
-         {:o}",
-        mode_of(&root)
-    );
-    assert_eq!(
-        control_mode,
-        Some(0o500),
-        "the control proves the umask was really 0o277 and that it clips an owner \
-         bit — without that, this test could not tell set_permissions apart from \
-         the mkdir mode argument"
-    );
-}

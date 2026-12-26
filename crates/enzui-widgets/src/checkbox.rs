@@ -191,6 +191,7 @@ pub struct EnzCheckbox<'a, Message> {
     size: CheckboxSize,
     description: Cow<'a, str>,
     description_spacing: f32,
+    wrap: bool,
     enabled: bool,
     tokens: Option<CheckboxTokens>,
     id: Option<iced::advanced::widget::Id>,
@@ -217,6 +218,7 @@ pub fn enz_checkbox<'a, Message: 'a>(
         size: CheckboxSize::default(),
         description: Cow::Borrowed(""),
         description_spacing: DESCRIPTION_SPACING,
+        wrap: false,
         enabled: true,
         tokens: None,
         id: None,
@@ -258,6 +260,13 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
     /// default 0, the two lines set close as one block.
     pub fn description_spacing(mut self, spacing: f32) -> Self {
         self.description_spacing = enzui_core::metrics::FiniteNonNeg::new_or(spacing, 0.0).get();
+        self
+    }
+
+    /// Let a label or description that is too long for its room continue on the
+    /// next line instead of ending in an ellipsis.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
         self
     }
 
@@ -378,43 +387,56 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
             // typography scale and single-line + end-elision. The
             // `color_resolved` closure keeps the per-render token lookup,
             // including the 0.62 disabled alpha.
+            let label = tight(
+                enz_text(self.label.to_string()).size_px(label_size),
+                line_height,
+            );
+            let label = if self.wrap {
+                label.wrap(true)
+            } else {
+                label.single_line_elided()
+            };
             text_col = text_col.push(
-                tight(
-                    enz_text(self.label.to_string()).size_px(label_size),
-                    line_height,
-                )
-                .single_line_elided()
-                .color_resolved(move |theme: &iced::Theme| {
-                    let t = resolve(theme);
-                    if enabled {
-                        t.text_color
-                    } else {
-                        with_opacity(t.text_color, crate::color::disabled_alpha(t.disabled_alpha))
-                    }
-                })
-                .into_element(),
+                label
+                    .color_resolved(move |theme: &iced::Theme| {
+                        let t = resolve(theme);
+                        if enabled {
+                            t.text_color
+                        } else {
+                            with_opacity(
+                                t.text_color,
+                                crate::color::disabled_alpha(t.disabled_alpha),
+                            )
+                        }
+                    })
+                    .into_element(),
             );
         }
         if !self.description.is_empty() {
             let desc_size = sz.description_size();
+            let description = tight(
+                enz_text(self.description.to_string()).size_px(desc_size),
+                line_height,
+            );
+            let description = if self.wrap {
+                description.wrap(true)
+            } else {
+                description.single_line_elided()
+            };
             text_col = text_col.push(
-                tight(
-                    enz_text(self.description.to_string()).size_px(desc_size),
-                    line_height,
-                )
-                .single_line_elided()
-                .color_resolved(move |theme: &iced::Theme| {
-                    let t = resolve(theme);
-                    if enabled {
-                        t.description_color
-                    } else {
-                        with_opacity(
-                            t.description_color,
-                            crate::color::disabled_alpha(t.disabled_alpha),
-                        )
-                    }
-                })
-                .into_element(),
+                description
+                    .color_resolved(move |theme: &iced::Theme| {
+                        let t = resolve(theme);
+                        if enabled {
+                            t.description_color
+                        } else {
+                            with_opacity(
+                                t.description_color,
+                                crate::color::disabled_alpha(t.disabled_alpha),
+                            )
+                        }
+                    })
+                    .into_element(),
             );
         }
 
@@ -497,7 +519,10 @@ impl<'a, Message: 'a> EnzCheckbox<'a, Message> {
         // row a finger-sized target; 0 on the desktop leaves the row at its natural height.
         let inner = crate::min_height::min_height(inner, enzui_theme::control_scale::min_height())
             .align_y(iced::Alignment::Center);
-        let mut fb = focus_button_maybe_with(inner, on_press).semantics(semantics);
+        let mut fb = focus_button_maybe_with(inner, on_press)
+            .semantics(semantics)
+            // The label ends at the control's edge.
+            .focus_ring_gap(2.0);
         // Forward a caller-supplied stable id so `focus(id)` reaches the
         // FocusButton that owns focus registration.
         if let Some(id) = self.id {

@@ -25,6 +25,8 @@ impl Gallery {
             self.range_slider_specimen(),
             self.stepper_specimen(),
             self.chip_input_specimen(),
+            self.token_field_specimen(),
+            self.app_chooser_specimen(),
             self.otp_specimen(),
             self.rating_input_specimen(),
             self.specimen(
@@ -557,6 +559,72 @@ impl Gallery {
         .into_element()
     }
 
+    fn token_field_specimen(&self) -> Element<'_, Message> {
+        let used = |token| self.file_name.tokens().contains(&token);
+        let add = |token, icon| {
+            enz_button(token, Message::AddToken(token))
+                .icon(icon)
+                .size(ButtonSize::Sm)
+                .enabled(!used(token))
+                .into_element()
+        };
+        self.specimen(
+            "enz_token_field",
+            "Text with tokens in it. Type before, between and after them; Backspace and Delete remove one, Left and Right pass over it.",
+            column![
+                enzui_widgets::enz_token_field(
+                    "gallery-file-name",
+                    &self.file_name,
+                    |token| ((*token).to_owned(), if *token == "Number" { "hash" } else { "file-text" }),
+                    Message::FileName,
+                )
+                .label("New name")
+                .placeholder("Name")
+                .suffix(".jpg")
+                .into_element(),
+                row![add("Old name", "file-text"), add("Number", "hash")].spacing(8),
+            ]
+            .spacing(8)
+            .width(Length::Fill.max(420.0)),
+        )
+        .code_text(
+            "use enzui_widgets::enz_token_field;\n\n\
+             // In update:\n\
+             // Message::Name(event) => return self.name.update(event, \"new-name\"),\n\
+             enz_token_field(\"new-name\", &self.name, |piece| piece.describe(), Message::Name)\n    \
+                 .label(\"New name\")\n    \
+                 .suffix(\".jpg\")\n    \
+                 .into_element()"
+                .to_owned(),
+        )
+        .into_element()
+    }
+
+    fn app_chooser_specimen(&self) -> Element<'_, Message> {
+        self.specimen(
+            "enz_app_chooser",
+            "The list of an Open With dialog. Type to search every app; the arrow keys, Enter and a double click work while the search field keeps the keyboard.",
+            iced::widget::container(
+                enzui_widgets::app_chooser::enz_app_chooser(
+                    "gallery-apps",
+                    &self.apps,
+                    Message::AppChooser,
+                )
+                .takes_focus(false)
+                .into_element(),
+            )
+            .width(Length::Fill.max(420.0)),
+        )
+        .code_text(
+            "use enzui_widgets::app_chooser::enz_app_chooser;\n\n\
+             // In update:\n\
+             // let (open, task) = self.apps.update(event, \"apps\");\n\
+             enz_app_chooser(\"apps\", &self.apps, Message::Apps).into_element()"
+                .to_owned(),
+        )
+        .into_element()
+    }
+
     fn otp_specimen(&self) -> Element<'_, Message> {
         let k = &self.knobs;
         let length = k.number("otp.length", 6.0) as usize;
@@ -607,4 +675,25 @@ impl Gallery {
         )
         .into_element()
     }
+}
+
+pub(crate) fn sample_apps() -> enzui_widgets::app_chooser::AppChooserState {
+    use enzui_widgets::app_chooser::{AppChoice, AppChooserState};
+    let app = |name: &str, opens, note: Option<&str>| AppChoice {
+        id: name.to_lowercase(),
+        name: name.to_owned(),
+        icon: None,
+        opens,
+        note: note.map(str::to_owned),
+    };
+    AppChooserState::new(
+        "JPEG pictures",
+        vec![
+            app("Photos", true, Some("Default")),
+            app("Image Editor", true, Some("Used yesterday")),
+            app("Paint", true, None),
+            app("Calculator", false, None),
+            app("Text", false, None),
+        ],
+    )
 }

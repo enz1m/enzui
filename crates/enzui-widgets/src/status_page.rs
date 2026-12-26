@@ -1,4 +1,5 @@
-//! Centred empty and error states with optional artwork and action buttons.
+//! Centred empty and error states with optional artwork and action buttons,
+//! which move to a second line when they don't fit side by side.
 //!
 //! Page content centres inside a minimum-height region that grows with content;
 //! centring within a taller parent requires a caller container. Inline content
@@ -64,7 +65,7 @@ pub struct StatusPageTokens {
     pub outer_spacing: f32,
     /// Compact stack gap; defaults to 4.
     pub outer_spacing_compact: f32,
-    /// Gap between action buttons; defaults to 8.
+    /// Gap between action buttons, and extra room above them; defaults to 8.
     pub action_gap: f32,
     /// Page height floor without image intent; defaults to 180.
     pub min_height_page: f32,
@@ -417,9 +418,13 @@ impl<'a, Message: Clone + 'a> EnzStatusPage<'a, Message> {
         if !action_row.is_empty() {
             let r = row(action_row)
                 .spacing(t.action_gap)
-                .align_y(Alignment::Center);
+                .align_y(Alignment::Center)
+                .wrap()
+                .vertical_spacing(t.action_gap)
+                .align_x(Alignment::Center);
             children.push(
                 container(r)
+                    .padding(Padding::ZERO.top(t.action_gap))
                     .align_x(Alignment::Center)
                     .width(Length::Fill)
                     .into(),

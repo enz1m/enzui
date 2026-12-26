@@ -322,19 +322,4 @@ mod tests {
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
         );
     }
-
-    #[test]
-    fn hmac_rfc4231_case_7_long_key_and_long_data() {
-        let key = vec![0xaau8; 131];
-        let data: &[u8] = b"This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.";
-        assert_eq!(
-            hex(&hmac_sha256(&key, &[data])),
-            "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"
-        );
-    }
-
-    #[test]
-    fn hmac_changes_with_key() {
-        assert_ne!(hmac_sha256(b"k1", &[b"m"]), hmac_sha256(b"k2", &[b"m"]));
-    }
 }

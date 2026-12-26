@@ -7,7 +7,7 @@
 //! Standalone [`crate::titlebar_actions`] does not receive that budget.
 //!
 //! The band adopts its shell slot’s height and tone unless explicitly overridden.
-//! Outside a shell it uses [`DEFAULT_TITLEBAR_HEIGHT`] and the standalone tone.
+//! Outside a shell it uses [`titlebar_height`](crate::title_bar::titlebar_height) and the standalone tone.
 //! Window buttons are built when [`EnzTitleBar::on_gesture`] is wired. Route emitted
 //! [`WindowCommand`] values to the originating window’s ID. Child controls receive
 //! events before the drag surface, and window controls are non-draggable.
@@ -52,6 +52,21 @@ include!("title_bar/shell_band.rs");
 /// same as the toggle's stand-off from the window edge, so the close
 /// button's corner is square.
 pub const DEFAULT_TITLEBAR_HEIGHT: f32 = 44.0;
+
+/// The titlebar height at the effective text size, in px: the theme's height
+/// plus what a text field in the bar grows by, so the field keeps its distance
+/// from the window edge. Smaller text leaves the theme's height alone.
+#[must_use]
+pub fn titlebar_height() -> f32 {
+    let theme = enzui_core::metrics::FinitePositive::new_or(
+        enzui_theme::text_defaults::sizing().titlebar_height,
+        DEFAULT_TITLEBAR_HEIGHT,
+    )
+    .get();
+    let field = crate::text_field::TextFieldSize::Md.tokens().height;
+    let growth = field - field / enzui_theme::text_scale::effective().factor();
+    theme + growth.max(0.0)
+}
 
 /// Default horizontal padding inside the bar (`spacing-md`).
 pub const DEFAULT_TITLEBAR_PADDING_X: f32 = 12.0;
@@ -677,11 +692,11 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
     /// |---|---|---|
     /// | 1. explicit | [`Self::height`] | the caller pinned one exact height |
     /// | 2. ambient | [`with_shell_band`] | the shell owns the band it reserved |
-    /// | 3. theme | `sizing.titlebar_height` | a standalone bar follows the theme band |
+    /// | 3. theme | [`titlebar_height`] | a standalone bar follows the theme band |
     ///
     /// Rung 2 makes a bar in a shell slot paint exactly the band the shell
     /// reserved, whatever height the shell's tokens give it. Rung 3 is the
-    /// same theme token as the shell's default, so a bar outside any shell looks
+    /// same height as the shell's default, so a bar outside any shell looks
     /// like one inside it.
     ///
     /// This reads the ambient scope, so it answers for where it is called;
@@ -689,13 +704,9 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
     /// inside the shell's slot closure.
     #[must_use]
     pub fn resolved_height(&self) -> f32 {
-        self.height.or_else(shell_band_height).unwrap_or_else(|| {
-            enzui_core::metrics::FinitePositive::new_or(
-                enzui_theme::text_defaults::sizing().titlebar_height,
-                DEFAULT_TITLEBAR_HEIGHT,
-            )
-            .get()
-        })
+        self.height
+            .or_else(shell_band_height)
+            .unwrap_or_else(titlebar_height)
     }
 
     /// Horizontal padding in px. Zero is expressible intent (a flush bar)
@@ -866,7 +877,7 @@ impl<'a, Message: Clone + 'a> EnzTitleBar<'a, Message> {
     pub fn into_element(self) -> Element<'a, Message> {
         // Resolved here, inside the shell's slot closure, so a bar with
         // no explicit height takes the shell band the closure published.
-        // Standalone (no shell scope) this is `DEFAULT_TITLEBAR_HEIGHT`.
+        // Standalone (no shell scope) this is [`titlebar_height`].
         let height = self.resolved_height();
         // a phone app's main screen: the large title, on the page itself (no band)
         // (a phone shows one pane at a time: a pane's header is the page's)

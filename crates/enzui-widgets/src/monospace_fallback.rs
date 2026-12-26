@@ -40,7 +40,8 @@ fn family_has_upright_mono_face(db: &fontdb::Database, family: &str) -> bool {
 ///
 /// Returns the first qualifying preference using the database’s canonical spelling.
 /// Otherwise returns the lexicographically smallest primary family name on a qualifying
-/// face, or `None` when no upright monospaced face exists.
+/// face other than an emoji font, then an installed preference that is not marked
+/// monospaced, or `None`.
 pub fn resolve_monospace_family(db: &fontdb::Database) -> Option<String> {
     for pref in MONOSPACE_PREFERENCES {
         if family_has_upright_mono_face(db, pref)
@@ -55,6 +56,8 @@ pub fn resolve_monospace_family(db: &fontdb::Database) -> Option<String> {
         if face.monospaced
             && face.style == fontdb::Style::Normal
             && let Some((name, _)) = face.families.first()
+            // Emoji fonts are marked monospaced and carry wide digits.
+            && !name.contains("Emoji")
         {
             match fallback {
                 None => fallback = Some(name.as_str()),
@@ -63,7 +66,12 @@ pub fn resolve_monospace_family(db: &fontdb::Database) -> Option<String> {
             }
         }
     }
-    fallback.map(str::to_owned)
+    // Some monospace families do not set the font's fixed-pitch flag.
+    fallback.map(str::to_owned).or_else(|| {
+        MONOSPACE_PREFERENCES
+            .iter()
+            .find_map(|name| canonical_family_name(db, name))
+    })
 }
 
 fn canonical_family_name(db: &fontdb::Database, family: &str) -> Option<String> {

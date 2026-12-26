@@ -50,6 +50,10 @@ pub const DEFAULT_LABEL_MAX_FRACTION: f32 = 0.5;
 /// Never permits smaller fields when the host cannot fit them.
 pub const MIN_FIELD_WIDTH: f32 = 64.0;
 
+/// Narrowest flexible control, in logical pixels at the default text size, that
+/// still shares a line in a [`form_multi_field`] row.
+pub const MIN_SHARED_FIELD_WIDTH: f32 = 150.0;
+
 /// Policy for placing captions above controls or alongside them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FormWrap {
@@ -76,7 +80,7 @@ enum RowData<'a, Message> {
 }
 
 /// One row of an [`EnzForm`]. Build it with [`form_field`],
-/// [`form_multi_field`] or [`form_row`].
+/// [`form_multi_field`], [`form_row`] or [`form_break`].
 pub struct FormRow<'a, Message>(RowData<'a, Message>);
 
 /// A label paired with a single field. Establishes the shared label track.
@@ -92,6 +96,8 @@ pub fn form_field<'a, Message>(
 
 /// Pairs one label with controls in a horizontal field row.
 /// Each control retains its width policy; equally weighted Fill controls share remaining space equally.
+/// Where that would leave one of them narrower than [`MIN_SHARED_FIELD_WIDTH`],
+/// the controls go below each other instead.
 /// Compose a custom row through `form_field` when different proportions are needed.
 pub fn form_multi_field<'a, Message>(
     label: impl Into<String>,
@@ -107,6 +113,12 @@ pub fn form_multi_field<'a, Message>(
 /// The content retains its own width policy and may hug rather than fill that offer.
 pub fn form_row<'a, Message>(content: impl Into<Element<'a, Message>>) -> FormRow<'a, Message> {
     FormRow(RowData::Full(content.into()))
+}
+
+/// Separates two groups of rows: the gap at this place is twice the row gap.
+#[must_use]
+pub fn form_break<'a, Message: 'a>() -> FormRow<'a, Message> {
+    form_row(iced::widget::Space::new())
 }
 
 /// Create a label-aligned form with a form-measured shared label track.
@@ -312,19 +324,18 @@ impl<'a, Message: 'a> From<EnzForm<'a, Message>> for Element<'a, Message> {
                     specs.push(RowSpec {
                         label: Some(label),
                         caption_id,
+                        fields: 1,
                     });
                 }
                 RowData::Multi { label, controls } => {
                     let (element, caption_id) = caption(&label);
                     children.push(element);
-                    let composed: Element<'a, Message> = iced::widget::Row::with_children(controls)
-                        .spacing(label_gap)
-                        .width(Length::Fill)
-                        .into();
-                    children.push(composed);
+                    let fields = controls.len();
+                    children.extend(controls);
                     specs.push(RowSpec {
                         label: Some(label),
                         caption_id,
+                        fields,
                     });
                 }
                 RowData::Full(content) => {
@@ -332,6 +343,7 @@ impl<'a, Message: 'a> From<EnzForm<'a, Message>> for Element<'a, Message> {
                     specs.push(RowSpec {
                         label: None,
                         caption_id: None,
+                        fields: 1,
                     });
                 }
             }
@@ -377,15 +389,66 @@ fn place_cell<Message>(
     child.as_widget_mut().measure(tree, renderer, &limits)
 }
 
+/// Place a row's controls from the origin, side by side when there is room.
+fn place_fields<Message>(
+    children: &mut [Element<'_, Message>],
+    trees: &mut [Tree],
+    renderer: &iced::Renderer,
+    available: Size,
+    hug: bool,
+    gap: f32,
+) -> (Vec<layout::Node>, Size) {
+    if let ([child], [tree]) = (&mut *children, &mut *trees) {
+        let node = place_cell(
+            child,
+            tree,
+            renderer,
+            available.width,
+            available.height,
+            hug,
+        );
+        let size = node.size();
+        return (vec![node], size);
+    }
+    let width = if hug { Length::Shrink } else { Length::Fill };
+    let limits = layout::Limits::new(Size::ZERO, available);
+    let mut place = |axis, children: &mut [Element<'_, Message>]| {
+        layout::flex::resolve(
+            axis,
+            renderer,
+            &limits,
+            width,
+            Length::Shrink,
+            iced::Padding::ZERO,
+            gap,
+            iced::Alignment::Start,
+            children,
+            trees,
+        )
+    };
+    let narrowest = enzui_theme::text_scale::ui_px(MIN_SHARED_FIELD_WIDTH);
+    let mut line = place(layout::flex::Axis::Horizontal, children);
+    if available.width.is_finite()
+        && children.iter().zip(line.children()).any(|(child, node)| {
+            child.as_widget().size().width.is_fill() && node.size().width < narrowest
+        })
+    {
+        line = place(layout::flex::Axis::Vertical, children);
+    }
+    (line.children().to_vec(), line.size())
+}
+
 struct RowSpec {
     label: Option<String>,
     /// The caption's widget id, when the form has an id prefix.
     caption_id: Option<iced::advanced::widget::Id>,
+    /// How many controls follow the caption.
+    fields: usize,
 }
 
 impl RowSpec {
     fn child_count(&self) -> usize {
-        if self.label.is_some() { 2 } else { 1 }
+        usize::from(self.label.is_some()) + self.fields
     }
 }
 
@@ -491,7 +554,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FormWidget<'_, Me
         let n_rows = self.specs.len();
         for (row_i, spec) in self.specs.iter().enumerate() {
             let row_h = if spec.label.is_some() {
-                let (label_i, field_i) = (ci, ci + 1);
+                let (label_i, fields) = (ci, ci + 1..ci + spec.child_count());
                 if stacked {
                     let label_node = place_cell(
                         &mut self.children[label_i],
@@ -502,22 +565,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FormWidget<'_, Me
                         hug,
                     );
                     let label_h = label_node.size().height;
-                    let field_node = place_cell(
-                        &mut self.children[field_i],
-                        &mut tree.children[field_i],
+                    let (field_nodes, field) = place_fields(
+                        &mut self.children[fields.clone()],
+                        &mut tree.children[fields],
                         renderer,
-                        avail_w,
-                        content_h,
+                        Size::new(avail_w, content_h),
                         hug,
+                        self.label_gap,
                     );
-                    let field_h = field_node.size().height;
+                    let field_h = field.height;
                     widest_stacked_cell = widest_stacked_cell
                         .max(label_node.size().width)
-                        .max(field_node.size().width);
+                        .max(field.width);
                     nodes.push(label_node.move_to(Point::new(self.inset, y)));
-                    nodes.push(
-                        field_node.move_to(Point::new(self.inset, y + label_h + self.label_gap)),
-                    );
+                    let origin = Vector::new(self.inset, y + label_h + self.label_gap);
+                    nodes.extend(field_nodes.into_iter().map(|node| node.translate(origin)));
                     label_h + self.label_gap + field_h
                 } else {
                     let label_node = self.children[label_i].as_widget_mut().measure(
@@ -530,25 +592,30 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FormWidget<'_, Me
                     } else {
                         f32::INFINITY
                     };
-                    let field_node = place_cell(
-                        &mut self.children[field_i],
-                        &mut tree.children[field_i],
+                    let (field_nodes, field) = place_fields(
+                        &mut self.children[fields.clone()],
+                        &mut tree.children[fields],
                         renderer,
-                        field_avail,
-                        content_h,
+                        Size::new(field_avail, content_h),
                         hug,
+                        self.label_gap,
                     );
                     let label_h = label_node.size().height;
-                    let field_h = field_node.size().height;
-                    widest_inline_field = widest_inline_field.max(field_node.size().width);
+                    let field_h = field.height;
+                    widest_inline_field = widest_inline_field.max(field.width);
                     let row_h = label_h.max(field_h);
+                    // The caption belongs beside the first line of controls, not
+                    // halfway down to a second line or a control's error text.
+                    let line = crate::text_field::TextFieldSize::Md.tokens().height;
+                    let beside = row_h.min(label_h.max(line));
                     nodes.push(
-                        label_node.move_to(Point::new(self.inset, y + (row_h - label_h) / 2.0)),
+                        label_node.move_to(Point::new(self.inset, y + (beside - label_h) / 2.0)),
                     );
-                    nodes.push(field_node.move_to(Point::new(
+                    let origin = Vector::new(
                         self.inset + track + self.label_gap,
                         y + (row_h - field_h) / 2.0,
-                    )));
+                    );
+                    nodes.extend(field_nodes.into_iter().map(|node| node.translate(origin)));
                     row_h
                 }
             } else {

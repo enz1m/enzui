@@ -380,13 +380,26 @@ fn rename_noreplace(
 ) -> io::Result<()> {
     #[cfg(test)]
     fault::run(fault::Point::Rename)?;
-    rustix::fs::renameat_with(
+    let renamed = rustix::fs::renameat_with(
         source.parent.fd(),
         &source.name,
         destination.fd(),
         name,
         rustix::fs::RenameFlags::NOREPLACE,
-    )
+    );
+    match renamed {
+        // Some FUSE and network filesystems have no no-clobber rename.
+        Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => {
+            match rustix::fs::statat(destination.fd(), name, AtFlags::SYMLINK_NOFOLLOW) {
+                Err(rustix::io::Errno::NOENT) => {
+                    rustix::fs::renameat(source.parent.fd(), &source.name, destination.fd(), name)
+                }
+                Err(error) => Err(error),
+                Ok(_) => Err(rustix::io::Errno::EXIST),
+            }
+        }
+        outcome => outcome,
+    }
     .map_err(io::Error::from)
 }
 

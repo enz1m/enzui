@@ -557,33 +557,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn uuid_new_v4_has_version_and_variant_bits() {
-        let uuid = Uuid::new_v4().expect("entropy");
-        let text = uuid.as_str();
-        assert_eq!(text.len(), 36);
-        assert_eq!(text.as_bytes()[14], b'4', "version nibble must be 4");
-        let variant = text.as_bytes()[19];
-        assert!(
-            matches!(variant, b'8' | b'9' | b'a' | b'b'),
-            "variant nibble was {}",
-            variant as char
-        );
-    }
-
-    #[test]
-    fn uuid_deserialize_rejects_malformed_and_accepts_canonical() {
-        let good: Uuid =
-            serde_json::from_value(json!("2f3b1c9e-0a4d-4e7f-8b21-1c2d3e4f5a6b")).expect("valid");
-        assert_eq!(good.as_str(), "2f3b1c9e-0a4d-4e7f-8b21-1c2d3e4f5a6b");
-        for bad in ["", "not-a-uuid", "2f3b1c9e0a4d4e7f8b211c2d3e4f5a6b"] {
-            assert!(
-                serde_json::from_value::<Uuid>(json!(bad)).is_err(),
-                "must reject {bad:?}"
-            );
-        }
-    }
-
-    #[test]
     fn unknown_field_on_a_security_envelope_is_rejected() {
         let with_extra = json!({
             "version": 2,

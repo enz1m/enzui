@@ -26,6 +26,7 @@
 mod animated_image;
 #[path = "../common/corner_probe.rs"]
 pub mod corner_probe;
+mod glyph_selection_scrolled;
 #[path = "../common/honest_frame_driver.rs"]
 pub mod honest_frame_driver;
 

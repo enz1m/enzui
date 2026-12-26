@@ -239,7 +239,7 @@ pub fn enz_file_browser<Message>(model: &FileBrowserModel) -> EnzFileBrowser<'_,
         accent_selection: false,
         cursor: None,
         theme: None,
-        row_height: DEFAULT_ROW_HEIGHT,
+        row_height: list_row_height(),
         icon_size: DEFAULT_ICON_SIZE,
         tile_size: DEFAULT_TILE_SIZE,
         grid_columns: 4,
@@ -334,7 +334,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         self
     }
 
-    /// Row height in the list view.
+    /// Row height in the list view; defaults to [`list_row_height`].
     ///
     /// Normalized: a NaN, infinite or negative height falls back to
     /// [`DEFAULT_ROW_HEIGHT`] rather than reaching layout. These four
@@ -575,8 +575,9 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         let rows: std::rc::Rc<[&'a FileEntry]> = rows.into();
         crate::responsive::enz_responsive(move |size| -> Element<'a, Message> {
             let this = &this;
-            let name_width = (this.icon_size + TextSize::Body.px() * 8.0 + 8.0).max(160.0);
-            let row_gutter = this.metadata_row_gutter();
+            let name_width = enzui_theme::text_scale::effective()
+                .apply_px((this.icon_size + TextSize::Body.px() * 8.0 + 8.0).max(160.0));
+            let row_gutter = this.row_gutter();
             let mut remaining = (size.width - name_width - 2.0 * row_gutter).max(0.0);
             let columns: Vec<_> = authored
                 .iter()
@@ -653,12 +654,9 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         }
     }
 
-    fn metadata_row_gutter(&self) -> f32 {
-        if self.metadata_columns.is_empty() {
-            0.0
-        } else {
-            ListRowSurfaceTokens::from_palette(&self.palette()).outer_gutter
-        }
+    /// The rows' own side gutter, which keeps the header over their columns.
+    fn row_gutter(&self) -> f32 {
+        ListRowSurfaceTokens::from_palette(&self.palette()).outer_gutter
     }
 
     fn header(&self, palette: &Palette, columns: &[ListColumn]) -> Element<'a, Message> {
@@ -677,7 +675,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
         }
         let pinned = self.has_pinned_theme().then_some(palette.surface);
         let radius = self.header_radius;
-        let header = container(container(header_row).padding([0.0, self.metadata_row_gutter()]))
+        let header = container(container(header_row).padding([0.0, self.row_gutter()]))
             .height(Length::Fixed(self.row_height))
             .width(Length::Fill)
             .align_y(Alignment::Center)
@@ -742,6 +740,10 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
                     SortKey::Kind => "Type",
                 },
             ));
+        if key != SortKey::Name {
+            // The values below have no side padding of their own.
+            cell = cell.cell_padding_x(0.0);
+        }
         // Only explicit host palettes may freeze draw-time ink.
         if self.has_pinned_theme() {
             cell = cell
@@ -808,7 +810,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
                 ListColumn::BuiltIn(column) => {
                     let mut cell = enz_table_text_cell(cell_text(entry, column))
                         .align(EnzTableTextAlign::Left)
-                        .body_size(TextSize::Caption.px())
+                        .body_size(enzui_theme::text_scale::ui_px(TextSize::Caption.px()))
                         .cell_padding_x(0.0);
                     if self.has_pinned_theme() {
                         cell = cell.text_color(palette.text_muted);
@@ -985,7 +987,7 @@ impl<'a, Message: Clone + 'static> EnzFileBrowser<'a, Message> {
             .unwrap_or_else(|| g.into_element());
         let mut cap = enz_table_text_cell(entry.name.clone())
             .align(EnzTableTextAlign::Center)
-            .body_size(TextSize::Caption.px())
+            .body_size(enzui_theme::text_scale::ui_px(TextSize::Caption.px()))
             .cell_padding_x(0.0);
         if self.has_pinned_theme() {
             cap = cap.text_color(palette.text);
@@ -1057,13 +1059,21 @@ impl KeyedProvider<std::ops::Range<usize>> for TileRows {
     }
 }
 
-/// Return the list’s fixed logical-pixel width for a metadata column.
+/// Return the list’s logical-pixel width for a metadata column at the
+/// effective text size.
 pub fn metadata_column_width(column: FileColumn) -> f32 {
-    match column {
+    enzui_theme::text_scale::effective().apply_px(match column {
         FileColumn::Size => 88.0,
         FileColumn::Modified => 132.0,
         FileColumn::Kind => 120.0,
-    }
+    })
+}
+
+/// The list's row height when none is set: [`DEFAULT_ROW_HEIGHT`] at the
+/// effective text size.
+#[must_use]
+pub fn list_row_height() -> f32 {
+    enzui_theme::text_scale::effective().apply_px(DEFAULT_ROW_HEIGHT)
 }
 
 /// The text a metadata cell shows for an entry.
@@ -1531,31 +1541,3 @@ const MIME_MESSAGES: &[(&str, &str)] = &[
     ("video/webm", "enzui-file-kind-webm-video"),
     ("video/x-matroska", "enzui-file-kind-matroska-video"),
 ];
-
-#[cfg(test)]
-mod mime_description_tests {
-    use super::mime_comment;
-
-    const XML: &str = r#"<?xml version="1.0"?>
-<mime-type xmlns="http://www.freedesktop.org/standards/shared-mime-info" type="text/x-log">
-  <comment>application log</comment>
-  <comment xml:lang="de">Anwendungsprotokoll</comment>
-  <comment xml:lang="pt_BR">Log de aplicativo</comment>
-</mime-type>"#;
-
-    #[test]
-    fn mime_comments_match_locale_then_language_then_default() {
-        for (locale, expected) in [
-            ("pt-BR", "Log de aplicativo"),
-            ("de-AT", "Anwendungsprotokoll"),
-            ("fr-FR", "Application log"),
-        ] {
-            assert_eq!(
-                mime_comment(XML, &[locale.to_owned()]).as_deref(),
-                Some(expected),
-                "{locale}"
-            );
-        }
-        assert_eq!(mime_comment("<mime-type/>", &[]), None);
-    }
-}

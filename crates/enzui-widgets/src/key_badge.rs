@@ -37,10 +37,9 @@ fn sane(v: f32, fallback: f32) -> f32 {
 // The interface face at medium weight, as keycaps read in macOS menus,
 // GNOME's shortcuts window and Windows key captions; a typewriter face made
 // "Ctrl" look like code.
-const DEFAULT_GLYPH_FONT: Font = Font {
-    weight: iced::font::Weight::Medium,
-    ..Font::DEFAULT
-};
+fn default_glyph_font() -> Font {
+    crate::text::ui_font(enzui_theme::WeightRung::Medium)
+}
 
 fn glyph_text<'a>(key: &str, size: f32, font: Font) -> text::Text<'a, iced::Theme> {
     // Generic monospace needs an upright-face fallback registered before shaping.
@@ -153,7 +152,7 @@ pub fn enz_key_badge<'a, Message>(key: impl Into<String>) -> EnzKeyBadge<'a, Mes
         tokens: None,
         token_resolver: KeyBadgeTokens::from_palette,
         closure_resolver: None,
-        font: DEFAULT_GLYPH_FONT,
+        font: default_glyph_font(),
         symbol: true,
         _phantom: std::marker::PhantomData,
     }

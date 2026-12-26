@@ -186,6 +186,10 @@ enum Kind<'a, Message> {
         checked: bool,
         on_toggle: Box<dyn Fn(bool) -> Message + 'a>,
     },
+    Radio {
+        selected: bool,
+        on_select: Message,
+    },
     Entry {
         value: &'a str,
         placeholder: Cow<'a, str>,
@@ -233,6 +237,7 @@ pub struct EnzPreferencesRow<'a, Message> {
     id_prefix: Option<String>,
     kind: Option<Kind<'a, Message>>,
     suffixes: Vec<Element<'a, Message>>,
+    trailing: Option<Element<'a, Message>>,
     tokens: Option<PreferencesRowTokens>,
 }
 
@@ -258,6 +263,7 @@ pub fn enz_preferences_row<'a, Message: Clone + 'a>(
         id_prefix: None,
         kind: None,
         suffixes: Vec::new(),
+        trailing: None,
         tokens: None,
     }
 }
@@ -296,7 +302,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
 
     /// Reserve this label-column width before stacking, in logical pixels.
     ///
-    /// Defaults to the accessory width. Derive explicit pins from current text
+    /// Defaults to the accessory width, up to 140 at the default text size. Derive explicit pins from current text
     /// metrics when they should follow typography scaling. Labels and descriptions
     /// may still wrap; non-finite or negative values are ignored.
     pub fn label_min_width(mut self, width: f32) -> Self {
@@ -369,12 +375,32 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
         });
         self
     }
+    /// Makes the row one choice of several, with a radio button before its text.
+    ///
+    /// Selecting it is up to the caller, which marks one row of the group as
+    /// `selected`. A press elsewhere on the row selects it too, except on a
+    /// [`Self::suffix`], so a choice can have its own Edit and Remove buttons.
+    pub fn radio(mut self, selected: bool, on_select: Message) -> Self {
+        self.kind = Some(Kind::Radio {
+            selected,
+            on_select,
+        });
+        self
+    }
     /// Adds a secondary control before the main control, inside the row's surface.
     ///
     /// Suffixes retain insertion order and narrow-width stacking. Their presses
     /// do not toggle a switch row. Whole-row action buttons ignore suffixes.
     pub fn suffix(mut self, control: impl Into<Element<'a, Message>>) -> Self {
         self.suffixes.push(control.into());
+        self
+    }
+    /// Puts a control after the row's own, such as a menu with more actions.
+    ///
+    /// It stands beside the row: a press, hover fill and focus of the row stop
+    /// before it, and it stays at the row's end in a narrow window.
+    pub fn trailing(mut self, control: impl Into<Element<'a, Message>>) -> Self {
+        self.trailing = Some(control.into());
         self
     }
     /// Sets the shared entry/password size tier, defaulting to [`Md`](crate::text_field::TextFieldSize::Md), the size of a standalone field.
@@ -489,11 +515,25 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
     }
 
     /// Convert into an iced [`Element`].
+    pub fn into_element(mut self) -> Element<'a, Message> {
+        let trailing = self.trailing.take();
+        let rtl = enzui_core::placement::resolve_direction(self.direction)
+            == enzui_core::placement::Direction::RightToLeft;
+        let row = self.into_row();
+        match trailing {
+            Some(control) => iced::widget::row![container(row).width(Length::Fill), control]
+                .align_y(Alignment::Center)
+                .mirrored(rtl)
+                .into(),
+            None => row,
+        }
+    }
+
     #[allow(
         clippy::missing_panics_doc,
         reason = "panics only on a broken invariant: the chevron is pushed just before it is taken"
     )]
-    pub fn into_element(self) -> Element<'a, Message> {
+    fn into_row(self) -> Element<'a, Message> {
         let t = self.tokens.unwrap_or_default();
         let enabled = self.enabled;
         let has_subtitle = !self.subtitle.is_empty();
@@ -556,6 +596,32 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
 
         let mut label_children: Vec<Element<'a, Message>> = Vec::new();
 
+        if let Some(Kind::Radio {
+            selected,
+            on_select,
+        }) = &self.kind
+        {
+            // The row paints its title, so the radio carries it as a name only.
+            let on_select = on_select.clone();
+            let mut radio =
+                crate::radio_button::enz_radio_button("", true, selected.then_some(true), {
+                    move |_| on_select.clone()
+                })
+                .aria_label(title.clone())
+                .enabled(enabled);
+            if let Some(id) = control_id.clone() {
+                radio = radio.id(id);
+            } else if let Some(prefix) = &control_id_prefix {
+                radio = radio.id(enzui_core::identity::derive_id(prefix, &title));
+            }
+            label_children.push(
+                container(radio)
+                    .width(Length::Fixed(t.icon_slot))
+                    .align_x(Alignment::Center)
+                    .into(),
+            );
+        }
+
         if !self.icon.is_empty() {
             let icon_tone = if enabled {
                 TextTone::Default
@@ -586,6 +652,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
 
         let mut trailing_children: Vec<Element<'a, Message>> = Vec::new();
         let mut trailing_min_width: Option<f32> = None;
+        let mut trailing_compact_width: Option<f32> = None;
         let mut expand_when_stacked = false;
         let kind = self.kind;
         let field_size = self.field_size;
@@ -598,7 +665,11 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
             _ => None,
         };
         let is_custom_control = matches!(kind, Some(Kind::Control { .. }));
-        let is_switch = matches!(kind, Some(Kind::Switch { .. }));
+        let replay_to = match kind {
+            Some(Kind::Switch { .. }) => Some(switch_press::Target::Last),
+            Some(Kind::Radio { .. }) => Some(switch_press::Target::First),
+            _ => None,
+        };
         match kind {
             Some(Kind::Action { value, chevron, .. }) => {
                 if !value.is_empty() {
@@ -745,6 +816,14 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 } else {
                     TextTone::Disabled
                 };
+                // The slot fits the longest choice; this is what the current one needs.
+                let caption_width = crate::text_measure::enz_text_measure_width(
+                    &current,
+                    crate::text_measure::MeasureTypography::new(crate::enz_text::TextSize::Body)
+                        .pin_size_px(t.value_size),
+                );
+                trailing_compact_width =
+                    Some((caption_width + t.gap / 2.0 + t.chevron_size + 12.0).ceil() + 1.0);
                 let caption = enz_text(current.to_string())
                     .size_px(t.value_size)
                     .tone(value_tone)
@@ -756,11 +835,14 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                         let p = crate::theme_lookup::palette(theme);
                         crate::enz_text::TextTokens::from_palette(&p).color_for(value_tone)
                     });
-                let trigger_body = container(
-                    row![container(caption).width(Length::Fill), chevron]
-                        .spacing(t.gap / 2.0)
-                        .align_y(Alignment::Center),
-                )
+                // The trigger hugs its value, and a hugging row measures the text first:
+                // a long value would leave the arrow no width. So the text reserves it.
+                let trigger_body = container(iced::widget::stack![
+                    container(caption).padding(Padding::ZERO.right(t.gap / 2.0 + t.chevron_size)),
+                    container(chevron)
+                        .align_right(Length::Fill)
+                        .center_y(Length::Fill),
+                ])
                 .padding(Padding::from([2.0, 6.0]));
 
                 let radius = t.row_radius;
@@ -881,12 +963,13 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                         .into(),
                 );
             }
-            None => {}
+            Some(Kind::Radio { .. }) | None => {}
         }
 
         if !self.suffixes.is_empty() && action_on_click.is_none() {
             // The main control keeps its own width; the lane then sizes to
             // the suffixes plus that width, so a suffix is never squeezed.
+            trailing_compact_width = None;
             if let Some(width) = trailing_min_width.take() {
                 trailing_children = vec![
                     container(row(trailing_children).mirrored(rtl).spacing(t.gap))
@@ -916,6 +999,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 expand_when_stacked,
             )
             .label_min_width(self.label_min_width)
+            .trailing_compact_width(trailing_compact_width)
             .rtl(rtl)
             .into()
         } else {
@@ -928,10 +1012,12 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
             t.row_height
         }
         .max(field_height_floor);
+        // Whether wrapped text or a control below it can make the row taller.
+        let grows = (self.subtitle_wrap && has_subtitle) || can_stack;
 
         if let Some(on_click) = action_on_click {
             // This token is a total across both edges, not padding per edge.
-            let v_pad = if self.subtitle_wrap && has_subtitle {
+            let v_pad = if grows && has_subtitle {
                 t.wrap_vertical_padding / 2.0
             } else {
                 0.0
@@ -956,7 +1042,7 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                         )
                     }
                 });
-            if (self.subtitle_wrap && has_subtitle) || can_stack {
+            if grows {
                 surface = surface.content_height(true);
             }
             if let Some(id) = control_id {
@@ -965,13 +1051,13 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
                 surface = surface.id_prefix(prefix);
             }
             let mut el: Element<'a, Message> = surface.into();
-            if (self.subtitle_wrap && has_subtitle) || can_stack {
+            if grows {
                 el = min_height(el, base_h).into();
             }
             return el;
         }
 
-        let v_pad = if self.subtitle_wrap && has_subtitle {
+        let v_pad = if grows && has_subtitle {
             t.wrap_vertical_padding / 2.0
         } else {
             0.0
@@ -981,15 +1067,16 @@ impl<'a, Message: Clone + 'a> EnzPreferencesRow<'a, Message> {
             .align_y(Alignment::Center)
             .width(Length::Fill);
 
-        let el: Element<'a, Message> = if (self.subtitle_wrap && has_subtitle) || can_stack {
+        let el: Element<'a, Message> = if grows {
             min_height(padded, base_h).into()
         } else {
             padded.height(Length::Fixed(base_h)).into()
         };
-        let el = if is_switch && enabled {
-            switch_press::switch_press(el, t.row_radius, self.switch_hover)
-        } else {
-            el
+        let el = match replay_to {
+            Some(target) if enabled => {
+                switch_press::switch_press(el, target, t.row_radius, self.switch_hover)
+            }
+            _ => el,
         };
 
         if is_custom_control && !title.trim().is_empty() {

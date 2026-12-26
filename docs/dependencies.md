@@ -11,12 +11,12 @@ the foundation revisions recorded in their own dependency guides.
 
 | Source | Revision |
 | --- | --- |
-| [iced](https://github.com/enz1m/enzim-iced) | `e4ddc38be872723b3644399b921f1100f0ff0ec5` |
-| [wgpu family](https://github.com/enz1m/enzim-wgpu) | `38c09dc3e4d3e6516cd9fadfbb39527fb79c03fc` |
-| [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `6643670aa62e85c9a4a1a6fcb0424b36e2285ee5` |
-| [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `a00feff5bb6c22b34a22516159feeebbbbf44ede` |
-| [winit](https://github.com/enz1m/enzim-winit) | `405e1caca89357f6da20eafe7ed8abc686567092` |
-| [AccessKit family](https://github.com/enz1m/enzim-accesskit) | `1ae742395b45ddcf96cdbf5038e7e792ce7e77aa` |
+| [iced](https://github.com/enz1m/enzim-iced) | `33228146c7c765be4fe168e30e74e7189adb517c` |
+| [wgpu family](https://github.com/enz1m/enzim-wgpu) | `d75a19b3e11b8ef7395c7796700547c7e7c68887` |
+| [cosmic-text](https://github.com/enz1m/enzim-cosmic-text) | `bf7bea0557b43a380a5bbb565cdcee5913afb850` |
+| [cryoglyph](https://github.com/enz1m/enzim-cryoglyph) | `713c4d27dd2115ba8a210f5ba07a3fb241cccc61` |
+| [winit](https://github.com/enz1m/enzim-winit) | `bebc72558b1dd3318db5d6f8857004ba56a3a1e7` |
+| [AccessKit family](https://github.com/enz1m/enzim-accesskit) | `de805f5e07c5bc1af633ecd2201958f8c7dc064e` |
 | [zbus family](https://github.com/enz1m/enzim-zbus) | `e182645b56d15e637bb6c8144f99ebfa7f900716` |
 
 The patched softbuffer source is bundled by the iced fork. The bounded native
@@ -66,7 +66,7 @@ the application's root Cargo.toml (merge with an existing table):
 
 ```toml
 [patch.crates-io]
-winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "405e1caca89357f6da20eafe7ed8abc686567092" }
+winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "bebc72558b1dd3318db5d6f8857004ba56a3a1e7" }
 zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
 zbus_macros = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
 zbus_names = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }

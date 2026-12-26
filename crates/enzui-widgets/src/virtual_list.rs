@@ -148,6 +148,7 @@ pub struct EnzVirtualList<'a, Message, Item: Clone> {
     keyboard_scroll: bool,
     scrollbar_tokens: enzui_theme::ScrollbarTokens,
     scrollbar_insets: iced::Padding,
+    always_show_scrollbar: bool,
     on_measure: Option<Rc<dyn Fn(RowMeasurement) -> Message + 'a>>,
 }
 
@@ -182,6 +183,7 @@ where
         keyboard_scroll: true,
         scrollbar_tokens: enzui_theme::ScrollbarTokens::DEFAULT,
         scrollbar_insets: iced::Padding::ZERO,
+        always_show_scrollbar: false,
         on_measure: None,
     }
 }
@@ -216,6 +218,7 @@ where
         keyboard_scroll: true,
         scrollbar_tokens: enzui_theme::ScrollbarTokens::DEFAULT,
         scrollbar_insets: iced::Padding::ZERO,
+        always_show_scrollbar: false,
         on_measure: None,
     }
 }
@@ -307,6 +310,13 @@ impl<'a, Message, Item: Clone> EnzVirtualList<'a, Message, Item> {
     /// Override scrollbar geometry tokens for the internal scrollable.
     pub fn scrollbar_tokens(mut self, tokens: enzui_theme::ScrollbarTokens) -> Self {
         self.scrollbar_tokens = tokens.normalized();
+        self
+    }
+
+    /// Keep the scrollbar's thumb visible while the rows overflow, where nothing
+    /// else says that the list goes on. By default it shows only while used.
+    pub fn always_show_scrollbar(mut self, always: bool) -> Self {
+        self.always_show_scrollbar = always;
         self
     }
 
@@ -484,6 +494,9 @@ where
             .scrollbar_insets(self.scrollbar_insets)
             .width(self.width)
             .height(sb_height);
+        if self.always_show_scrollbar {
+            sb = sb.style(crate::scroll_view::persistent_scrollbar_style);
+        }
         // Seed only newly created scroll state; retained gesture state owns later offsets.
         if self.self_scroll.is_none() && self.scroll_offset > 0.0 {
             sb = sb.initial_offset(scrollable::AbsoluteOffset {

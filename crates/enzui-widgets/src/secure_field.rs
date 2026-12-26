@@ -4,9 +4,9 @@
 //! non-empty fields always show static bullets and expose no input focus target. Read-only
 //! fields retain selection, focus and the reveal toggle while refusing edits.
 //! The accessibility node stays a valueless [`Role::PasswordInput`] in either
-//! reveal state. Masked inputs suppress keyboard Copy and Cut; revealed inputs
-//! permit them. Edits still reach the caller through `on_input`; caller-supplied
-//! labels and captions are published normally.
+//! reveal state. The value cannot be copied, cut or dragged out in either state.
+//! Edits still reach the caller through `on_input`; caller-supplied labels and
+//! captions are published normally.
 //!
 //! [`restricted_context_menu`] supplies Paste and Select All only. Context-host
 //! builders accept the caller's model unchanged, so the caller maintains this
@@ -41,7 +41,7 @@ pub struct SecureFieldTokens {
 impl Default for SecureFieldTokens {
     fn default() -> Self {
         Self {
-            eye_icon_size: 14.0,
+            eye_icon_size: enzui_theme::text_scale::ui_px(14.0),
             eye_inset: 8.0,
         }
     }
@@ -603,7 +603,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
     }
 
     /// Whether a right click opens the built-in edit menu (Paste and Select
-    /// All; Cut and Copy too while revealed). On by default;
+    /// All, never Cut or Copy). On by default;
     /// [`into_context_menu_host`](Self::into_context_menu_host) turns it off.
     pub fn edit_menu(mut self, enabled: bool) -> Self {
         self.edit_menu = enabled;
@@ -740,10 +740,12 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
         let on_input: Rc<dyn Fn(String) -> Message + 'a> = Rc::from(self.on_input);
         let middle: Element<'a, Message> = if enabled {
             let mut input = text_input(&self.placeholder, self.value)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(text_size)
                 .padding(Padding::from([size_tokens.padding_y(), 0.0]))
                 .width(Length::Fill)
                 .secure(!revealed)
+                .secret(true)
                 .id(probe_id.clone());
             if interactive {
                 let typed = Rc::clone(&on_input);
@@ -769,7 +771,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
                     input.into(),
                     crate::edit_menu::EditMenuOptions {
                         editable: interactive,
-                        secure: !revealed,
+                        secure: true,
                     },
                 )
             } else {
@@ -785,6 +787,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
             };
             let disp_pinned = pinned.clone();
             iced::widget::text(shown)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(text_size)
                 .style(move |theme: &iced::Theme| {
                     let p = disp_pinned
@@ -965,6 +968,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
             let err_pinned = pinned;
             Some(
                 text(err)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| TextStyle {
                         color: Some(dim_if(
@@ -982,6 +986,7 @@ impl<'a, Message: Clone + 'a> EnzSecureField<'a, Message> {
             let desc_pinned = pinned;
             Some(
                 text(desc)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| TextStyle {
                         color: Some(dim_if(

@@ -7,6 +7,16 @@ pub(crate) const SHELL_SLOT_TITLEBAR: &str = "enz-app-shell.titlebar";
 pub(crate) const SHELL_SLOT_NOTIFICATIONS: &str = "enz-app-shell.notifications";
 pub(crate) const SHELL_SLOT_CONTENT: &str = "enz-app-shell.content";
 
+/// Whether the desktop rounds every window itself, by the theme's window
+/// radius, as enzimOS does.
+fn desktop_rounds_windows() -> bool {
+    static ROUNDS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        std::env::var("XDG_CURRENT_DESKTOP")
+            .is_ok_and(|names| names.split(':').any(|name| name == "enzimOS"))
+    });
+    *ROUNDS
+}
+
 impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     pub(crate) fn build(
         &self,
@@ -462,7 +472,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                                 .effective_toggle_anchor(self.layout)
                                 .is_trailing();
                             let rtl = self.tokens_normalized().is_rtl();
-                            let lead = self.tokens_normalized().effective_toggle_lead();
+                            let lead = self.toggle_lead();
                             let policy = iced::advanced::layout::inset::Policy::ToggleTrailing {
                                 sidebar: if trailing { sidebar_width } else { 0.0 },
                                 toggle: toggle_width + lead,
@@ -578,7 +588,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     /// The riding toggle at rest at the titlebar's leading end.
     fn resting_rider(&self, toggle: Element<'a, Message>) -> Element<'a, Message> {
         let tokens = self.tokens_normalized();
-        let lead = tokens.effective_toggle_lead();
+        let lead = self.toggle_lead();
         container(toggle)
             .width(Length::Fill)
             .height(Length::Fixed(tokens.titlebar_height))
@@ -616,6 +626,27 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     pub(crate) fn draws_no_window_chrome(&self) -> bool {
         self.layout.window_decorations() == WindowDecorations::ServerSide
             || self.desktop.server_side
+    }
+
+    /// Squares the frame's corners wherever the window does not float free:
+    /// framed by the compositor, maximized, fullscreen or tiled.
+    ///
+    /// A `desktop_rounds` compositor reports every window maximized and tiled
+    /// and rounds it by the theme's window radius, so the content still
+    /// follows round corners in all but a fullscreen window.
+    pub(crate) fn square_the_frame(&mut self, desktop_rounds: bool) {
+        let fullscreen = self.fullscreen || self.desktop.fullscreen;
+        let framed = self.draws_no_window_chrome() || crate::phone::is_phone();
+        self.desktop_radius =
+            (desktop_rounds && !fullscreen && !framed).then_some(self.tokens.window_radius);
+        if framed
+            || fullscreen
+            || self.maximized
+            || self.desktop.maximized
+            || self.desktop.tiled.any()
+        {
+            self.tokens.window_radius = 0.0;
+        }
     }
 
     fn with_window_resize_frame(&self, window_layer: Element<'a, Message>) -> Element<'a, Message> {
@@ -658,18 +689,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         // with its own frame asks for no decorations; a compositor that
         // decorates it anyway gets no second set of window controls.
         self.desktop = iced::window::decorations();
-        // Square corners wherever the window does not float free: framed by
-        // the compositor, maximized, fullscreen or tiled.
-        if self.draws_no_window_chrome()
-            || self.maximized
-            || self.fullscreen
-            || self.desktop.maximized
-            || self.desktop.fullscreen
-            || self.desktop.tiled.any()
-            || crate::phone::is_phone()
-        {
-            self.tokens.window_radius = 0.0;
-        }
+        self.square_the_frame(desktop_rounds_windows());
         // No floating inset either when the window fills its space (maximized, fullscreen or
         // tiled), as every app window on a phone does: the inset would leave a margin round the app.
         if self.maximized

@@ -20,6 +20,7 @@
 //! child events can delay them. They are not drained by targeted frame dispatch.
 //! Unavailable open state emits Host dismissal until the application applies it.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use enzui_core::context_menu::{
@@ -46,6 +47,7 @@ struct State {
     forwarded_press: bool,
     /// The menu fading and scaling in as it opens.
     reveal: crate::anchored_overlay::PopupReveal,
+    reduced_motion: Cell<bool>,
 }
 
 impl tree::Interactive for State {
@@ -83,7 +85,8 @@ pub const EDGE_MARGIN: f32 = 8.0;
 /// Default surface-width floor in logical pixels: 240; parent limits can compress it.
 pub const CONTEXT_MENU_HUG_MIN_WIDTH: f32 = 240.0;
 
-/// Default surface-width ceiling in logical pixels: 320; narrower viewports constrain layout.
+/// Default surface-width ceiling in logical pixels at the default text size: 320.
+/// It grows with the text; narrower viewports constrain layout.
 pub const CONTEXT_MENU_HUG_MAX_WIDTH: f32 = 320.0;
 
 /// App-owned invocation, submenu models and optional focus-restoration target.
@@ -971,7 +974,9 @@ impl<'a, Message: Clone + 'a> EnzContextMenuHost<'a, Message> {
             menu = menu
                 .hug_content(true)
                 .hug_min_width(CONTEXT_MENU_HUG_MIN_WIDTH)
-                .hug_max_width(CONTEXT_MENU_HUG_MAX_WIDTH);
+                .hug_max_width(
+                    enzui_theme::text_scale::effective().apply_px(CONTEXT_MENU_HUG_MAX_WIDTH),
+                );
         }
         if let Some(tokens) = self.menu_row_tokens {
             menu = menu.row_tokens(tokens);

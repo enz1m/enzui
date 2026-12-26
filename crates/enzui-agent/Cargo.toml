@@ -28,11 +28,13 @@ iced-consumer = ["central-connector", "dep:iced_futures"]
 task-host = ["iced-consumer", "dep:iced_runtime", "dep:tokio"]
 # The shared background runtime an installed app's user unit starts: the app's
 # own reducer and subscriptions on a headless executor, no display or window.
-background = ["task-host"]
+background = ["task-host", "dep:enzui-core"]
 
 [dependencies]
 log.workspace = true
 enzui-security.workspace = true
+# Enabled only by `background`: how a windowless instance gives up its name.
+enzui-core = { workspace = true, optional = true, features = ["application-dbus"] }
 # Enabled only by `central-connector`: the wire both the daemon and this
 # connector speak.
 enzui-center-protocol = { workspace = true, optional = true }

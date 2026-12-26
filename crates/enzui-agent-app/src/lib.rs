@@ -34,7 +34,7 @@ pub use enzui_core::activation::lifecycle::{
     CallerPolicy, LifecycleCallers, StopChoice, StopConsequence, StopControl, StopRequest,
     WorkKind, activity_consequences, activity_work,
 };
-use enzui_core::activation::{ActivationBroker, InboundActivationToken};
+use enzui_core::activation::{ActivationBroker, InboundActivationToken, hand_over};
 use iced_futures::Subscription;
 use iced_runtime::Task;
 
@@ -343,6 +343,11 @@ pub enum DesktopClaim {
 /// use. Both Wayland and X11 startup variables are forwarded without clearing
 /// a primary owner's native startup environment.
 ///
+/// A process the bus starts opens its window on the desktop's own screen. With
+/// `ENZUI_PRIVATE_SCREEN` set, the launch claims the single instance itself so
+/// that its window opens on the screen it was started on. An instance without a
+/// window exits first; one with a window keeps the launch.
+///
 /// # Errors
 /// Startup context is oversized, or the running instance refused the launch
 /// or vanished. Never start a second instance beside one that refused.
@@ -356,7 +361,7 @@ pub fn claim_desktop(
     }
     let mut token =
         InboundActivationToken::from_env().map_err(|_| ApplicationServiceError::InvalidRequest)?;
-    if installed {
+    if installed && !hand_over::private_screen() {
         match ApplicationService::activate_installed_with_token(app_id, &intent, token) {
             Ok(()) => return Ok(DesktopClaim::Forwarded),
             Err(ApplicationServiceError::Connect(_) | ApplicationServiceError::Runtime(_)) => {

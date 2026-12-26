@@ -50,6 +50,9 @@ pub struct EnzAppShell<'a, Message> {
     /// How the desktop decorates and arranges the window, read when the
     /// shell becomes an element.
     pub(crate) desktop: iced::window::Decorations,
+    /// The corner radius the content follows while the compositor, not the
+    /// shell, rounds the window.
+    pub(crate) desktop_radius: Option<f32>,
     pub(crate) resizable: bool,
     pub(crate) on_window_gesture: Option<std::rc::Rc<dyn Fn(WindowCommand) -> Message + 'a>>,
     pub(crate) on_toggle: Option<Message>,
@@ -130,6 +133,7 @@ fn app_shell_with_content<'a, Message: Clone + 'a>(
         on_maximize: None,
         maximized: false,
         desktop: iced::window::Decorations::default(),
+        desktop_radius: None,
         fullscreen: false,
         fullscreen_chrome_visible: false,
         resizable: true,
@@ -599,7 +603,8 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         self
     }
 
-    /// Inset the disclosure from its anchored chrome edge in pixels.
+    /// Inset the disclosure from its anchored chrome edge in pixels, in place
+    /// of the default lead a flush shell gives it.
     ///
     /// Floating titlebar/sidebar layouts share the window edge inset in open
     /// and closed placements. Use [`ShellTokens::toggle_anchor`] with
@@ -629,15 +634,15 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         };
         let mut tokens = base.with_flush_defaults(self.layout);
         if self.island_material.is_some() {
-            use super::tree::{ISLAND_HEIGHT, ISLAND_MARGIN};
+            use super::tree::{ISLAND_MARGIN, island_height};
             tokens.titlebar_height = tokens
                 .titlebar_height
-                .max(ISLAND_HEIGHT + 2.0 * ISLAND_MARGIN);
+                .max(island_height() + 2.0 * ISLAND_MARGIN);
             // (a phone's window fills the screen square: no corner to match the island to)
             if !crate::phone::is_phone() {
                 tokens.window_radius = tokens
                     .window_radius
-                    .max(ISLAND_HEIGHT / 2.0 + ISLAND_MARGIN);
+                    .max(island_height() / 2.0 + ISLAND_MARGIN);
             }
         }
         tokens
@@ -699,6 +704,30 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             );
             geometry.shows_toggle = false;
         }
+        // Only corners bordering both window edges share the outer arc's centre.
+        if !(self.layout.sidebar_beside_content() && geometry.sidebar.is_inline())
+            && !(self.secondary_content.is_some() && geometry.secondary_content_fits)
+            && self.tokens.content.radius.is_none()
+            && self.tokens.content.radius_corners.is_none()
+        {
+            let inset = tokens.effective_edge_inset();
+            // Content at the window's edge is cut by the desktop's own curve.
+            let outer = self
+                .desktop_radius
+                .filter(|_| inset > 0.0)
+                .map_or(tokens.window_radius, |radius| {
+                    radius.max(tokens.window_radius)
+                });
+            let inner = (outer - inset).max(0.0);
+            if self.layout.floats_titlebar()
+                || (self.titlebar.is_none() && self.subtitlebar.is_none())
+            {
+                geometry.content_corner_radii[..2].fill(inner);
+            }
+            if self.footer.is_none() {
+                geometry.content_corner_radii[2..].fill(inner);
+            }
+        }
         if self.immersive_fullscreen() {
             geometry.sidebar = SidebarPresentation::Hidden;
             geometry.sidebar_width = 0.0;
@@ -718,5 +747,29 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             geometry.secondary_content_corner_radii = [0.0; 4];
         }
         geometry
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_stays_round_where_the_desktop_rounds_the_window() {
+        let radii = |desktop_rounds, fullscreen, inset| {
+            let mut shell =
+                enz_app_shell(|| -> Element<'static, ()> { iced::widget::Space::new().into() })
+                    .layout(ShellLayout::FloatingTitlebarSidebar)
+                    .tokens(ShellTokens::inset_panes().radius(20.).edge_inset(inset))
+                    .forced(SidebarPresentation::Hidden);
+            shell.desktop.maximized = true;
+            shell.desktop.fullscreen = fullscreen;
+            shell.square_the_frame(desktop_rounds);
+            shell.geometry_for(800.).content_corner_radii
+        };
+        assert_eq!(radii(true, false, 5.), [15.; 4]);
+        assert_eq!(radii(true, false, 0.), [0.; 4]);
+        assert_eq!(radii(true, true, 5.), [0.; 4]);
+        assert_eq!(radii(false, false, 5.), [0.; 4]);
     }
 }

@@ -34,6 +34,18 @@ fn localization_terms_attributes_and_variables_preserve_bidi_isolation() {
 }
 
 #[test]
+fn quoted_names_carry_isolation_marks_only_beside_right_to_left_text() {
+    let localizer = localizer(&[("en-US", "delete = Delete “{ $name }”?")], &["en-US"]);
+    let delete = |name: &str| {
+        let mut args = Arguments::new();
+        args.set("name", name.to_owned());
+        localizer.text_with("delete", &args)
+    };
+    assert_eq!(delete("Summer"), "Delete “Summer”?");
+    assert_eq!(delete("قيص"), "Delete “\u{2068}قيص\u{2069}”?");
+}
+
+#[test]
 fn localization_safe_errors_never_disclose_diagnostics() {
     // localization_safe_error_summaries_translate_without_disclosing_diagnostics
     {
@@ -77,4 +89,24 @@ fn localization_safe_errors_never_disclose_diagnostics() {
             assert_eq!(error.diagnostic(), "private backend error");
         });
     }
+}
+
+#[test]
+fn malformed_resource_is_rejected_without_breaking_english_fallback() {
+    let mut builder = CatalogBuilder::new();
+    builder
+        .add_resource("en-US", "app-title = Sample App\n")
+        .unwrap();
+    assert!(builder.add_resource("qaa", "app-title = { }\n").is_err());
+    assert!(
+        builder
+            .add_resource("bad.tag", "app-title = Bad\n")
+            .is_err()
+    );
+    let localizer = Localizer::new(
+        builder.build(),
+        vec!["qaa".parse().unwrap()],
+        Locale::default(),
+    );
+    assert_eq!(localizer.text("app-title"), "Sample App");
 }

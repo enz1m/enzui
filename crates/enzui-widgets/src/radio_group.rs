@@ -1323,7 +1323,8 @@ where
                 ink: tokens.focus_ring,
                 width,
                 radius: radius.into(),
-                outset: width,
+                // Clear of the label, which ends at the option's edge.
+                outset: width + 2.0,
                 snap: true,
             },
         );

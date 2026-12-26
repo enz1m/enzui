@@ -56,6 +56,12 @@ pub const DEFAULT_SPACING: f32 = 8.0;
 pub const DEFAULT_TRAILING_MIN_WIDTH: f32 = 0.0;
 /// Default trailing width cap in logical pixels: 160.
 pub const DEFAULT_TRAILING_MAX_WIDTH: f32 = 160.0;
+
+/// The default cap holds the same amount of text at every text size.
+fn default_trailing_max_width() -> f32 {
+    enzui_theme::text_scale::effective().apply_px(DEFAULT_TRAILING_MAX_WIDTH)
+}
+
 #[inline]
 fn sane(v: f32, fallback: f32) -> f32 {
     if v.is_finite() && v >= 0.0 {
@@ -438,7 +444,7 @@ pub fn enz_text_pair_element<'a, L: Into<String>, Message: 'a>(
         leading_tone: TextTone::Default,
         spacing: DEFAULT_SPACING,
         trailing_min_width: DEFAULT_TRAILING_MIN_WIDTH,
-        trailing_max_width: DEFAULT_TRAILING_MAX_WIDTH,
+        trailing_max_width: default_trailing_max_width(),
         announce: true,
         tokens: None,
         leading_size_explicit: false,
@@ -461,7 +467,7 @@ pub fn enz_text_pair<L: Into<String>, T: Into<String>>(leading: L, trailing: T) 
         trailing_tone: TextTone::Muted,
         spacing: DEFAULT_SPACING,
         trailing_min_width: DEFAULT_TRAILING_MIN_WIDTH,
-        trailing_max_width: DEFAULT_TRAILING_MAX_WIDTH,
+        trailing_max_width: default_trailing_max_width(),
         announce: true,
         tokens: None,
         leading_size_explicit: false,

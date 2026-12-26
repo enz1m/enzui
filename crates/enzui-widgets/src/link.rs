@@ -12,9 +12,9 @@
 use crate::color::darken;
 use crate::focus_button::FocusStatus;
 use enzui_theme::Palette;
-use iced::font::Weight;
+use enzui_theme::WeightRung;
 use iced::widget::button::Style;
-use iced::{Border, Color, Element, Font, Padding};
+use iced::{Border, Color, Element, Padding};
 
 /// Palette role used for link ink; Accent by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,6 +22,8 @@ pub enum LinkTone {
     /// The theme's accent color (default).
     #[default]
     Accent,
+    /// Primary text colour, including the external glyph.
+    Text,
     /// Muted / secondary text color.
     Muted,
     /// Destructive / red.
@@ -71,12 +73,12 @@ pub enum LinkWeight {
 }
 
 impl LinkWeight {
-    fn as_font_weight(self) -> Weight {
+    fn rung(self) -> WeightRung {
         match self {
-            Self::Regular => Weight::Normal,
-            Self::Medium => Weight::Medium,
-            Self::Semibold => Weight::Semibold,
-            Self::Bold => Weight::Bold,
+            Self::Regular => WeightRung::Regular,
+            Self::Medium => WeightRung::Medium,
+            Self::Semibold => WeightRung::Semibold,
+            Self::Bold => WeightRung::Bold,
         }
     }
 }
@@ -137,6 +139,8 @@ fn accessible_name(
 pub struct LinkTokens {
     /// Accent color (used for `LinkTone::Accent`).
     pub accent: Color,
+    /// Normal foreground ink.
+    pub text: Color,
     /// Accent ink for hover and press; defaults to the palette hover role.
     pub accent_hover: Color,
     /// Muted text (used for `LinkTone::Muted`).
@@ -154,6 +158,7 @@ impl LinkTokens {
     pub fn from_palette(p: &Palette) -> Self {
         Self {
             accent: p.accent,
+            text: p.text,
             accent_hover: p.accent_hover,
             text_muted: p.text_muted,
             danger: p.destructive,
@@ -324,10 +329,7 @@ impl<'a, Message: Clone + 'a> EnzLink<'a, Message> {
         let a11y_description = self.description.clone();
         let drawn_text = self.label.clone();
         let decoration = self.decoration;
-        let label_font = Font {
-            weight: weight.as_font_weight(),
-            ..Font::DEFAULT
-        };
+        let label_font = crate::text::ui_font(weight.rung());
         let label_widget = iced::widget::text(self.label)
             .font(label_font)
             .size(enzui_theme::text_scale::ui_px(size.text_size()));
@@ -411,6 +413,7 @@ impl<'a, Message: Clone + 'a> From<EnzLink<'a, Message>> for Element<'a, Message
 fn tone_color(tone: LinkTone, tokens: &LinkTokens) -> Color {
     match tone {
         LinkTone::Accent => tokens.accent,
+        LinkTone::Text => tokens.text,
         LinkTone::Muted => tokens.text_muted,
         LinkTone::Danger => tokens.danger,
         LinkTone::Success => tokens.success,
@@ -419,6 +422,7 @@ fn tone_color(tone: LinkTone, tokens: &LinkTokens) -> Color {
 fn tone_hover_color(tone: LinkTone, tokens: &LinkTokens) -> Color {
     match tone {
         LinkTone::Accent => tokens.accent_hover,
+        LinkTone::Text => tokens.text,
         other => darken(tone_color(other, tokens), 0.12),
     }
 }

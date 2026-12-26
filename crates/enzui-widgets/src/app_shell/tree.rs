@@ -14,9 +14,27 @@ struct SidebarPanePresentation {
 const ISLAND_INSET: f32 = 4.0;
 /// The narrow drawer's lift off the dimmed window under it.
 const DRAWER_ELEVATION: u8 = 4;
-pub(crate) const ISLAND_HEIGHT: f32 =
-    crate::window_controls::DEFAULT_CONTROL_SIZE + 2.0 * ISLAND_INSET;
 pub(crate) const ISLAND_MARGIN: f32 = 8.0;
+
+pub(crate) fn island_height() -> f32 {
+    crate::window_controls::default_control_size() + 2.0 * ISLAND_INSET
+}
+
+/// The width of `slots` icon buttons on a titlebar island, `gap` apart, or of
+/// as many whole ones as fit, at least two.
+///
+/// The island shares a titlebar `titlebar_width` wide with the titlebar's
+/// content, half each when both want more. A folding action bar as wide as
+/// its half would leave the rest of an icon's place empty.
+#[must_use]
+pub fn titlebar_island_actions_width(titlebar_width: f32, slots: usize, gap: f32) -> f32 {
+    let control = crate::window_controls::default_control_size();
+    let row = |slots: usize| slots as f32 * control + slots.saturating_sub(1) as f32 * gap;
+    // The close button, the insets around it and the margins outside.
+    let room = titlebar_width / 2.0 - control - 3.0 * ISLAND_INSET - 2.0 * ISLAND_MARGIN;
+    let whole = ((room + gap) / (control + gap)).floor().max(2.0) as usize;
+    row(slots.min(whole))
+}
 
 impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
     // Raw public token fields bypass setters; normalize before constructing layout.
@@ -236,7 +254,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                         ..tokens.content
                     }
                 } else {
-                    tokens.content
+                    tokens.content.radius_corners(geometry.content_corner_radii)
                 },
                 Length::Fill,
                 Length::Fill,
@@ -619,7 +637,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             Some(toggle) => {
                 let tokens = self.tokens_normalized();
                 let lead = if self.toggle_has_stable_parent() {
-                    tokens.effective_toggle_lead()
+                    self.toggle_lead()
                 } else if self.layout == ShellLayout::FloatingSidebar
                     && tokens.effective_edge_inset() > 0.0
                 {
@@ -776,7 +794,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             Some(controls) => {
                 let trailing = crate::window_controls::trailing_inset_for_square_corner(
                     self.tokens_normalized().titlebar_height,
-                    crate::window_controls::DEFAULT_CONTROL_SIZE,
+                    crate::window_controls::default_control_size(),
                 );
                 // The desktop's button layout decides the side, at the start
                 // or the end of the writing direction, as in a titlebar.
@@ -823,7 +841,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         body: Element<'a, Message>,
         style: enzui_theme::MaterialStyle,
     ) -> Element<'a, Message> {
-        let height = ISLAND_HEIGHT;
+        let height = island_height();
         let mut cluster = row![]
             .spacing(ISLAND_INSET)
             .align_y(iced::Alignment::Center);
@@ -1336,6 +1354,16 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         }
     }
 
+    /// The toggle's default stand-off from the window edge. An explicit side
+    /// inset is the whole distance, so nothing is added to it.
+    fn toggle_lead(&self) -> f32 {
+        if self.sidebar_toggle_side_inset.is_some() {
+            0.0
+        } else {
+            self.tokens_normalized().effective_toggle_lead()
+        }
+    }
+
     fn toggle_declared_width(toggle: &Element<'a, Message>) -> Option<f32> {
         match toggle.as_widget().size().width {
             Length::Fixed(width) => Some(width),
@@ -1362,7 +1390,8 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                 body,
                 iced::advanced::layout::inset::Policy::OppositeClearance {
                     sidebar: geometry.sidebar_width,
-                    toggle: toggle_width,
+                    // The lead below already covers this part of an explicit inset.
+                    toggle: toggle_width - (lead - self.toggle_lead()),
                     gutter: tokens.effective_pane_gutter(),
                 },
                 std::rc::Rc::clone(&motion.inline_live_progress),
@@ -1392,7 +1421,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         reserve_leading: bool,
     ) -> Element<'a, Message> {
         let lead = if reserve_leading {
-            self.tokens_normalized().effective_toggle_lead()
+            self.toggle_lead()
         } else {
             0.0
         };
@@ -1478,7 +1507,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         };
         // The riding toggle stands off the window edge by its lead; so does the clearance.
         let size = toggle.as_widget().size();
-        let lead = self.tokens_normalized().effective_toggle_lead();
+        let lead = self.toggle_lead();
         let width = match size.width {
             Length::Fixed(width) => Length::Fixed(width + lead),
             other => other,
@@ -1512,7 +1541,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
                 // The band shows a toggle that is arriving or leaving with the
                 // sidebar itself, so it travels, and is clipped, with the band.
                 let lead = if reserve_leading_when_withheld {
-                    self.tokens_normalized().effective_toggle_lead()
+                    self.toggle_lead()
                 } else {
                     0.0
                 };
@@ -1532,7 +1561,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             let reserve_leading_end =
                 band_carries_controls || !tokens.effective_toggle_anchor(self.layout).is_trailing();
             let lead = if reserve_leading_end {
-                tokens.effective_toggle_lead()
+                self.toggle_lead()
             } else {
                 0.0
             };

@@ -156,7 +156,7 @@ pub fn band_label_fits(title: &str, band_width: f32, text_size: f32) -> bool {
         bounds: Size::new(f32::INFINITY, text_size.max(1.0)),
         size: text_size.into(),
         line_height: iced::widget::text::LineHeight::default(),
-        font: iced::Font::DEFAULT,
+        font: crate::text::ui_font(enzui_theme::WeightRung::Regular),
         align_x: iced::advanced::text::Alignment::Left,
         align_y: iced::alignment::Vertical::Center,
         shaping: iced::widget::text::Shaping::Advanced,
@@ -409,7 +409,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for CalendarSpanLayer
                     bounds: text_bounds.size(),
                     size: text_size.into(),
                     line_height: iced::widget::text::LineHeight::default(),
-                    font: iced::Font::DEFAULT,
+                    font: crate::text::ui_font(enzui_theme::WeightRung::Regular),
                     // A band reads from its leading edge: the right one in RTL.
                     align_x: if self.mirrored {
                         iced::advanced::text::Alignment::Right

@@ -526,8 +526,17 @@ where
             None
         };
 
-        // Inset focus rings preserve the selection border.
+        let gap_ring = self
+            .focus_ring_gap
+            .filter(|_| focus_visible && !self.uses_default_ring())
+            .map(|gap| {
+                let ring = self.resolve_style(theme, FocusStatus::Focused).border;
+                (gap, ring)
+            });
+
+        // Separate focus rings preserve the selection border.
         if !self.inset_focus_ring
+            && gap_ring.is_none()
             && let Some(border) = ring_border
             && border.width > 0.0
         {
@@ -536,6 +545,7 @@ where
 
         if (self.inset_focus_ring && focus_visible)
             || default_ring.is_some()
+            || gap_ring.is_some()
             || self.underline_fn.is_some()
         {
             // Separate ring and underline quads cannot be represented by the cached
@@ -600,6 +610,19 @@ where
             cursor,
             &content_viewport,
         );
+        if let Some((gap, ring)) = gap_ring {
+            paint_focus_ring(
+                renderer,
+                bounds,
+                FocusRingQuad {
+                    ink: ring.color,
+                    width: ring.width,
+                    radius: ring.radius,
+                    outset: ring.width + gap,
+                    snap: true,
+                },
+            );
+        }
         // Use a later layer: backends draw quads before canvas primitives within a single
         // layer.
         if let Some(ring) = default_ring {
@@ -612,6 +635,27 @@ where
             };
             if ring_bounds.width > 0.0 && ring_bounds.height > 0.0 {
                 renderer.with_layer(ring_bounds, |renderer| {
+                    if let Some(color) = theme.enz_focus_ring_inner_color(ring.color) {
+                        // Starts under the ring, so no fill shows between them.
+                        let under = ring.width / 2.0;
+                        let inner = |corner: f32| (corner - under).max(0.0);
+                        paint_focus_ring(
+                            renderer,
+                            ring_bounds,
+                            FocusRingQuad {
+                                ink: color,
+                                width: under + 1.0,
+                                radius: iced::border::Radius {
+                                    top_left: inner(ring.radius.top_left),
+                                    top_right: inner(ring.radius.top_right),
+                                    bottom_right: inner(ring.radius.bottom_right),
+                                    bottom_left: inner(ring.radius.bottom_left),
+                                },
+                                outset: -under,
+                                snap: style.snap,
+                            },
+                        );
+                    }
                     renderer.fill_quad(
                         renderer::Quad {
                             bounds: ring_bounds,

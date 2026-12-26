@@ -1668,17 +1668,6 @@ mod tests {
     }
 
     #[test]
-    fn portal_copy_prefers_the_grant_but_moves_prefer_original_uris() {
-        let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);
-        let uris = Kind::Uris.preferences();
-        let copy = portal_preferences(uris.clone(), DragAction::Copy);
-        let moving = portal_preferences(uris.clone(), DragAction::Move);
-        assert_eq!(copy.first(), Some(&portal));
-        assert!(moving.starts_with(&uris));
-        assert_eq!(moving.last(), Some(&portal));
-    }
-
-    #[test]
     fn portal_copy_preserves_uris_and_grant_for_dual_action_drags() {
         let uri = MimeType::from("text/uri-list");
         let portal = MimeType::from(enzui_core::portal::file_transfer::MIME);

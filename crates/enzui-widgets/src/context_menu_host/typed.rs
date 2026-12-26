@@ -8,7 +8,7 @@ pub enum ContextMenuItem<Command> {
         command: Command,
         /// The visible label, also its accessible name.
         label: String,
-        /// An icon name.
+        /// An icon name, or the absolute path of an image file.
         icon: Option<String>,
         /// The icon's own colour, over the row's ink.
         icon_tint: Option<iced::Color>,
@@ -29,7 +29,7 @@ pub enum ContextMenuItem<Command> {
     Submenu {
         /// The visible label.
         label: String,
-        /// An icon name.
+        /// An icon name, or the absolute path of an image file.
         icon: Option<String>,
         /// The icon's own colour, over the row's ink.
         icon_tint: Option<iced::Color>,
@@ -95,6 +95,13 @@ impl<Command> ContextMenuItem<Command> {
             Self::Separator => {}
         }
         self
+    }
+
+    /// Show the image in this file as the icon, such as an installed app's.
+    /// The path has to be absolute.
+    #[must_use]
+    pub fn icon_file(self, path: &std::path::Path) -> Self {
+        self.icon(path.to_string_lossy())
     }
 
     /// Paint the icon in `color` (a container's colour); the label keeps the

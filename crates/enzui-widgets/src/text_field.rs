@@ -130,6 +130,7 @@ pub struct EnzTextField<'a, Message> {
     enabled: bool,
     read_only: bool,
     secure: bool,
+    secret: bool,
     purpose: iced::advanced::input_method::Purpose,
     /// Writing direction override; `None` follows the locale.
     direction: Option<enzui_core::placement::Direction>,
@@ -217,6 +218,7 @@ pub fn enz_text_field_owned<'a, Message: Clone + 'a>(
         enabled: true,
         read_only: false,
         secure: false,
+        secret: false,
         purpose: iced::advanced::input_method::Purpose::Normal,
         direction: None,
         edit_menu: true,
@@ -470,6 +472,18 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         self
     }
 
+    /// Marks the value as a secret that can be shown, such as a password with
+    /// a reveal toggle. While it is shown it still cannot be copied, cut or
+    /// dragged out, and assistive technologies get no value.
+    pub fn secret(mut self, secret: bool) -> Self {
+        self.secret = secret;
+        self
+    }
+
+    fn keeps_secret(&self) -> bool {
+        self.secure || self.secret
+    }
+
     /// Override the writing direction. By default the field follows the
     /// locale: right-to-left aligns the text to the right and swaps the
     /// leading and trailing slots.
@@ -627,11 +641,11 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
     /// Converts this builder into an iced `Element`. Palette follows the
     /// runtime `iced::Theme` unless `.palette()` was called.
     /// The accessibility semantics this field publishes into the AT tree
-    /// a TextInput (or PasswordInput when secure) node with
-    /// the label, current value (omitted when secure), disabled state, and the
+    /// a TextInput (or PasswordInput for a secret) node with
+    /// the label, current value (omitted for a secret), disabled state, and the
     /// error/description text as the node description.
     fn semantics(&self) -> Semantics {
-        let role = if self.secure {
+        let role = if self.keeps_secret() {
             SemRole::PasswordInput
         } else if self.adjustable.is_some() {
             SemRole::SpinButton
@@ -660,7 +674,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         } else if !self.placeholder.is_empty() {
             s = s.label(self.placeholder.to_string());
         }
-        if !self.value.is_empty() && !self.secure {
+        if !self.value.is_empty() && !self.keeps_secret() {
             s = s.value(self.value.to_string());
         }
         if let Some(err) = &self.error_text {
@@ -727,6 +741,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         // carries the field's own [`Id`], so AT `SetValue`/`Focus` resolve
         // through `NodeIdMap` and AT focus matches iced's live focus.
         // Computed before `self` is partially moved.
+        let keeps_secret = self.keeps_secret();
         let field_semantics = self.semantics();
         // A field with a stable id names its error line, so a screen reader
         // reads the error with the invalid field.
@@ -827,9 +842,9 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         // in iced's `text_input`), so it can never paint its own hover border or
         // focus ring. `FieldChrome` resolves both from the live widget state
         // instead, so the read-only path borrows the slotted path's wrapper.
-        // An editable secure field takes the chrome path too: its Caps Lock
+        // An editable secret takes the chrome path too: its Caps Lock
         // warning sits inside the frame, beside the input.
-        let use_chrome = has_slots || (renders_input && !editable) || (self.secure && editable);
+        let use_chrome = has_slots || (renders_input && !editable) || (keeps_secret && editable);
 
         // The one stateful child — the live input row (or its inert display).
         // Whichever branch runs, it is keyed `"field"` in the stack below, so
@@ -848,6 +863,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
             let dimmed = !self.enabled;
             let middle: Element<'a, Message> = if renders_input {
                 let mut input = text_input(self.placeholder.as_ref(), self.value.as_ref())
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .padding(Padding::from([size_tokens.padding_y(), 0.0]))
                     .size(size_tokens.text_size)
                     .width(Length::Fill)
@@ -855,9 +871,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
                     .purpose(self.purpose)
                     .align_x(text_align)
                     .select_all_on_focus(select_all_on_focus);
-                if self.secure {
-                    input = input.secure(true);
-                }
+                input = input.secure(self.secure).secret(self.secret);
                 // Read-only == no `on_input` and no `on_submit`. See
                 // [`Self::read_only`] for why that is the iced-native spelling.
                 if editable {
@@ -904,13 +918,13 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
                         input,
                         crate::edit_menu::EditMenuOptions {
                             editable,
-                            secure: self.secure,
+                            secure: keeps_secret,
                         },
                     )
                 } else {
                     input
                 };
-                if self.secure && editable {
+                if keeps_secret && editable {
                     crate::caps_lock_hint::caps_lock_hint(input)
                 } else {
                     input
@@ -928,6 +942,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
                 let is_placeholder = self.value.is_empty();
                 let disp_pinned = pinned_palette.clone();
                 text(shown)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(size_tokens.text_size)
                     .width(Length::Fill)
                     .style(move |theme: &iced::Theme| {
@@ -1028,6 +1043,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         } else if editable {
             // Editable path: a real, focusable TextInput.
             let mut input = text_input(self.placeholder.as_ref(), self.value.as_ref())
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .padding(pad)
                 .size(size_tokens.text_size)
                 .width(Length::Fill)
@@ -1035,9 +1051,6 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
                 .purpose(self.purpose)
                 .align_x(text_align)
                 .select_all_on_focus(select_all_on_focus);
-            if self.secure {
-                input = input.secure(true);
-            }
             let typed = std::rc::Rc::clone(&on_input);
             input = input.on_input(move |s| typed(s));
             // withhold the eager `on_submit` when a lazy factory is set;
@@ -1079,7 +1092,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
                     input.into(),
                     crate::edit_menu::EditMenuOptions {
                         editable: true,
-                        secure: self.secure,
+                        secure: false,
                     },
                 )
             } else {
@@ -1116,28 +1129,28 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
             };
             let is_placeholder = self.value.is_empty();
             let disp_pinned = pinned_palette.clone();
-            let display =
-                text(shown)
-                    .size(size_tokens.text_size)
-                    .style(move |theme: &iced::Theme| {
-                        let p = pick(theme, disp_pinned.clone());
-                        iced::widget::text::Style {
-                            color: Some(if disabled {
-                                if is_placeholder {
-                                    crate::color::disabled_text_ink(&p, p.surface_alt)
-                                } else {
-                                    crate::color::with_opacity(
-                                        p.text,
-                                        crate::theme_lookup::opacity(theme).disabled(),
-                                    )
-                                }
-                            } else if is_placeholder {
-                                p.text_muted
+            let display = text(shown)
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
+                .size(size_tokens.text_size)
+                .style(move |theme: &iced::Theme| {
+                    let p = pick(theme, disp_pinned.clone());
+                    iced::widget::text::Style {
+                        color: Some(if disabled {
+                            if is_placeholder {
+                                crate::color::disabled_text_ink(&p, p.surface_alt)
                             } else {
-                                p.text
-                            }),
-                        }
-                    });
+                                crate::color::with_opacity(
+                                    p.text,
+                                    crate::theme_lookup::opacity(theme).disabled(),
+                                )
+                            }
+                        } else if is_placeholder {
+                            p.text_muted
+                        } else {
+                            p.text
+                        }),
+                    }
+                });
             let box_pinned = pinned_palette.clone();
             let disabled_input: Element<'a, Message> = iced::widget::container(display)
                 .width(Length::Fill)
@@ -1195,6 +1208,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
         let caption_el: Option<Element<'a, Message>> = if let Some(err) = self.error_text {
             let err_pinned = pinned_palette;
             let message: Element<'a, Message> = text(err.clone())
+                .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                 .size(enzui_theme::text_scale::ui_px(12.0))
                 .style(move |theme: &iced::Theme| iced::widget::text::Style {
                     color: Some(pick(theme, err_pinned.clone()).error),
@@ -1214,6 +1228,7 @@ impl<'a, Message: Clone + 'a> EnzTextField<'a, Message> {
             let desc_pinned = pinned_palette;
             Some(
                 text(desc)
+                    .font(crate::text::ui_font(enzui_theme::WeightRung::Regular))
                     .size(enzui_theme::text_scale::ui_px(12.0))
                     .style(move |theme: &iced::Theme| iced::widget::text::Style {
                         color: Some(pick(theme, desc_pinned.clone()).text_muted),

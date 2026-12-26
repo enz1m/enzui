@@ -50,14 +50,18 @@ use iced::{Color, Element};
 /// and [`sidebar_toggle_button::INK_PIN_HOLDS_IN_EVERY_STATE`](crate::sidebar_toggle_button::INK_PIN_HOLDS_IN_EVERY_STATE).
 pub(crate) const INK_PIN_HOLDS_IN_EVERY_STATE: bool = false;
 
-/// Default control diameter in px, derived from the shared titlebar-row
-/// authority (`button-height ~32 - 4`).
-pub const DEFAULT_CONTROL_SIZE: f32 =
-    crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.control_size;
-/// Default glyph size in px, derived from the shared titlebar-row authority
-/// (`icon-sm`).
-pub const DEFAULT_ICON_SIZE: f32 =
-    crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.glyph_size;
+/// Default control diameter in px at the current text size, from the shared
+/// titlebar-row authority: 28 at 100%.
+#[must_use]
+pub fn default_control_size() -> f32 {
+    crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_control_size()
+}
+/// Default glyph size in px at the current text size, from the shared
+/// titlebar-row authority: 16 at 100%.
+#[must_use]
+pub fn default_icon_size() -> f32 {
+    crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.effective_glyph_size()
+}
 
 /// A single icon-only window-control button (close / minimize / maximize).
 /// Circular by default, with configurable rest and hover colours. Built via
@@ -101,8 +105,8 @@ pub fn enz_window_control_button<'a, Message: Clone + 'a>(
         aria_label: String::new(),
         tooltip: None,
         tooltip_delay: None,
-        control_size: DEFAULT_CONTROL_SIZE, // button-height ~32 - 4
-        icon_size: DEFAULT_ICON_SIZE,       // icon-sm
+        control_size: default_control_size(),
+        icon_size: default_icon_size(),
         foreground: None,
         button_background: None,
         hover_background: None,
@@ -132,19 +136,19 @@ impl<'a, Message: Clone + 'a> EnzWindowControlButton<'a, Message> {
     /// is half this (see [`radius`](Self::radius)).
     ///
     /// Non-finite (`NaN`, `±inf`) and negative inputs are not expressible and
-    /// fall back to the default `28.0`. `0.0` is expressible intent (a
+    /// fall back to [`default_control_size`]. `0.0` is expressible intent (a
     /// zero-size control) and is honoured literally.
     pub fn control_size(mut self, s: f32) -> Self {
         self.control_size =
-            enzui_core::metrics::FiniteNonNeg::new_or(s, DEFAULT_CONTROL_SIZE).get();
+            enzui_core::metrics::FiniteNonNeg::new_or(s, default_control_size()).get();
         self
     }
     /// Set the glyph size in px.
     ///
     /// Non-finite (`NaN`, `±inf`) and negative inputs are not expressible and
-    /// fall back to the default `16.0`. `0.0` is honoured literally.
+    /// fall back to [`default_icon_size`]. `0.0` is honoured literally.
     pub fn icon_size(mut self, s: f32) -> Self {
-        self.icon_size = enzui_core::metrics::FiniteNonNeg::new_or(s, DEFAULT_ICON_SIZE).get();
+        self.icon_size = enzui_core::metrics::FiniteNonNeg::new_or(s, default_icon_size()).get();
         self
     }
     /// Override the rest-state icon colour (defaults to the theme's muted text).

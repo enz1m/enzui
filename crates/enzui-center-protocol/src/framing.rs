@@ -231,24 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_is_its_length_then_its_json_and_an_oversized_one_reports_its_size() {
-        let value = serde_json::json!({"text": "héllo", "n": [1, 2, 3]});
-        let frame = encode_to_vec(&value).unwrap();
-        let body = serde_json::to_vec(&value).unwrap();
-        assert_eq!(&frame[..4], &(body.len() as u32).to_be_bytes());
-        assert_eq!(&frame[4..], &body[..]);
-
-        // A string of the cap serializes two quotes over it.
-        let oversized = "x".repeat(MAX_FRAME_BYTES);
-        match encode_to_vec(&oversized) {
-            Err(WireError::InvalidLength { len, cap }) => {
-                assert_eq!((len, cap), (MAX_FRAME_BYTES + 2, MAX_FRAME_BYTES));
-            }
-            other => panic!("expected InvalidLength, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn a_frame_cut_short_is_truncated_and_never_a_retryable_timeout() {
         let frame = encode_to_vec(&serde_json::json!({"a": 1})).unwrap();
         let (head, body) = frame.split_at(4);

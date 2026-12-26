@@ -17,6 +17,7 @@ pub struct EnzComboBox<'a, Message> {
     pub(crate) on_select_indexed: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     pub(crate) size: TextFieldSize,
     pub(crate) radius: Option<f32>,
+    pub(crate) titlebar: bool,
     pub(crate) error_text: Option<Cow<'a, str>>,
     pub(crate) enabled: bool,
     pub(crate) read_only: bool,
@@ -67,6 +68,7 @@ pub fn enz_combo_box<'a, Message: Clone + 'a>(
         on_select_indexed: None,
         size: TextFieldSize::Md,
         radius: None,
+        titlebar: false,
         error_text: None,
         enabled: true,
         read_only: false,
@@ -108,6 +110,14 @@ impl<'a, Message: Clone + 'a> EnzComboBox<'a, Message> {
     /// `radius.sm` / `md` / `lg`, matching [`crate::text_field::EnzTextField`].
     pub fn size(mut self, size: TextFieldSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Give the trigger the height of the other titlebar controls, such as
+    /// [`enz_titlebar_search`](crate::search_field::enz_titlebar_search).
+    /// Popup rows keep the height of the size tier.
+    pub fn titlebar(mut self) -> Self {
+        self.titlebar = true;
         self
     }
 

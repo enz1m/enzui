@@ -211,10 +211,15 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         // An inline field has no body, edge or inset; an error still draws its edge.
         let inline = variant == crate::tokens::FieldVariant::Inline;
         let inset = if inline { 0.0 } else { tokens.padding_x };
+        let trigger_height = if builder.titlebar {
+            crate::toolbar_icon::TitlebarAffordanceTokens::DEFAULT.field_height(tokens.height)
+        } else {
+            tokens.height
+        };
         let trigger = container(trigger_row)
             .padding(Padding::ZERO.left(inset).right(inset))
-            .height(tokens.height)
-            .center_y(tokens.height)
+            .height(trigger_height)
+            .center_y(trigger_height)
             .width(if hug.is_some() {
                 Length::Shrink
             } else {
@@ -490,6 +495,13 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         }
 
         let content = container(list).padding(POPUP_PADDING).width(Length::Fill);
+        let fade_resolve = resolve.clone();
+        let content = crate::menu::fade_clipped_rows(content, move |theme| {
+            (
+                fade_resolve(theme).surface_elevated,
+                crate::theme_lookup::shape_radius(theme, |s| s.popup),
+            )
+        });
 
         let scroller = crate::scroll_view::enz_scrollable(content)
             .height(Length::Shrink)
@@ -638,7 +650,13 @@ impl<'a, Message: Clone + 'a> ComboBoxWidget<'a, Message> {
         };
 
         // Offset geometry is relative to the scroll viewport, not the popup's screen origin.
-        let new_y = reveal_axis_offset(current.y, view.height, row.y - view.y, row.height);
+        let room = crate::scroll_fade_edge::list_fade_height();
+        let new_y = reveal_axis_offset(
+            current.y,
+            view.height,
+            (row.y - view.y - room).max(0.0),
+            row.height + 2.0 * room,
+        );
 
         if (new_y - current.y).abs() < 0.5 {
             return;
@@ -1216,7 +1234,7 @@ fn label_width(content: &str, size: f32) -> f32 {
         bounds: iced::Size::new(f32::INFINITY, f32::INFINITY),
         size: size.into(),
         line_height: iced::advanced::text::LineHeight::default(),
-        font: iced::Font::default(),
+        font: crate::text::ui_font(enzui_theme::WeightRung::Regular),
         align_x: iced::advanced::text::Alignment::Left,
         align_y: iced::alignment::Vertical::Top,
         shaping: iced::advanced::text::Shaping::Advanced,

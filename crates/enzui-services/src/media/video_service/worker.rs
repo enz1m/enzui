@@ -5,6 +5,7 @@ use super::pipeline::{
     backend, file_uri, missing_element, refused, scale_caps, set_flag, video_sink,
 };
 use super::player::{Built, Event, Phase, Player, Start, Target};
+use super::subtitles::FileHold;
 use super::{
     Command, LoadOptions, SeekOutcome, SeekRejection, Shared, SubtitleSize, VIDEO_COMMAND_CAPACITY,
     VideoServiceConfig,
@@ -371,10 +372,45 @@ impl Worker {
             audio_choice: None,
             text_choice: None,
         };
+        self.start(generation, source, start);
+    }
+
+    // A subtitle file that cannot be read must not stop the video it belongs to.
+    fn start(&mut self, generation: Generation, source: MediaSource, start: Start) {
+        if start
+            .subtitle_file
+            .as_deref()
+            .is_some_and(|path| !readable(path))
+        {
+            self.start_without_subtitle(generation, source, start);
+            return;
+        }
         match self.open(generation, &source, start.subtitle_file.as_deref()) {
             Ok(built) => self.player = Some(Player::new(generation, source, built, start)),
+            Err(error) if start.subtitle_file.is_some() && error.message != SUPERSEDED => {
+                self.start_without_subtitle(generation, source, start);
+            }
             Err(error) => self.fail(generation, error),
         }
+    }
+
+    fn start_without_subtitle(
+        &mut self,
+        generation: Generation,
+        source: MediaSource,
+        start: Start,
+    ) {
+        self.shared.update(|status| {
+            if status.generation == generation {
+                status.subtitle_file = None;
+                status.subtitle_failed = true;
+            }
+        });
+        let start = Start {
+            subtitle_file: None,
+            ..start
+        };
+        self.start(generation, source, start);
     }
 
     pub(super) fn open(
@@ -444,8 +480,10 @@ impl Worker {
         set_flag(&playbin, "text", true);
         set_flag(&playbin, "deinterlace", true);
         let subtitle_uri = subtitle_file.map(file_uri).transpose()?;
+        let file_hold = FileHold::default();
         if let Some(uri) = &subtitle_uri {
             playbin.set_property("suburi", uri);
+            file_hold.install(&playbin, uri.clone());
         }
         playbin.set_property("volume", self.volume.powi(3));
         playbin.set_property("mute", self.muted);
@@ -554,7 +592,11 @@ impl Worker {
             .ok_or_else(|| backend("the pipeline has no bus"))?;
         let inbox = self.inbox.clone();
         let pending = Arc::clone(&bus_wake);
-        bus.set_sync_handler(move |_, _| {
+        let hold = file_hold.clone();
+        bus.set_sync_handler(move |_, message| {
+            if let gst::MessageView::StreamCollection(collection) = message.view() {
+                hold.expect(collection.stream_collection().len());
+            }
             if !pending.swap(true, Ordering::AcqRel) {
                 let _ = inbox.try_send(Command::Bus);
             }
@@ -562,6 +604,7 @@ impl Worker {
         });
 
         if playbin.set_state(gst::State::Paused).is_err() {
+            file_hold.release();
             bus.unset_sync_handler();
             let _ = playbin.set_state(gst::State::Null);
             return Err(MediaError {
@@ -578,6 +621,7 @@ impl Worker {
             remote_configuration,
             received,
             read_ahead,
+            file_hold,
         })
     }
 
@@ -602,12 +646,10 @@ impl Worker {
         player.shut();
         self.shared.update(|status| {
             status.subtitle_file = path;
+            status.subtitle_failed = false;
             status.current_subtitle = None;
         });
-        match self.open(generation, &source, start.subtitle_file.as_deref()) {
-            Ok(built) => self.player = Some(Player::new(generation, source, built, start)),
-            Err(error) => self.fail(generation, error),
-        }
+        self.start(generation, source, start);
     }
 
     /// Replaces a stalled pipeline with a fresh one for the same generation.
@@ -627,10 +669,7 @@ impl Worker {
                 .cancel_seeks(Some(generation), SeekRejection::SourceChanged);
         }
         player.shut();
-        match self.open(generation, &source, start.subtitle_file.as_deref()) {
-            Ok(built) => self.player = Some(Player::new(generation, source, built, start)),
-            Err(error) => self.fail(generation, error),
-        }
+        self.start(generation, source, start);
     }
 
     fn teardown(&mut self) {
@@ -643,6 +682,19 @@ impl Worker {
 
     fn fail(&mut self, generation: Generation, error: MediaError) {
         if error.message == SUPERSEDED {
+            return;
+        }
+        if let Some(player) = self.player.take_if(|player| {
+            player.generation == generation
+                && player.phase == Phase::Opening
+                && player.subtitle_file.is_some()
+        }) {
+            let source = player.source.clone();
+            let start = player.restart();
+            player.shut();
+            // The failure may have been the subtitle's, so the usual output gets another try.
+            self.use_rgba = false;
+            self.start_without_subtitle(generation, source, start);
             return;
         }
         self.teardown();
@@ -700,6 +752,11 @@ impl Worker {
             self.config.preroll_timeout
         };
         let stalled = player.phase == Phase::Opening && player.opened_at.elapsed() > timeout;
+        if stalled && player.subtitle_file.is_some() {
+            let generation = player.generation;
+            self.fail(generation, refused("The subtitle file did not load"));
+            return;
+        }
         // A pipeline that read the source's streams and then stopped is a
         // lifecycle stall, not a damaged file: open it once more.
         if stalled && matches!(player.output, Output::Custom(_)) {
@@ -767,6 +824,11 @@ impl Worker {
     }
 }
 
+// A subtitle file that cannot be opened deadlocks GStreamer when the pipeline closes.
+fn readable(path: &std::path::Path) -> bool {
+    path.is_file() && std::fs::File::open(path).is_ok()
+}
+
 struct Superseded<'a> {
     shared: &'a Shared,
     generation: Generation,
@@ -779,7 +841,10 @@ impl CancelView for Superseded<'_> {
     }
 }
 
-fn requested_subtitle_source(source: &gst::Element, requested_uri: Option<&str>) -> bool {
+pub(super) fn requested_subtitle_source(
+    source: &gst::Element,
+    requested_uri: Option<&str>,
+) -> bool {
     let Some(requested_uri) = requested_uri else {
         return false;
     };

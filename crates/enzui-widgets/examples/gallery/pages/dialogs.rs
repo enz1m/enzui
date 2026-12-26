@@ -1,7 +1,8 @@
 use crate::*;
 use enzui_core::placement::{Alignment, Side};
-use enzui_widgets::MenuButtonKind;
-use iced::widget::{column, row};
+use enzui_widgets::file_icon::FileIconQuery;
+use enzui_widgets::{MenuButtonKind, dialog_action, enz_file_card, enz_file_preview};
+use iced::widget::{column, container, row};
 
 const MENU_KINDS: [MenuButtonKind; 3] = [
     MenuButtonKind::Default,
@@ -140,8 +141,236 @@ impl Gallery {
                     .end(None),
             )
             .into_element(),
+            self.task_dialog_specimen(),
+            self.properties_specimen(),
+            self.settings_specimen(),
+            self.comparison_specimen(),
         ]
         .spacing(32)
         .into()
+    }
+
+    fn task_dialog_specimen(&self) -> Element<'_, Message> {
+        let k = &self.knobs;
+        let title = k.text("task.title", "Add account");
+        let width = k.number("task.width", 420.0);
+        let dialog = enzui_widgets::task_dialog::enz_task_dialog(title)
+            .subtitle("Enter the address and password you use to sign in.")
+            .width(width)
+            .content(
+                enzui_widgets::form::enz_form(vec![
+                    enzui_widgets::form::form_field(
+                        "Name",
+                        enz_text_field("", "Your name", &self.name, Message::Name)
+                            .aria_label("Name")
+                            .into_element(),
+                    ),
+                    enzui_widgets::form::form_row(
+                        enz_checkbox(self.agree, "Check for new messages", Message::Agree)
+                            .into_element(),
+                    ),
+                ])
+                .inset(enzui_widgets::surface_stack::SpaceToken::None)
+                .into_element(),
+            )
+            .action(dialog_action("Set up by hand", Message::Clicked("Set up by hand")).leading())
+            .action(dialog_action("Cancel", Message::Clicked("Cancel")))
+            .action(dialog_action("Add", Message::Clicked("Add")).kind(ButtonKind::Accent));
+        self.specimen(
+            "enz_task_dialog",
+            "One task or question in a small window over the one it came from. Its buttons become equal cells when their labels don’t fit one line.",
+            container(dialog.into_surface()).width(iced::Length::Fill.max(width)),
+        )
+        .controls([
+            k.text_control("task.title", "Title", "Add account"),
+            k.number_control("task.width", "Width", 220.0..=480.0, 10.0, 420.0),
+        ])
+        .code(
+            &code("enzui_widgets::task_dialog", "enz_task_dialog")
+                .arg(quoted(title))
+                .set("subtitle", quoted("Enter the address and password you use to sign in."))
+                .set("content", "form")
+                .set("action", "dialog_action(\"Cancel\", Message::Cancel)")
+                .set(
+                    "action",
+                    "dialog_action(\"Add\", Message::Add).kind(ButtonKind::Accent)",
+                )
+                .set("into_host", "body, Message::Dialog")
+                .end(None),
+        )
+        .into_element()
+    }
+
+    fn properties_specimen(&self) -> Element<'_, Message> {
+        let k = &self.knobs;
+        let page = k.pick("properties.page", 0);
+        let picture = k.flag("properties.picture", true);
+        let low = k.flag("properties.low", false);
+        let rows = |rows: &[(&str, &str)]| -> Element<'_, Message> {
+            column(rows.iter().map(|(label, value)| {
+                enzui_widgets::labeled_content::enz_labeled_content(*label)
+                    .value(*value)
+                    .into_element()
+            }))
+            .width(iced::Length::Fill)
+            .into()
+        };
+        let dialog = enzui_widgets::properties_dialog::enz_properties_dialog(
+            "Evening hills.jpg",
+            enz_file_preview(FileIconQuery::file_name("Evening hills.jpg"))
+                .thumbnail(picture.then(|| self.photo.clone())),
+            iced::Size::new(800.0, if low { 480.0 } else { 800.0 }),
+            |index| Message::Knob("properties.page", Knob::Pick(index)),
+        )
+        .summary("JPEG image · 43.7 kB")
+        .page(
+            "general",
+            "General",
+            rows(&[
+                ("Folder", "Pictures"),
+                ("Dimensions", "1600 × 1067"),
+                ("Modified", "Yesterday, 18:04"),
+                ("Opened", "Today, 09:12"),
+            ]),
+        )
+        .page(
+            "permissions",
+            "Permissions",
+            rows(&[("Owner", "Sam"), ("Group", "Family")]),
+        )
+        .selected(page)
+        .on_close(Message::Clicked("Close"), None);
+        self.specimen(
+            "enz_properties_dialog",
+            "What one item is. The picture, name and tabs stay in place, and the height stays that of the tallest tab.",
+            container(dialog.into_surface()).width(iced::Length::Fill.max(420.0)),
+        )
+        .controls([
+            k.flag_control("properties.picture", "Picture", true),
+            k.flag_control("properties.low", "Low window", false),
+        ])
+        .code(
+            &code("enzui_widgets::properties_dialog", "enz_properties_dialog")
+                .arg(quoted("Evening hills.jpg"))
+                .arg("enz_file_preview(query).thumbnail(thumbnail)")
+                .arg("window")
+                .arg("Message::Tab")
+                .set("summary", quoted("JPEG image · 43.7 kB"))
+                .set("page", "\"general\", \"General\", general")
+                .set("page", "\"permissions\", \"Permissions\", permissions")
+                .set("selected", "self.tab"),
+        )
+        .into_element()
+    }
+
+    fn settings_specimen(&self) -> Element<'_, Message> {
+        use enzui_widgets::settings_dialog::{
+            EnzSettingsPresentation, SettingsPage, enz_settings_dialog,
+        };
+        const PAGES: [&str; 4] = ["general", "folders", "alerts", "about"];
+        let k = &self.knobs;
+        let page = k.pick("settings.page", 0);
+        let narrow = k.flag("settings.narrow", false);
+        let rows = |rows: &[(&str, &str)]| -> Element<'_, Message> {
+            column(rows.iter().map(|(label, value)| {
+                enzui_widgets::labeled_content::enz_labeled_content(*label)
+                    .value(*value)
+                    .into_element()
+            }))
+            .width(iced::Length::Fill)
+            .into()
+        };
+        let dialog = enz_settings_dialog::<Message>(
+            true,
+            iced::Size::new(if narrow { 440.0 } else { 900.0 }, 640.0),
+        )
+        .page_sidebar()
+        .presentation(EnzSettingsPresentation::Dialog)
+        .page(
+            SettingsPage::new("general", "General").icon("settings"),
+            rows(&[("Week starts on", "Monday"), ("Time format", "24-hour")]),
+        )
+        .page(
+            SettingsPage::new("folders", "Folders").icon("folder"),
+            rows(&[("Pictures", "1,204 items")]),
+        )
+        .page(
+            SettingsPage::new("alerts", "Notifications").icon("bell"),
+            rows(&[("Remind me", "10 minutes before")]),
+        )
+        .page(
+            SettingsPage::new("about", "About")
+                .icon("info")
+                .at_end(true),
+            rows(&[("Version", "1.4")]),
+        )
+        .selected(PAGES.get(page).copied().unwrap_or_default())
+        .on_select(|id| {
+            let index = PAGES.iter().position(|page| *page == id).unwrap_or(0);
+            Message::Knob("settings.page", Knob::Pick(index))
+        });
+        let dialog = if k.flag("settings.subpage", false) {
+            dialog.subpage(
+                "Details",
+                Message::Knob("settings.subpage", Knob::Flag(false)),
+            )
+        } else {
+            dialog
+        };
+        self.specimen(
+            "enz_settings_dialog",
+            "An app’s settings: the pages on the left, one size for all of them, and a page picker in a narrow window.",
+            dialog.into_surface(Some(Box::new(|| Message::Clicked("Close")))),
+        )
+        .controls([
+            k.flag_control("settings.narrow", "Narrow window", false),
+            k.flag_control("settings.subpage", "Subpage", false),
+        ])
+        .code(
+            &code("enzui_widgets::settings_dialog", "enz_settings_dialog")
+                .arg("self.settings_open")
+                .arg("window")
+                .set("page_sidebar", "")
+                .set(
+                    "page",
+                    "SettingsPage::new(\"general\", \"General\").icon(\"settings\"), general",
+                )
+                .set("page", "about_page(), about")
+                .set("selected", "self.page")
+                .set("on_select", "Message::Page"),
+        )
+        .into_element()
+    }
+
+    fn comparison_specimen(&self) -> Element<'_, Message> {
+        let k = &self.knobs;
+        let width = k.number("comparison.width", 440.0);
+        self.specimen(
+            "enz_file_comparison",
+            "Two files to choose between, with a picture where there is one and the type’s icon otherwise. Narrow windows stack the cards.",
+            container(enzui_widgets::file_preview::enz_file_comparison(
+                enz_file_card(
+                    "Already in Downloads",
+                    enz_file_preview(FileIconQuery::file_name("holiday.jpg"))
+                        .thumbnail(Some(self.photo.clone())),
+                )
+                .detail("Yesterday, 18:04")
+                .detail("JPEG image · 43.7 kB"),
+                enz_file_card(
+                    "The one you’re copying",
+                    enz_file_preview(FileIconQuery::file_name("holiday.zip")),
+                )
+                .detail("Today, 09:12")
+                .detail("Zip archive · 1.2 MB"),
+            ))
+            .width(iced::Length::Fill.max(width)),
+        )
+        .controls([k.number_control("comparison.width", "Width", 240.0..=560.0, 10.0, 440.0)])
+        .code(
+            &code("enzui_widgets::file_preview", "enz_file_comparison")
+                .arg("enz_file_card(\"Already in Downloads\", existing).detail(\"43.7 kB\")")
+                .arg("enz_file_card(\"The one you’re copying\", incoming).detail(\"1.2 MB\")"),
+        )
+        .into_element()
     }
 }

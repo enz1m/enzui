@@ -131,6 +131,18 @@ pub fn generation() -> u64 {
     GENERATION.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The published family for a role, ignoring any scope on this thread. For
+/// process-wide state such as the generic families of the font system.
+///
+/// # Panics
+///
+/// Panics if the shared defaults lock is poisoned.
+#[must_use]
+pub fn published_family(role: FontRole) -> FontFamily {
+    let published = PUBLISHED.read().expect("read text defaults");
+    published.fonts.family(role).clone()
+}
+
 /// The current family for a run with no explicit theme-family pin.
 #[must_use]
 pub fn family(role: FontRole) -> FontFamily {

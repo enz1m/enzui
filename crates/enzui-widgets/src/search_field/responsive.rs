@@ -66,7 +66,16 @@ pub(crate) struct ResultSurface<'a, Message> {
     /// Publication of the effective open state, so a consumer never has to
     /// re-derive it from a flag the widget does not set.
     pub(crate) on_open: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+    /// Surface width; `None` follows the field, or the popover's own width.
+    pub(crate) width: Option<f32>,
+    /// Published by a press on the field while its surface is closed.
+    pub(crate) on_press: Option<Message>,
+    /// Keys the consumer takes before the focused field edits with them.
+    pub(crate) on_key: Option<KeyDecoder<'a, Message>>,
 }
+
+pub(crate) type KeyDecoder<'a, Message> =
+    Box<dyn Fn(&iced::keyboard::Key, iced::keyboard::Modifiers) -> Option<Message> + 'a>;
 
 impl<Message> ResultSurface<'_, Message> {
     /// The no-slots case: `enz_autocomplete_field` owns its own popup and
@@ -77,6 +86,9 @@ impl<Message> ResultSurface<'_, Message> {
             results: None,
             open: None,
             on_open: None,
+            width: None,
+            on_press: None,
+            on_key: None,
         }
     }
 }
@@ -140,7 +152,7 @@ struct State {
     trigger_focus: FocusState,
     window_key: u64,
     pending_focus: PendingFocus,
-    retained_caret: Option<crate::focus_retention::RetainedCursor>,
+    retained_caret: Option<iced::widget::text_input::Cursor>,
     // Routed focus can precede layout; operations must use the child that was laid out.
     layout_had_field: bool,
     // Escape preserves focus; typing can reopen widget-owned results.
@@ -159,7 +171,6 @@ pub(crate) struct ResponsiveSearch<'a, Message> {
     enabled: bool,
     responsive: bool,
     active_query: bool,
-    value: String,
     field_id: Id,
     trigger_id: Id,
     trigger_semantics: Semantics,
@@ -171,9 +182,12 @@ pub(crate) struct ResponsiveSearch<'a, Message> {
     results_index: Option<usize>,
     results_open: Option<bool>,
     on_results_open: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+    results_width: Option<f32>,
+    on_press: Option<Message>,
+    on_key: Option<KeyDecoder<'a, Message>>,
 }
 
-impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
+impl<'a, Message: Clone + 'a> ResponsiveSearch<'a, Message> {
     #[allow(
         clippy::too_many_arguments,
         reason = "the field's slots and their callbacks"
@@ -186,7 +200,6 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
         enabled: bool,
         responsive: bool,
         active_query: bool,
-        value: String,
         field_id: Id,
         trigger_id: Id,
         trigger_semantics: Semantics,
@@ -201,6 +214,9 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
             results,
             open: results_open,
             on_open: on_results_open,
+            width: results_width,
+            on_press,
+            on_key,
         } = surface;
         let mut children = vec![field, icon, probe];
         let filters_index = filters.map(|filters| {
@@ -219,7 +235,6 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
             enabled,
             responsive,
             active_query,
-            value,
             field_id,
             trigger_id,
             trigger_semantics,
@@ -231,7 +246,45 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
             results_index,
             results_open,
             on_results_open,
+            results_width,
+            on_press,
+            on_key,
         }
+    }
+
+    /// Offers a key press to the consumer while the in-flow field holds focus.
+    fn take_key(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout,
+        renderer: &iced::Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
+        let Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event
+        else {
+            return false;
+        };
+        if !self.enabled || !tree.state.downcast_ref::<State>().layout_had_field {
+            return false;
+        }
+        let Some(message) = self
+            .on_key
+            .as_ref()
+            .and_then(|decode| decode(key, *modifiers))
+        else {
+            return false;
+        };
+        let field = layout.child(
+            &tree.children,
+            Self::layout_index(tree.state.downcast_ref::<State>()),
+        );
+        if !self.field_focused(tree, field, renderer) {
+            return false;
+        }
+        shell.publish(message);
+        shell.capture_event();
+        true
     }
 
     /// Whether the caller supplied anything for the result surface to carry.
@@ -432,7 +485,7 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
     }
 }
 
-impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
+impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
     for ResponsiveSearch<'a, Message>
 {
     fn tag(&self) -> tree::Tag {
@@ -536,26 +589,15 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
                 let mut focus = operation::focusable::focus::<()>(self.field_id.clone());
                 self.operate_field(tree, Layout::of(&child), renderer, &mut focus);
                 // `focus(id)` moves iced's caret to the end. Collapse must be
-                // presentation-only, so put the exact byte index/range
+                // presentation-only, so put the exact cursor
                 // captured before hiding back after focus.
-                if let Some(caret) = tree.state.downcast_ref::<State>().retained_caret {
-                    match caret {
-                        crate::focus_retention::RetainedCursor::Index(position) => {
-                            let mut cursor = operation::text_input::move_cursor_to::<()>(
-                                self.field_id.clone(),
-                                crate::focus_retention::line_position(position),
-                            );
-                            self.operate_field(tree, Layout::of(&child), renderer, &mut cursor);
-                        }
-                        crate::focus_retention::RetainedCursor::Selection { start, end } => {
-                            let mut selection = operation::text_input::select_range::<()>(
-                                self.field_id.clone(),
-                                crate::focus_retention::line_position(start),
-                                crate::focus_retention::line_position(end),
-                            );
-                            self.operate_field(tree, Layout::of(&child), renderer, &mut selection);
-                        }
-                    }
+                if let Some(cursor) = tree.state.downcast_ref::<State>().retained_caret {
+                    let target = self.field_id.clone();
+                    let mut restore = crate::focus_retention::RestoreCursor {
+                        target: &target,
+                        cursor,
+                    };
+                    self.operate_field(tree, Layout::of(&child), renderer, &mut restore);
                 }
             }
             PendingFocus::Trigger if active == 1 => {
@@ -860,6 +902,26 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
             shell.invalidate_layout();
         }
 
+        if self.take_key(tree, event, layout, renderer, shell) {
+            return;
+        }
+        // The input captures the press, so a closed surface is asked for here.
+        if let Some(message) = &self.on_press {
+            let state = tree.state.downcast_ref::<State>();
+            let over = match event {
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    cursor.is_over(layout.bounds())
+                }
+                Event::Touch(touch::Event::FingerPressed { position, .. }) => {
+                    layout.bounds().contains(*position)
+                }
+                _ => false,
+            };
+            if over && self.enabled && state.layout_had_field && !state.published_results_open {
+                shell.publish(message.clone());
+            }
+        }
+
         self.dispatch_update(tree, event, layout, cursor, renderer, shell, viewport);
 
         // Publish the effective open state on its edges. Without this every
@@ -969,6 +1031,8 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
                     on_open: self.on_results_open.as_deref(),
                     filters_index: self.filters_index,
                     results_index: self.results_index,
+                    results_width: self.results_width,
+                    on_key: self.on_key.as_ref(),
                     palette: self.palette.clone(),
                     radius: self.radius,
                     presentation,
@@ -1009,6 +1073,8 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
                     on_open: self.on_results_open.as_deref(),
                     filters_index: self.filters_index,
                     results_index: self.results_index,
+                    results_width: self.results_width,
+                    on_key: self.on_key.as_ref(),
                     palette: self.palette.clone(),
                     radius: self.radius,
                     presentation: self.presentation,
@@ -1036,7 +1102,7 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer>
     }
 }
 
-impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
+impl<'a, Message: Clone + 'a> ResponsiveSearch<'a, Message> {
     #[allow(
         clippy::too_many_arguments,
         reason = "the widget-event arguments iced passes"
@@ -1078,7 +1144,7 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
             )
         {
             tree.state.downcast_mut::<State>().retained_caret =
-                crate::focus_retention::focused_retained_cursor(&tree.children[0], &self.value);
+                crate::focus_retention::focused_cursor_in(&tree.children[0]);
             self.close(tree, shell);
             return;
         }
@@ -1098,7 +1164,7 @@ impl<'a, Message: 'a> ResponsiveSearch<'a, Message> {
                 )
             {
                 tree.state.downcast_mut::<State>().retained_caret =
-                    crate::focus_retention::focused_retained_cursor(&tree.children[0], &self.value);
+                    crate::focus_retention::focused_cursor_in(&tree.children[0]);
                 self.close(tree, shell);
                 return;
             }
@@ -1297,6 +1363,8 @@ struct SearchPopoverOverlay<'a, 'b, Message> {
     on_open: Option<&'b (dyn Fn(bool) -> Message + 'a)>,
     filters_index: Option<usize>,
     results_index: Option<usize>,
+    results_width: Option<f32>,
+    on_key: Option<&'b KeyDecoder<'a, Message>>,
     palette: Option<Palette>,
     size: TextFieldSize,
     radius: Option<f32>,
@@ -1346,8 +1414,10 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
         // The wide rung anchors under a field the user can see, so the
         // surface matches that field's width rather than the popover's fixed
         // card width. A 340 px card under a 600 px field would read as a
-        // different object.
-        let target = if self.carries_field {
+        // different object. A consumer whose results need more room says so.
+        let target = if let Some(width) = self.results_width {
+            width
+        } else if self.carries_field {
             WIDTH
         } else {
             self.anchor.width.max(0.0)
@@ -1393,7 +1463,7 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
             // margin, so a vertically-centred 26 px trigger cannot place the card
             // back over the chrome it escaped.
             .insets(Padding {
-                top: crate::title_bar::DEFAULT_TITLEBAR_HEIGHT,
+                top: crate::title_bar::titlebar_height(),
                 right: EDGE_MARGIN,
                 bottom: EDGE_MARGIN,
                 left: EDGE_MARGIN,
@@ -1434,6 +1504,7 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
             .clone()
             .unwrap_or_else(|| crate::theme_lookup::palette(theme));
         let tokens = crate::card::CardTokens::from_palette(&palette);
+        let menu = crate::menu::MenuTokens::from_palette(&palette);
         let surface_radius = enzui_core::metrics::FiniteNonNeg::new_or(
             crate::theme_lookup::radius(theme).lg,
             tokens.radius,
@@ -1447,11 +1518,11 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
             renderer::Quad {
                 bounds: layout.bounds(),
                 border: Border {
-                    color: tokens.border_for_tone(crate::card::CardTone::Default),
-                    width: tokens.border_width,
+                    color: menu.border,
+                    width: menu.border_width,
                     radius: radius.into(),
                 },
-                shadow: iced::Shadow::default(),
+                shadow: crate::elevation::iced_shadow_for_theme(theme, crate::menu::MENU_ELEVATION),
                 snap: true,
             },
             Background::Color(tokens.surface),
@@ -1545,6 +1616,15 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
             return;
         }
         let viewport = crate::overlay_adapter::UNBOUNDED_VIEWPORT;
+        if self.carries_field
+            && let Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) = event
+            && let Some(message) = self.on_key.and_then(|decode| decode(key, *modifiers))
+            && crate::focus_retention::focused_cursor_in(&self.trees[0]).is_some()
+        {
+            shell.publish(message);
+            shell.capture_event();
+            return;
+        }
         for (index, child_layout) in self.indices().into_iter().zip(layout.children()) {
             self.children[index].as_widget_mut().update(
                 &mut self.trees[index],
@@ -1626,29 +1706,45 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
         renderer: &iced::Renderer,
         window: iced::Size,
     ) -> Vec<overlay::Element<'c, Message, iced::Theme, iced::Renderer>> {
-        // Forward the field's own nested overlay (context menu, autocomplete
-        // host). Filter/result slots are already surface content rather than
-        // popup triggers; keeping this delegation singular also preserves the
-        // field's retained tree identity.
+        // The field's own overlay (edit menu, autocomplete host), and menus
+        // opened from filters or results.
         //
-        // Only the collapsed popover carries the field. At the wide
-        // rung the field is still in flow and its own overlay is delegated by
-        // `ResponsiveSearch::overlay`'s in-flow path, so forwarding here would
-        // ask the field to lay itself out against a result row's bounds.
-        if !self.carries_field {
-            return Vec::new();
-        }
-        let Some(field_layout) = layout.children().next() else {
-            return Vec::new();
+        // The collapsed popover lays the field out itself; at the wide rung the
+        // field stays in flow, so its overlay is placed from the base layout.
+        let indices = self.indices();
+        let in_flow = if self.carries_field {
+            None
+        } else {
+            self.base_field_layout
         };
-        self.children[0].as_widget_mut().overlay(
-            &mut self.trees[0],
-            field_layout.to_layout(),
-            renderer,
-            &crate::overlay_adapter::UNBOUNDED_VIEWPORT,
-            Vector::ZERO,
-            window,
-        )
+        let mut overlays = Vec::new();
+        for (index, (child, tree)) in self
+            .children
+            .iter_mut()
+            .zip(self.trees.iter_mut())
+            .enumerate()
+        {
+            let slot = indices.iter().position(|slot| *slot == index);
+            let (child_layout, translation) =
+                if let Some(placed) = slot.and_then(|slot| layout.children().nth(slot)) {
+                    (placed.to_layout(), Vector::ZERO)
+                } else if index == 0
+                    && let Some(field) = in_flow
+                {
+                    (field, self.anchor.position() - field.bounds().position())
+                } else {
+                    continue;
+                };
+            overlays.extend(child.as_widget_mut().overlay(
+                tree,
+                child_layout,
+                renderer,
+                &crate::overlay_adapter::UNBOUNDED_VIEWPORT,
+                translation,
+                window,
+            ));
+        }
+        overlays
     }
 
     fn index(&self) -> f32 {
@@ -1656,7 +1752,7 @@ impl<Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme, iced::
     }
 }
 
-impl<'a, Message: 'a> From<ResponsiveSearch<'a, Message>> for Element<'a, Message> {
+impl<'a, Message: Clone + 'a> From<ResponsiveSearch<'a, Message>> for Element<'a, Message> {
     fn from(widget: ResponsiveSearch<'a, Message>) -> Self {
         Element::new(widget)
     }

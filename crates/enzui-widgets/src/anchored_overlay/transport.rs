@@ -145,6 +145,18 @@ pub(crate) fn place_in_window_first<T>(
     )
 }
 
+/// The room a popup keeps to the sides of the window it is placed in.
+const EDGE_GAP: f32 = 6.0;
+
+/// Moves a popup's left edge so that the popup clears both sides of
+/// `viewport`. A popup whose anchor stands closer to a side keeps that line.
+fn clear_of_edges(x: f32, width: f32, anchor: Rectangle, viewport: Rectangle) -> f32 {
+    let left = (viewport.x + EDGE_GAP).min(anchor.x.max(viewport.x));
+    let right = (viewport.x + viewport.width - EDGE_GAP)
+        .max((anchor.x + anchor.width).min(viewport.x + viewport.width));
+    x.min(right - width).max(left)
+}
+
 /// [`resolve_popup_layout`] with an explicit popup reach.
 #[allow(
     clippy::too_many_arguments,
@@ -168,7 +180,12 @@ pub(crate) fn resolve_popup_layout_within<Message>(
             Some(w) => base_limits.width(Length::Fixed(w)),
             None => base_limits,
         };
-        let node = popup.as_widget_mut().measure(tree, renderer, &limits);
+        let mut node = popup.as_widget_mut().measure(tree, renderer, &limits);
+        let widest = viewport.width - 2.0 * EDGE_GAP;
+        if pinned_width.is_none() && node.size().width > widest && widest > 0.0 {
+            let limits = layout::Limits::new(Size::ZERO, Size::new(widest, room.height));
+            node = popup.as_widget_mut().measure(tree, renderer, &limits);
+        }
 
         let resolved = placement.resolve(anchor, node.size(), viewport);
         let fits = !resolved.shrunk && !resolved.occluded && fits_within(viewport, resolved.bounds);
@@ -186,8 +203,9 @@ pub(crate) fn resolve_popup_layout_within<Message>(
             node
         };
 
+        let x = clear_of_edges(resolved.bounds.x, final_node.size().width, anchor, viewport);
         (
-            final_node.move_to(Point::new(resolved.bounds.x, resolved.bounds.y)),
+            final_node.move_to(Point::new(x, resolved.bounds.y)),
             fits,
         )
     })

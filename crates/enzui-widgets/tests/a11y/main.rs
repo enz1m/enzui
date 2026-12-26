@@ -20,4 +20,6 @@
 
 mod no_widget_lost_set_value;
 
+mod open_context_menu;
+
 mod text_runs;

@@ -163,6 +163,7 @@ pub struct FadeTooltip<'a, Message> {
     reduced_motion: Option<bool>,
     delay: Duration,
     overflow: Option<crate::anchored_overlay::PopupOverflow>,
+    insets: Padding,
     // Fresh overlay borrows must share the persistent shaped paragraph tree.
     bubble_slot: Option<Element<'a, Message>>,
 }
@@ -178,6 +179,7 @@ impl<'a, Message: 'a> FadeTooltip<'a, Message> {
             reduced_motion: None,
             delay: Duration::ZERO,
             overflow: None,
+            insets: Padding::ZERO,
             bubble_slot: None,
         }
     }
@@ -208,6 +210,15 @@ impl<'a, Message: 'a> FadeTooltip<'a, Message> {
     /// inside unless it does not fit there.
     pub fn popup_overflow(mut self, overflow: crate::anchored_overlay::PopupOverflow) -> Self {
         self.overflow = Some(overflow);
+        self
+    }
+
+    /// Keep the bubble this far inside the window's edges, for a window with a
+    /// transparent margin around its content (the shadow of a floating panel).
+    /// Negative and non-finite sides count as zero, the default.
+    /// [`Position::FollowCursor`] ignores it.
+    pub fn insets(mut self, insets: impl Into<Padding>) -> Self {
+        self.insets = insets.into();
         self
     }
 
@@ -473,6 +484,7 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer> for FadeToolt
         let tokens = self.pinned_tokens;
         let position = self.position;
         let gap = self.gap();
+        let insets = self.insets;
         let overflow = self
             .overflow
             .unwrap_or_else(crate::anchored_overlay::default_popup_overflow);
@@ -495,6 +507,7 @@ impl<'a, Message: 'a> Widget<Message, iced::Theme, iced::Renderer> for FadeToolt
                     anchor: layout.bounds() + translation,
                     position,
                     gap,
+                    insets,
                     overflow,
                     cursor_pos,
                     translation,
@@ -594,6 +607,7 @@ pub(crate) struct FadeOverlay<'a, 'b, Message> {
     pub(crate) anchor: Rectangle,
     pub(crate) position: Position,
     pub(crate) gap: f32,
+    pub(crate) insets: Padding,
     pub(crate) overflow: crate::anchored_overlay::PopupOverflow,
     // Child coordinates; anchor is already translated, but FollowCursor needs translation here.
     pub(crate) cursor_pos: Point,
@@ -608,7 +622,7 @@ impl<'a, 'b, Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme
         // around it where tooltips may leave it.
         let follow = self.position == Position::FollowCursor;
         let point = self.cursor_pos + self.translation;
-        let (position, gap, anchor) = (self.position, self.gap, self.anchor);
+        let (position, gap, insets, anchor) = (self.position, self.gap, self.insets, self.anchor);
         let bubble = &mut *self.bubble;
         let bubble_tree = &mut *self.bubble_tree;
         crate::anchored_overlay::place_popup(
@@ -626,8 +640,11 @@ impl<'a, 'b, Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme
                         enzui_core::placement::place_at_point(point, node.size(), viewport, gap);
                     (resolved.bounds, true)
                 } else {
-                    let resolved =
-                        tooltip_placement(position, gap).resolve(anchor, node.size(), viewport);
+                    let resolved = tooltip_placement(position, gap).insets(insets).resolve(
+                        anchor,
+                        node.size(),
+                        viewport,
+                    );
                     (resolved.bounds, !resolved.occluded && !resolved.shrunk)
                 };
                 let fits = fits && crate::anchored_overlay::fits_within(viewport, placed);

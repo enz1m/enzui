@@ -18,6 +18,9 @@ pub enum SettingsNav {
     /// An [`EnzSettingsDialog::on_back`] handler and drill state can separate the
     /// page list and pane into two steps.
     Stacked,
+    /// One field above the pane that names the open page and lists the others.
+    /// A narrow [`EnzSettingsDialog::page_sidebar`] window resolves to it.
+    Picker,
 }
 
 /// Sidebar rail width in logical pixels: 168; long labels can still elide.

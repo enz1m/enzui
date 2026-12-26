@@ -19,15 +19,10 @@ fn byte_preview_rejects_file_mutation_without_rendering_stale_data() {
 }
 
 #[test]
-fn validated_text_uses_the_same_binary_control_policy() {
-    for (text, expected) in [
-        ("café\t猫\r\n", PreviewKind::Utf8Text),
-        ("call\u{0085}next", PreviewKind::Utf8Text),
-        ("text\0data", PreviewKind::Bytes),
-        ("text\u{001f}data", PreviewKind::Bytes),
-        ("text\u{007f}data", PreviewKind::Bytes),
-    ] {
-        assert_eq!(classify_text(text), expected);
-        assert_eq!(classify_bytes(text.as_bytes(), true), expected);
+fn form_feeds_and_terminal_colours_are_text() {
+    for text in ["page one\n\x0cpage two\n", "\x1b[31mred\x1b[0m\n"] {
+        assert_eq!(classify_text(text), PreviewKind::Utf8Text);
+        assert_eq!(classify_bytes(text.as_bytes(), true), PreviewKind::Utf8Text);
     }
+    assert_eq!(classify_text("one\0two"), PreviewKind::Bytes);
 }

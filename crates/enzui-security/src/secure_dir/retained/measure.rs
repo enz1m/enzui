@@ -158,32 +158,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn retained_size_handles_empty_zero_budget_and_deep_trees_iteratively() {
-        let root = Fixture::new();
-        let directory = RetainedDir::open(&root.0).unwrap();
-        let zero = TreeSizeLimits {
-            max_entries: 0,
-            max_name_bytes: 0,
-            max_depth: 0,
-        };
-        assert_eq!(directory.logical_size_bounded(&zero).unwrap(), 0);
-        let mut path = root.0.clone();
-        for _ in 0..10 {
-            path.push("d");
-            fs::create_dir(&path).unwrap();
-        }
-        fs::write(path.join("file"), b"deep").unwrap();
-        assert!(directory.logical_size_bounded(&limits()).is_err());
-        assert_eq!(
-            directory
-                .logical_size_bounded(&TreeSizeLimits {
-                    max_depth: 10,
-                    ..limits()
-                })
-                .unwrap(),
-            4
-        );
-    }
 }

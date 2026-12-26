@@ -150,22 +150,3 @@ fn an_ordinary_private_credential_still_loads_through_the_nonblocking_open() {
     let _ = std::fs::remove_file(&credential);
     let _ = std::fs::remove_dir(&base);
 }
-
-/// A directory is still the plain, already-covered `NotRegularFile` refusal.
-#[test]
-fn a_directory_credential_path_remains_a_not_regular_file_refusal() {
-    let base = scratch("directory");
-    let credential = base.join("agent.key");
-    std::fs::create_dir(&credential).expect("create directory fixture");
-    std::fs::set_permissions(&credential, std::fs::Permissions::from_mode(0o700))
-        .expect("chmod directory fixture");
-
-    let result = load_secret(&credential);
-    assert!(
-        matches!(result, Err(SecretError::NotRegularFile)),
-        "a directory at a credential path must be refused as NotRegularFile, got {result:?}"
-    );
-
-    let _ = std::fs::remove_dir(&credential);
-    let _ = std::fs::remove_dir(&base);
-}

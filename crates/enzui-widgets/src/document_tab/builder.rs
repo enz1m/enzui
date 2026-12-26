@@ -518,6 +518,7 @@ impl<'a, Message: Clone + 'a> EnzDocumentTab<'a, Message> {
                     }
                 }
                 close
+                    .outset_focus_ring(true)
                     .style_focus(move |theme: &iced::Theme, status: FocusStatus| {
                         close_status_cell.set(status);
                         close_button_style(theme, status, close_radius)

@@ -13,13 +13,19 @@
 //! recipe; [`AdaptiveGlass::material`] returns it for a given width so a
 //! custom primitive can reuse it.
 //!
-//! The default lens is flat. [`GlassRelief`] adds contour lighting and
-//! refraction for pale backdrops. There is no ink contrast floor; text
-//! drawn on top needs its own contrast layer.
+//! Shapes that must read as text take an ink with [`EnzAdaptiveGlass::ink`]:
+//! light or deep glass that keeps a contrast floor against the backdrop at
+//! every pixel. Without one there is no floor.
+//!
+//! Large shapes that may be looked at before they are read take
+//! [`EnzAdaptiveGlass::clear`]: liquid glass that swirls the sharp picture and
+//! has no fill. Its light, edges and shadow follow the picture around each
+//! part of the shape. Glass can move between the two.
 //!
 //! Reduced motion removes refraction and dispersion. Reduced transparency
 //! and high contrast use a solid fill. When transparency is allowed, the
-//! software renderer approximates liquid glass with a translucent rim.
+//! software renderer approximates inked and clear glass with translucent
+//! pictures.
 //!
 //! ```no_run
 //! use std::sync::Arc;
@@ -56,16 +62,8 @@ pub use silhouette::{GlassSilhouette, SilhouetteError};
 
 use primitive::GlassPrimitive;
 
-/// Optional relief for transparent silhouettes on pale surfaces.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum GlassRelief {
-    /// Original flat adaptive lens.
-    #[default]
-    Flat = 0,
-    /// A polished contour with static, flowing refraction inside the glass.
-    Liquid = 1,
-}
+/// The room clear glass keeps for its shadow, as a share of its width.
+const SHADOW: f32 = 0.045;
 
 /// The two adaptive glass recipes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -124,7 +122,8 @@ pub fn enz_adaptive_glass(
         width: Length::Fill,
         alpha: 1.0,
         fallback: None,
-        relief: GlassRelief::Flat,
+        ink: None,
+        clear: 0.0,
     }
 }
 
@@ -139,14 +138,27 @@ pub struct EnzAdaptiveGlass {
     width: Length,
     alpha: f32,
     fallback: Option<Color>,
-    relief: GlassRelief,
+    ink: Option<Color>,
+    clear: f32,
 }
 
 impl EnzAdaptiveGlass {
-    /// Choose a sculpted edge for a light backdrop. The default stays flat.
+    /// Fill the shape with glass of this `ink`: light glass over dark
+    /// backdrops, deep glass over bright ones. The picture still shows and
+    /// bends inside, but every pixel keeps about 3:1 against the backdrop
+    /// behind it, so numerals read over any picture.
     #[must_use]
-    pub fn relief(mut self, relief: GlassRelief) -> Self {
-        self.relief = relief;
+    pub fn ink(mut self, ink: Color) -> Self {
+        self.ink = Some(ink);
+        self
+    }
+
+    /// How much of the glass is clear liquid, `0..=1`: 1 bends the sharp
+    /// picture with no ink in it, 0 is the glass described by the other
+    /// settings, and values between blend the two for a transition.
+    #[must_use]
+    pub fn clear(mut self, clear: f32) -> Self {
+        self.clear = clear.clamp(0.0, 1.0);
         self
     }
 
@@ -203,27 +215,45 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
             && renderer.material_support().is_optical()
             && !policy.forbids_material()
         {
-            let material = self.preset.material(bounds.width, &policy);
+            let mut material = self.preset.material(bounds.width, &policy);
+            if self.clear >= 1.0 {
+                material.blur_sigma = 0.0;
+            } else if self.ink.is_some() {
+                // Fine backdrop detail would compete with the shape's own edge.
+                material.blur_sigma = match self.preset {
+                    AdaptiveGlass::Clear => 2.0,
+                    AdaptiveGlass::Frosted => 11.0,
+                };
+            }
             // A measure-only boundary makes the frame behind a sampleable
             // scene without painting a panel; the primitive does the optics.
+            let margin = if self.clear > 0.0 {
+                bounds.width * SHADOW
+            } else {
+                0.0
+            };
+            let painted = bounds.expand(margin);
             let mut boundary = material;
             boundary.measure_only = true;
             boundary.blur_sigma = 0.0;
             boundary.refraction = 0.0;
-            renderer.with_layer_material(bounds, boundary, |renderer| {
+            renderer.with_layer_material(painted, boundary, |renderer| {
                 renderer.draw_primitive(
-                    bounds,
+                    painted,
                     GlassPrimitive {
-                        relief: self.relief,
+                        ink: self.ink,
                         silhouette: Arc::clone(&self.silhouette),
                         material,
                         alpha: self.alpha,
+                        clear: self.clear,
+                        margin,
                         key: GlassPrimitive::key_for(
                             &self.silhouette,
                             bounds,
                             &material,
                             self.alpha,
-                            self.relief,
+                            self.ink,
+                            self.clear,
                         ),
                     },
                 );
@@ -232,20 +262,35 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzAdaptiveGlass 
         }
         let color = self
             .fallback
+            .or(self.ink)
             .unwrap_or_else(|| crate::theme_lookup::palette(theme).text);
-        let handle = if self.relief != GlassRelief::Flat && !policy.forbids_material() {
-            self.silhouette.relief_image()
-        } else {
-            self.silhouette.fallback_image(color)
+        let handle = || match self.ink {
+            Some(ink) if !policy.forbids_material() => self.silhouette.inked_image(ink),
+            _ => self.silhouette.fallback_image(color),
         };
-        renderer.draw_image(
-            image::Image {
-                opacity: self.alpha,
-                ..image::Image::new(handle)
-            },
-            bounds,
-            bounds,
-        );
+        let clear = if policy.forbids_material() {
+            0.0
+        } else {
+            self.clear
+        };
+        let margin = (self.silhouette.width as f32 * SHADOW).ceil();
+        let around = bounds.expand(margin * bounds.width / self.silhouette.width as f32);
+        for (handle, bounds, opacity) in [
+            (clear < 1.0).then(|| (handle(), bounds, 1.0 - clear)),
+            (clear > 0.0).then(|| (self.silhouette.clear_image(margin as u32), around, clear)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            renderer.draw_image(
+                image::Image {
+                    opacity: self.alpha * opacity,
+                    ..image::Image::new(handle)
+                },
+                bounds,
+                bounds,
+            );
+        }
     }
 }
 

@@ -31,7 +31,6 @@ pub mod honest_frame_driver;
 mod replace_batch_history;
 #[path = "../common/scratch.rs"]
 pub mod scratch;
-mod submit_action;
 
 #[path = "../common/widget_population.rs"]
 pub mod widget_population;

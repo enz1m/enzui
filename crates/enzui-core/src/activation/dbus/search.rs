@@ -27,6 +27,10 @@
 //! `crate::packaging::AppPackage::search_provider` installs GNOME Shell's and
 //! KRunner's. GNOME asks for a result's details, and KRunner opens one, by id
 //! alone: recent results are remembered for them.
+//!
+//! A provider that [takes text](SearchProvider::takes_text) also lists what it
+//! would offer for an empty query, such as recent chats, and gets text typed
+//! for the chosen result with [`SearchActivation::text`].
 
 use super::{
     ActivationBroker, ActivationContext, InboundActivationToken, InboundTokenError,
@@ -56,6 +60,8 @@ pub const MAX_RESULT_TEXT_BYTES: usize = 512;
 pub const MAX_RESULT_ICON_BYTES: usize = 128;
 /// The longest query a provider is asked; a longer one answers nothing.
 pub const MAX_QUERY_BYTES: usize = 1024;
+/// The longest text handed over with a chosen result, in bytes.
+pub const MAX_HANDED_TEXT_BYTES: usize = 8192;
 /// How long the desktop waits for an answer; work past it is dropped.
 pub const SEARCH_DEADLINE: Duration = Duration::from_millis(1500);
 /// Activations kept while the app is not draining.
@@ -213,6 +219,7 @@ type Run =
 #[derive(Clone)]
 pub struct SearchProvider {
     run: Arc<Run>,
+    takes_text: bool,
 }
 
 impl std::fmt::Debug for SearchProvider {
@@ -231,7 +238,21 @@ impl SearchProvider {
     {
         Self {
             run: Arc::new(move |query| Box::pin(search(query))),
+            takes_text: false,
         }
+    }
+
+    /// Lets the user type text for a result in the desktop's Search, such as
+    /// a message for a chat. The app puts it where the user would have typed
+    /// it and leaves sending it to them.
+    ///
+    /// The provider is then also asked with an empty query, for the results to
+    /// offer before anything is typed. The declaration says so as well, with
+    /// `TakesText=true`; [`search_provider_ini`] leaves that line to the app.
+    #[must_use]
+    pub fn takes_text(mut self) -> Self {
+        self.takes_text = true;
+        self
     }
 
     /// A provider whose search blocks, such as a database query. It runs on
@@ -242,10 +263,12 @@ impl SearchProvider {
         F: Fn(&SearchQuery) -> Vec<SearchResult> + Send + Sync + 'static,
     {
         let search = Arc::new(search);
+        let localizer = crate::localization::current();
         Self::new(move |query| {
             let search = Arc::clone(&search);
+            let localizer = localizer.clone();
             async move {
-                tokio::task::spawn_blocking(move || search(&query))
+                tokio::task::spawn_blocking(move || localizer.scope(|| search(&query)))
                     .await
                     .unwrap_or_default()
             }
@@ -276,6 +299,9 @@ pub enum SearchRequest {
 pub struct SearchActivation {
     /// What to show.
     pub request: SearchRequest,
+    /// Text the user typed for the result, for a provider that
+    /// [takes text](SearchProvider::takes_text).
+    pub text: Option<String>,
     /// The compositor's activation context, when a valid token came with it.
     /// The desktop may send none yet; raise the window anyway.
     pub context: Option<ActivationContext>,
@@ -285,6 +311,7 @@ pub struct SearchActivation {
 
 struct Queued {
     request: SearchRequest,
+    text: Option<String>,
     token: Option<InboundActivationToken>,
     token_error: Option<InboundTokenError>,
     received_at: Instant,
@@ -344,6 +371,7 @@ impl SearchInbox {
                 );
                 SearchActivation {
                     request: call.request,
+                    text: call.text,
                     context,
                     context_error,
                 }
@@ -405,7 +433,8 @@ impl SearchCore {
         limit: usize,
         locale: Option<String>,
     ) -> Vec<SearchResult> {
-        if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES {
+        let blank = query.trim().is_empty() && !self.provider.takes_text;
+        if blank || query.len() > MAX_QUERY_BYTES {
             return Vec::new();
         }
         let generation = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -471,6 +500,19 @@ impl SearchCore {
                 "search activation exceeds its bound".into(),
             ));
         }
+        let text = options
+            .get("text")
+            .and_then(|text| <&str>::try_from(text).ok())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        if text
+            .as_ref()
+            .is_some_and(|text| !self.provider.takes_text || text.len() > MAX_HANDED_TEXT_BYTES)
+        {
+            return Err(zbus::fdo::Error::InvalidArgs(
+                "this text cannot be handed over".into(),
+            ));
+        }
         let (token, token_error) = match crate::activation::inbound_platform_data(options) {
             Ok(token) => (token, None),
             Err(error) => (None, Some(error)),
@@ -484,6 +526,7 @@ impl SearchCore {
         }
         queue.calls.push_back(Queued {
             request,
+            text,
             token,
             token_error,
             received_at: Instant::now(),

@@ -102,14 +102,10 @@ pub(crate) fn close_button_style(
         FocusStatus::Pressed => p.overlay_pressed(),
         _ => Color::TRANSPARENT,
     };
-    let border = if matches!(status, FocusStatus::Focused) {
-        crate::focus_button::icon_action_focus_ring(theme, bg, radius)
-    } else {
-        Border {
-            color: Color::TRANSPARENT,
-            width: 0.0,
-            radius: radius.into(),
-        }
+    let border = Border {
+        color: Color::TRANSPARENT,
+        width: 0.0,
+        radius: radius.into(),
     };
     let ink = match status {
         FocusStatus::Hovered | FocusStatus::Pressed | FocusStatus::Focused => p.text,

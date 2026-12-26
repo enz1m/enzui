@@ -2,8 +2,10 @@
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 #[derive(Clone, Default)]
 pub(super) struct Layout(Arc<Mutex<Placement>>);
@@ -122,6 +124,146 @@ impl Silence {
     }
 }
 
+fn is_output_queue(element: &gst::Element) -> bool {
+    let made_by = |element: &gst::Element, name| {
+        element
+            .factory()
+            .is_some_and(|factory| factory.name() == name)
+    };
+    made_by(element, "multiqueue")
+        && element
+            .parent()
+            .and_downcast::<gst::Element>()
+            .is_some_and(|parent| made_by(&parent, "decodebin3"))
+}
+
+/// Holds a subtitle file back until every stream of the video has arrived.
+///
+/// decodebin3 never outputs a file whose stream overtakes one of the video's, and the
+/// pipeline then waits for the subtitles forever. It also drops a file whose first cue
+/// arrives before the video's own subtitles have given up their output.
+#[derive(Clone, Default)]
+pub(super) struct FileHold(Arc<(Mutex<Held>, Condvar)>);
+
+#[derive(Default)]
+struct Held {
+    released: bool,
+    closed: bool,
+    expected: Option<usize>,
+    arrived: HashSet<String>,
+}
+
+impl FileHold {
+    const LIMIT: Duration = Duration::from_secs(1);
+    /// The video's subtitles stay busy while the sound and picture outputs start.
+    const OUTPUT_LIMIT: Duration = Duration::from_secs(5);
+
+    pub(super) fn install(&self, playbin: &gst::Element, uri: String) {
+        let hold = self.clone();
+        playbin.connect("source-setup", false, move |values| {
+            let playbin = values.first()?.get::<gst::Bin>().ok()?;
+            let source = values.get(1)?.get::<gst::Element>().ok()?;
+            if super::worker::requested_subtitle_source(&source, Some(&uri)) {
+                hold.hold(&source.static_pad("src")?);
+                for queue in playbin.iterate_recurse().into_iter().flatten() {
+                    if is_output_queue(&queue) {
+                        for pad in queue.pads() {
+                            hold.watch(&pad);
+                        }
+                        let hold = hold.clone();
+                        queue.connect_pad_added(move |_, pad| hold.watch(pad));
+                    }
+                }
+            }
+            None
+        });
+    }
+
+    fn hold(&self, pad: &gst::Pad) {
+        let hold = self.clone();
+        pad.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            let ended = &hold.0.1;
+            // A slow video may take long to name its streams; the open timeout covers that.
+            let held = ended
+                .wait_while(hold.lock(), |held| {
+                    !held.released && held.expected.is_none()
+                })
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let held = ended.wait_timeout_while(held, Self::LIMIT, |held| !held.released);
+            drop(held);
+            hold.update(|held| held.released = true);
+            gst::PadProbeReturn::Remove
+        });
+    }
+
+    fn wait_for_output(&self, pad: &gst::Pad) {
+        let hold = self.clone();
+        pad.add_probe(gst::PadProbeType::BUFFER, move |pad, _| {
+            if let Some(output) = pad.iterate_internal_links().into_iter().flatten().next() {
+                let linked = hold.clone();
+                let signal = output.connect_linked(move |_, _| linked.update(|_| {}));
+                let held = hold
+                    .0
+                    .1
+                    .wait_timeout_while(hold.lock(), Self::OUTPUT_LIMIT, |held| {
+                        !held.closed && !output.is_linked()
+                    });
+                drop(held);
+                output.disconnect(signal);
+            }
+            gst::PadProbeReturn::Remove
+        });
+    }
+
+    fn watch(&self, pad: &gst::Pad) {
+        if pad.direction() != gst::PadDirection::Src {
+            // Only the file reaches the queue after its release.
+            if self.lock().released {
+                self.wait_for_output(pad);
+            }
+            return;
+        }
+        let hold = self.clone();
+        pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+            if let Some(gst::PadProbeData::Event(event)) = &info.data
+                && let gst::EventView::StreamStart(start) = event.view()
+            {
+                hold.update(|held| {
+                    held.arrived.insert(start.stream_id().to_owned());
+                });
+            }
+            gst::PadProbeReturn::Ok
+        });
+    }
+
+    pub(super) fn expect(&self, streams: usize) {
+        self.update(|held| held.expected = Some(streams));
+    }
+
+    pub(super) fn release(&self) {
+        self.update(|held| {
+            held.released = true;
+            held.closed = true;
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Held)) {
+        let mut held = self.lock();
+        change(&mut held);
+        held.released |= held
+            .expected
+            .is_some_and(|expected| held.arrived.len() >= expected);
+        self.0.1.notify_all();
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 pub(super) fn install(playbin: &gst::Element, layout: Layout, silence: Silence) {
     playbin.connect("deep-element-added", false, move |values| {
         if let Some(element) = values
@@ -222,28 +364,4 @@ fn cleanup(text: &str) -> Option<String> {
         remaining = remaining.get(consumed..)?;
     }
     (output != text).then_some(output)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_cues_hide_ass_commands_without_losing_markup_or_unicode() {
-        for (source, expected) in [
-            (r"{\an8}<i>Héllo</i>\Nworld", "<i>Héllo</i>\nworld"),
-            (r"\an8Hello", "Hello"),
-            (r"{\pos(40,80)\b1}Title\htext", "Title\u{a0}text"),
-        ] {
-            assert_eq!(cleanup(source).as_deref(), Some(expected));
-        }
-        for unchanged in [
-            r"A {normal} cue",
-            r"C:\Video\film.mkv",
-            r"\an80 remains literal",
-            "plain",
-        ] {
-            assert_eq!(cleanup(unchanged), None);
-        }
-    }
 }

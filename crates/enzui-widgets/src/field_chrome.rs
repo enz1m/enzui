@@ -126,6 +126,16 @@ where
     }
 }
 
+/// Whether any text input or editor in `tree` has focus: a field can hold
+/// several.
+fn any_field_focused<Renderer>(tree: &Tree) -> bool
+where
+    Renderer: iced::advanced::text::Renderer,
+{
+    focused_field_in::<Renderer>(tree) == Some(true)
+        || tree.children.iter().any(any_field_focused::<Renderer>)
+}
+
 /// Width-filling field surface with caller-controlled height, padding and live paint.
 #[must_use]
 pub struct FieldChrome<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer> {
@@ -185,7 +195,7 @@ where
 {
     fn status(&self, tree: &Tree, bounds: Rectangle, cursor: mouse::Cursor) -> ChromeStatus {
         let state = tree.state.downcast_ref::<State>();
-        let focused = focused_field_in::<Renderer>(tree).unwrap_or(false);
+        let focused = any_field_focused::<Renderer>(tree);
         if !self.interactive {
             ChromeStatus::Inert
         } else if state.ring.visible(focused, state.window_key) {
@@ -207,7 +217,7 @@ where
         cursor: mouse::Cursor,
         shell: &mut Shell<'_, Message2>,
     ) {
-        let focused = focused_field_in::<Renderer>(tree).unwrap_or(false);
+        let focused = any_field_focused::<Renderer>(tree);
         {
             let state = tree.state.downcast_mut::<State>();
             let key = state.window_key;

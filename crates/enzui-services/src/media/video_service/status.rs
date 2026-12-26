@@ -149,6 +149,8 @@ pub struct VideoStatus {
     pub current_subtitle: Option<i32>,
     /// The subtitle file shown, if any.
     pub subtitle_file: Option<std::path::PathBuf>,
+    /// The chosen subtitle file could not be read, so the video plays without it.
+    pub subtitle_failed: bool,
     /// The subtitle text size.
     pub subtitle_size: SubtitleSize,
     /// How far subtitles are shifted; positive is later.
@@ -203,6 +205,7 @@ impl VideoStatus {
             subtitle_tracks: Vec::new(),
             current_subtitle: None,
             subtitle_file: None,
+            subtitle_failed: false,
             subtitle_size: SubtitleSize::Medium,
             subtitle_delay_ms: 0,
             volume: 1.0,

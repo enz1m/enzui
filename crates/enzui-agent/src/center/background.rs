@@ -18,6 +18,10 @@
 //! is lost between the two runtimes. Work still running in the task host keeps
 //! running and is delivered through its GUI subscription.
 //!
+//! A launch on a private screen ([`hand_over`]) also ends [`run`], with
+//! [`BackgroundExit::Exit`] once [`BackgroundApp::can_leave`] and the task host
+//! has no work left.
+//!
 //! # What the application owes
 //!
 //! - Report [`Disposition::Working`] while any center call, task-host work
@@ -35,6 +39,7 @@
 //! existing instance already owns it. That instance serves the broker itself.
 
 use super::task_host::{TaskHost, TaskHostError};
+use enzui_core::activation::hand_over;
 use iced_futures::Subscription;
 use iced_futures::futures::StreamExt;
 use iced_futures::futures::channel::mpsc;
@@ -164,6 +169,15 @@ pub trait BackgroundApp {
     /// What the application needs now.
     fn disposition(&self) -> Disposition;
 
+    /// Whether the application may exit now for a launch that takes its place.
+    ///
+    /// An application that reports [`Disposition::Working`] only to stay
+    /// resident overrides this. It must stay `false` while anything is unsaved
+    /// and while a launch waits ([`Disposition::Present`]).
+    fn can_leave(&self) -> bool {
+        matches!(self.disposition(), Disposition::Idle | Disposition::Exit)
+    }
+
     /// The next instant the application must run without an event: the
     /// nearest center call deadline, typically.
     fn wake_at(&self) -> Option<Instant> {
@@ -222,6 +236,7 @@ enum Turn<M> {
     Wake,
     Idle,
     WorkChanged,
+    Leave,
     Closed,
 }
 
@@ -251,8 +266,14 @@ pub fn run<A: BackgroundApp>(
     submit(&mut app, tasks, boot);
     subscriptions.track(into_recipes(app.subscription()));
 
+    hand_over::windowless();
+    let mut leaving = false;
     let mut idle_since: Option<Instant> = None;
     let exit = loop {
+        leaving &= hand_over::wanted();
+        if leaving && app.can_leave() && !tasks.has_work() {
+            break Stop::Exit;
+        }
         let now = Instant::now();
         match app.disposition() {
             Disposition::Present => break Stop::Present,
@@ -290,6 +311,7 @@ pub fn run<A: BackgroundApp>(
                 // received it), so an app idle by `has_work` must be looked at
                 // again then rather than left blocked.
                 () = work_changed => Turn::WorkChanged,
+                () = hand_over::asked(), if !leaving => Turn::Leave,
                 () = sleep => {
                     if wake_at.is_some_and(|wake| Instant::now() >= wake) {
                         Turn::Wake
@@ -304,6 +326,10 @@ pub fn run<A: BackgroundApp>(
             Turn::Message(message) => app.update(message),
             Turn::Wake => app.wake(),
             Turn::Idle | Turn::WorkChanged => continue,
+            Turn::Leave => {
+                leaving = true;
+                continue;
+            }
             Turn::Closed => break Stop::Exit,
         };
         submit(&mut app, tasks, task);
@@ -321,6 +347,9 @@ pub fn run<A: BackgroundApp>(
         submit(&mut app, tasks, task);
     }
     drop(runtime);
+    if matches!(exit, Stop::Present) {
+        hand_over::windowed();
+    }
     Ok(match exit {
         Stop::Present => BackgroundExit::Present(app),
         Stop::Exit => BackgroundExit::Exit(app),

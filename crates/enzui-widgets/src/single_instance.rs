@@ -28,12 +28,14 @@
 
 use std::time::Instant;
 
+use enzui_core::activation::dbus::search::{SearchActivation, SearchInbox, SearchProvider};
 use enzui_core::activation::dbus::{
     ApplicationService, ApplicationServiceError, ApplicationStart, ApplicationWake,
 };
 use enzui_core::activation::lifecycle::{LifecycleCallers, StopControl};
 use enzui_core::activation::{
-    ActivationBroker, ApplicationIntent, InboundActivationToken, launch_request_from_env,
+    ActivationBroker, ActivationContext, ApplicationIntent, InboundActivationToken,
+    launch_request_from_env,
 };
 use iced::{Subscription, Task, window};
 
@@ -71,6 +73,7 @@ impl std::fmt::Debug for InstanceStart {
 pub struct SingleInstance {
     service: Option<ApplicationService>,
     broker: ActivationBroker,
+    searches: Option<SearchInbox>,
 }
 
 impl std::fmt::Debug for SingleInstance {
@@ -147,6 +150,80 @@ impl SingleInstance {
         Self::from_start(started, intent.clone())
     }
 
+    /// Claims `application_id` on the session bus or forwards this launch to
+    /// the running owner, failing instead of falling back to an unshared
+    /// standalone instance.
+    ///
+    /// Use this in apps that persist state so a transient D-Bus failure or
+    /// refused handoff never creates a second writer.
+    ///
+    /// # Errors
+    /// The startup activation token is invalid, the session bus is
+    /// unreachable, or the running owner refused the launch.
+    pub fn try_start(application_id: &str) -> Result<InstanceStart, ApplicationServiceError> {
+        let launch = launch_request_from_env();
+        Self::try_start_with_intent(application_id, &launch.intent)
+    }
+
+    /// [`Self::try_start`] with an explicit launch `intent`.
+    ///
+    /// # Errors
+    /// The startup activation token is invalid, the session bus is
+    /// unreachable, or the running owner refused the launch.
+    pub fn try_start_with_intent(
+        application_id: &str,
+        intent: &ApplicationIntent,
+    ) -> Result<InstanceStart, ApplicationServiceError> {
+        let mut token = InboundActivationToken::from_env()
+            .map_err(|_| ApplicationServiceError::InvalidRequest)?;
+        let started = ApplicationService::connect_or_forward_with_token(
+            application_id,
+            Some(intent),
+            &mut token,
+        );
+        Self::from_try_start(started, intent.clone())
+    }
+
+    /// [`Self::try_start`] on the bus at `address` with an explicit launch
+    /// `intent`, for a sandbox or a test bus.
+    ///
+    /// # Errors
+    /// The bus at `address` is unreachable or the running owner refused the
+    /// launch.
+    pub fn try_start_on(
+        application_id: &str,
+        address: &str,
+        intent: &ApplicationIntent,
+    ) -> Result<InstanceStart, ApplicationServiceError> {
+        let mut token = None;
+        let started = ApplicationService::connect_or_forward_with_token_to_address(
+            application_id,
+            address,
+            Some(intent),
+            &mut token,
+        );
+        Self::from_try_start(started, intent.clone())
+    }
+
+    fn from_try_start(
+        started: Result<ApplicationStart, ApplicationServiceError>,
+        intent: ApplicationIntent,
+    ) -> Result<InstanceStart, ApplicationServiceError> {
+        match started? {
+            ApplicationStart::Reused => Ok(InstanceStart::Forwarded),
+            ApplicationStart::Owner(service) => {
+                Ok(InstanceStart::Owner(Self::from_service(service), intent))
+            }
+        }
+    }
+
+    /// Wraps an already-claimed [`ApplicationService`] (for example from
+    /// `enzui_agent_app::claim_background`) as a shared [`SingleInstance`].
+    #[must_use]
+    pub fn from_service(service: ApplicationService) -> Self {
+        Self::with_service(Some(service))
+    }
+
     /// An instance no later launch reaches, as when there is no session bus.
     #[must_use]
     pub fn standalone() -> Self {
@@ -157,6 +234,7 @@ impl SingleInstance {
         Self {
             service,
             broker: ActivationBroker::default(),
+            searches: None,
         }
     }
 
@@ -224,6 +302,43 @@ impl SingleInstance {
         }
     }
 
+    /// Answers the desktop's Search with `provider`, on this instance's own
+    /// bus name. A choice wakes [`Self::subscription`] like a forwarded
+    /// launch; take it with [`Self::drain_searches`]. The provider must never
+    /// bring up UI. Without a session bus nothing asks it.
+    ///
+    /// # Errors
+    /// The interface could not be served, or is already served.
+    pub fn serve_search(
+        &mut self,
+        provider: SearchProvider,
+    ) -> Result<(), ApplicationServiceError> {
+        if let Some(service) = &self.service {
+            self.searches = Some(service.serve_search(provider)?);
+        }
+        Ok(())
+    }
+
+    /// What the user chose in the desktop's Search, and the task that raises
+    /// `window` (the most recently opened one when `None`) for it.
+    pub fn drain_searches<Message>(
+        &mut self,
+        window: Option<window::Id>,
+    ) -> (Vec<SearchActivation>, Task<Message>)
+    where
+        Message: Send + 'static,
+    {
+        let Some(searches) = &self.searches else {
+            return (Vec::new(), Task::none());
+        };
+        let mut chosen = searches.drain(&mut self.broker, Instant::now(), DRAIN_LIMIT);
+        let raises: Vec<_> = chosen
+            .iter_mut()
+            .map(|activation| raise(window, activation.context.take()))
+            .collect();
+        (chosen, Task::batch(raises))
+    }
+
     /// The forwarded launches: what each asked to open, and the task that
     /// raises `window` (the most recently opened one when `None`) with the
     /// launcher's activation token, so the compositor brings it forward.
@@ -239,22 +354,28 @@ impl SingleInstance {
         };
         let calls = service.drain(&mut self.broker, Instant::now(), DRAIN_LIMIT);
         let mut intents = Vec::with_capacity(calls.len());
-        let mut raise = Vec::new();
+        let mut raises = Vec::new();
         for call in calls {
             intents.push(call.intent);
-            let mut context = call.context;
-            let target = match window {
-                Some(window) => Task::done(Some(window)),
-                None => window::latest(),
-            };
-            raise.push(target.then(move |window| match (window, context.take()) {
-                (Some(window), Some(context)) => context.activate(window, Instant::now()).discard(),
-                (Some(window), None) => window::gain_focus(window),
-                (None, _) => Task::none(),
-            }));
+            raises.push(raise(window, call.context));
         }
-        (intents, Task::batch(raise))
+        (intents, Task::batch(raises))
     }
+}
+
+fn raise<Message: Send + 'static>(
+    window: Option<window::Id>,
+    mut context: Option<ActivationContext>,
+) -> Task<Message> {
+    let target = match window {
+        Some(window) => Task::done(Some(window)),
+        None => window::latest(),
+    };
+    target.then(move |window| match (window, context.take()) {
+        (Some(window), Some(context)) => context.activate(window, Instant::now()).discard(),
+        (Some(window), None) => window::gain_focus(window),
+        (None, _) => Task::none(),
+    })
 }
 
 #[cfg(test)]
@@ -281,5 +402,28 @@ mod fallback_tests {
                 InstanceStart::Owner(..)
             ));
         }
+    }
+
+    #[test]
+    fn try_start_never_falls_back_to_standalone_on_bus_or_forward_errors() {
+        for error in [
+            Error::Connect("no bus".into()),
+            Error::Timeout,
+            Error::Runtime("no runtime".into()),
+            Error::Forward("busy".into()),
+            Error::NameNotAcquired("taken".into()),
+            Error::InvalidRequest,
+        ] {
+            assert!(
+                SingleInstance::from_try_start(Err(error), ApplicationIntent::Activate).is_err()
+            );
+        }
+        assert!(matches!(
+            SingleInstance::from_try_start(
+                Ok(ApplicationStart::Reused),
+                ApplicationIntent::Activate
+            ),
+            Ok(InstanceStart::Forwarded)
+        ));
     }
 }

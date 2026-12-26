@@ -8,7 +8,7 @@ mod data;
 mod dialogs;
 mod feedback;
 mod images;
-mod input;
+pub(crate) mod input;
 mod layouts;
 mod materials;
 mod motion;

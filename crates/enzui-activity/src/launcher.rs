@@ -4,7 +4,7 @@
 //! `com.canonical.Unity.LauncherEntry.Update` summary on the session bus.
 //! A Flatpak needs permission to talk to `com.canonical.Unity`.
 
-use super::Entry;
+use super::{DEFAULT_REVEAL_DELAY, Entry, Visibility};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -44,6 +44,7 @@ impl Summary {
     /// The mean completed fraction of the live jobs that measure progress, or
     /// an empty bar when none does.
     pub(crate) fn of(jobs: &BTreeMap<String, Entry>) -> Self {
+        let now = Instant::now().into_std();
         let live: Vec<&Entry> = jobs
             .values()
             .filter(|entry| {
@@ -51,7 +52,11 @@ impl Summary {
                     && entry.terminal.is_none()
                     && entry
                         .visible_at
-                        .is_none_or(|deadline| deadline <= Instant::now().into_std())
+                        .or_else(|| {
+                            (entry.visibility == Visibility::WhenUnfocused)
+                                .then(|| entry.started_at + DEFAULT_REVEAL_DELAY)
+                        })
+                        .is_none_or(|deadline| deadline <= now)
             })
             .collect();
         if live.is_empty() {

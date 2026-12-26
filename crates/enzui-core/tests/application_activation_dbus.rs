@@ -312,3 +312,53 @@ fn activation_dbus_untyped_context_requires_selection_without_extending_its_dead
 
 #[path = "support/activation_untyped.rs"]
 mod activation_untyped;
+
+#[test]
+fn search_hands_text_only_to_a_provider_that_takes_it() {
+    use enzui_core::activation::dbus::search::{SearchProvider, SearchResult};
+    let provider = SearchProvider::new(|query| async move {
+        vec![SearchResult::new("chat", format!("{}!", query.text)).unwrap()]
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for takes_text in [false, true] {
+        let bus = PrivateBus::spawn();
+        let service = ApplicationService::connect_to_address(APP_ID, &bus.address).unwrap();
+        let provider = if takes_text {
+            provider.clone().takes_text()
+        } else {
+            provider.clone()
+        };
+        let inbox = service.serve_search(provider).unwrap();
+        runtime.block_on(async {
+            let connection = zbus::connection::Builder::address(bus.address.as_str())
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
+            let proxy =
+                zbus::Proxy::new(&connection, APP_ID, APP_PATH, "dev.enzim.SearchProvider1")
+                    .await
+                    .unwrap();
+            let none: HashMap<&str, Value<'_>> = HashMap::new();
+            let blank: Vec<HashMap<String, OwnedValue>> =
+                proxy.call("Search", &("", none)).await.unwrap();
+            assert_eq!(blank.len(), usize::from(takes_text));
+            let text = HashMap::from([("text", Value::from("On my way"))]);
+            let handed: zbus::Result<()> = proxy.call("Activate", &("chat", "", text)).await;
+            assert_eq!(handed.is_ok(), takes_text);
+        });
+        let mut broker = enzui_core::activation::ActivationBroker::default();
+        let chosen = inbox.drain(&mut broker, Instant::now(), 8);
+        let texts: Vec<_> = chosen.into_iter().map(|chosen| chosen.text).collect();
+        assert_eq!(
+            texts,
+            takes_text
+                .then(|| Some("On my way".to_owned()))
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+    }
+}

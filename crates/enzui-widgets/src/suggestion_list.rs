@@ -698,6 +698,15 @@ where
 
         let listbox_semantics = crate::listbox_shape::listbox(self.label);
 
+        let fade_resolve = resolve.clone();
+        let surface = crate::menu::fade_clipped_rows(surface, move |theme| {
+            let radius = if embedded {
+                0.0
+            } else {
+                crate::theme_lookup::shape_radius(theme, |s| s.popup)
+            };
+            (fade_resolve(theme).surface_elevated, radius)
+        });
         let scroller = crate::scroll_view::contain_wheel(
             crate::scroll_view::enz_scrollable(surface).height(Length::Shrink),
             crate::scroll_view::Axis::Vertical,

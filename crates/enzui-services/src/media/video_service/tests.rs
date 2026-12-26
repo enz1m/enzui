@@ -65,3 +65,5 @@ impl Drop for Scratch {
 mod seek_outcomes;
 
 mod remote_subtitles;
+
+mod subtitle_files;

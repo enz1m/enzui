@@ -462,12 +462,35 @@ impl GlobTable {
             .filter_map(|indices| matching(indices))
             .max_by(|a, b| compare_rules(a, b));
 
+        let mut pattern = Vec::new();
+        let mut name_chars = Vec::new();
+        let mut name_case = None;
         for &index in &self.wildcards {
             let rule = &self.rules[index];
             if suffix.is_some_and(|suffix| compare_rules(suffix, rule).is_ge()) {
                 break;
             }
-            if rule.matches(name) {
+            let matched = if rule.kind == PatternKind::ComplexGlob {
+                pattern.clear();
+                if rule.case_sensitive {
+                    pattern.extend(rule.pattern.chars());
+                } else {
+                    pattern.extend(rule.pattern.chars().flat_map(char::to_lowercase));
+                }
+                if name_case != Some(rule.case_sensitive) {
+                    name_chars.clear();
+                    if rule.case_sensitive {
+                        name_chars.extend(name.chars());
+                    } else {
+                        name_chars.extend(name.chars().flat_map(char::to_lowercase));
+                    }
+                    name_case = Some(rule.case_sensitive);
+                }
+                fnmatch_inner(&pattern, &name_chars)
+            } else {
+                rule.matches(name)
+            };
+            if matched {
                 return Some(mime_match(rule));
             }
         }

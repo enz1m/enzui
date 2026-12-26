@@ -19,9 +19,15 @@ pub(crate) fn cap_centre_offset(font: Font, size: f32, line_height: LineHeight) 
     if !line.is_finite() || line <= 0.0 {
         return 0.0;
     }
-    type HeightCache = Mutex<HashMap<(Font, u32, u32), f32>>;
+    type HeightCache =
+        Mutex<HashMap<(iced::advanced::graphics::text::Version, Font, u32, u32), f32>>;
     static CACHE: OnceLock<HeightCache> = OnceLock::new();
-    let key = (font, size.to_bits(), line.to_bits());
+    let key = (
+        crate::revision_text::font_generation(),
+        font,
+        size.to_bits(),
+        line.to_bits(),
+    );
     let cache = CACHE.get_or_init(Default::default);
     if let Some(v) = cache.lock().ok().and_then(|c| c.get(&key).copied()) {
         return v;
@@ -98,9 +104,15 @@ fn baseline_from_top(font: Font, size: f32, line: f32) -> Option<f32> {
     if !size.is_finite() || size <= 0.0 || !line.is_finite() || line <= 0.0 {
         return None;
     }
-    type BaselineCache = Mutex<HashMap<(Font, u32, u32), Option<f32>>>;
+    type BaselineCache =
+        Mutex<HashMap<(iced::advanced::graphics::text::Version, Font, u32, u32), Option<f32>>>;
     static CACHE: OnceLock<BaselineCache> = OnceLock::new();
-    let key = (font, size.to_bits(), line.to_bits());
+    let key = (
+        crate::revision_text::font_generation(),
+        font,
+        size.to_bits(),
+        line.to_bits(),
+    );
     let cache = CACHE.get_or_init(Default::default);
     if let Some(v) = cache.lock().ok().and_then(|c| c.get(&key).copied()) {
         return v;

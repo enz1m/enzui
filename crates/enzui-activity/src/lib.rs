@@ -4,10 +4,16 @@
 //! operation. Updates only replace bounded in-memory state; socket I/O and ACKs
 //! run on a dedicated thread. The last unfinished job handle removes its
 //! status; finishing never performs or cancels producer work. Live records
-//! reconnect after broker failure; terminal records are discarded on disconnect.
+//! reconnect after broker failure; terminal records are discarded on disconnect,
+//! unless [`Job::finish_and_wait`] still waits for their delivery.
 //! Labels and details must be localized, generic descriptions without paths,
 //! names or credentials. A window token must match a native compositor tag;
 //! an iced window ID does not qualify.
+//!
+//! A job can also accept requests from the shell. [`Job::set_cancellable`] offers
+//! Cancel and [`Job::set_retryable`] offers Try again on a failure; the producer
+//! observes them through [`Job::on_request`] or [`Job::cancel_requested`] and still
+//! reports the real outcome itself. Neither the broker nor the shell ever invents one.
 //!
 //! Where the socket cannot be reached (another desktop, or Flatpak, where the
 //! activity socket is not exposed), [`Publisher::new`] shows the live jobs as
@@ -26,6 +32,7 @@ mod transport;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -51,6 +58,14 @@ pub fn new_window_token() -> std::io::Result<String> {
 
 /// Maximum locally retained records, including completion linger and pending removal.
 pub const MAX_JOBS: usize = 16;
+
+/// Default delay before a [`Visibility::WhenUnfocused`] job is shown.
+///
+/// On enzimOS, `enzimos-shell` is the single authority that enforces this 2.5-second reveal
+/// delay (measuring from the job's true start time without stacking delays). Publishers send
+/// status immediately over the broker socket; when falling back to `LauncherEntry` on other
+/// desktops without the enzimOS broker, the SDK applies this delay locally.
+pub const DEFAULT_REVEAL_DELAY: Duration = Duration::from_millis(2500);
 
 /// A determinate producer measurement. Unknown progress is represented by `None`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -163,6 +178,42 @@ impl Status {
     }
 }
 
+/// A request from the shell for a job whose producer opted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Stop the work; offered while [`Job::set_cancellable`] is on.
+    Cancel,
+    /// Run failed work again; offered after a failure while [`Job::set_retryable`] is on.
+    Retry,
+}
+
+type Handler = Box<dyn Fn(Request) + Send + Sync>;
+
+/// Requests received for one job, shared by its handles and the transport.
+#[derive(Default)]
+struct Requests {
+    cancel: AtomicBool,
+    retry: AtomicBool,
+    handler: Mutex<Option<Handler>>,
+}
+
+impl Requests {
+    fn deliver(&self, request: Request) {
+        match request {
+            Request::Cancel => self.cancel.store(true, Ordering::SeqCst),
+            Request::Retry => self.retry.store(true, Ordering::SeqCst),
+        }
+        if let Some(handler) = self
+            .handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            handler(request);
+        }
+    }
+}
+
 /// Local admission errors only; service failures are handled asynchronously.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -212,6 +263,8 @@ struct Shared {
     inner: Mutex<Inner>,
     changed: Notify,
     stopped: Notify,
+    /// Wakes [`Job::finish_and_wait`] when a finish is acknowledged or a record leaves the table.
+    settled: std::sync::Condvar,
 }
 
 impl Shared {
@@ -220,6 +273,22 @@ impl Shared {
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn settle(&self) {
+        self.settled.notify_all();
+    }
+}
+
+/// Whether the broker acknowledged a reported finish.
+#[derive(Default)]
+struct Report {
+    acknowledged: std::sync::atomic::AtomicBool,
+}
+
+impl Report {
+    fn acknowledged(&self) -> bool {
+        self.acknowledged.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
@@ -233,10 +302,34 @@ struct Inner {
 struct Entry {
     status: Status,
     visibility: Visibility,
+    started_at: Instant,
     visible_at: Option<Instant>,
     version: u64,
     terminal: Option<Outcome>,
     removed: bool,
+    /// Set by [`Job::finish_and_wait`]: the finish survives a lost or not yet
+    /// ready connection until the broker acknowledges it.
+    report: Option<Arc<Report>>,
+    cancellable: bool,
+    retryable: bool,
+    symbol: Option<String>,
+    requests: Arc<Requests>,
+    /// The broker acknowledged this record's finish.
+    finish_sent: bool,
+}
+
+impl Entry {
+    /// A finished record still owed to the broker.
+    fn undelivered(&self) -> bool {
+        self.report
+            .as_ref()
+            .is_some_and(|report| !report.acknowledged())
+    }
+
+    /// A failure kept so the shell can still ask for a retry.
+    fn awaits_retry(&self) -> bool {
+        self.terminal == Some(Outcome::Failed) && self.retryable && !self.removed
+    }
 }
 
 /// The broker socket: an absolute `ENZUI_ACTIVITY_SOCKET`, else the
@@ -336,6 +429,7 @@ impl Publisher {
             }),
             changed: Notify::new(),
             stopped: Notify::new(),
+            settled: std::sync::Condvar::new(),
         });
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -349,7 +443,10 @@ impl Publisher {
         Ok(Self { shared })
     }
 
-    /// Admits one status record. Capacity includes completion linger and pending
+    /// Admits one status record with [`Visibility::WhenUnfocused`].
+    ///
+    /// On enzimOS, `enzimos-shell` enforces the 2.5-second reveal delay centrally from the
+    /// job's start time so delays never stack. Capacity includes completion linger and pending
     /// cleanup; callers must continue their operation even if admission fails.
     ///
     /// # Errors
@@ -361,6 +458,11 @@ impl Publisher {
     }
 
     /// Admits work with a caller-selected shell visibility policy.
+    ///
+    /// Publishes immediately to the broker so the Shell's central reveal gate measures true
+    /// elapsed time from job start without stacking an SDK delay on top of the Shell gate.
+    /// On desktops without the enzimOS broker, the `LauncherEntry` fallback applies
+    /// [`DEFAULT_REVEAL_DELAY`] locally for [`Visibility::WhenUnfocused`] jobs.
     ///
     /// # Errors
     /// Returns the same admission errors as [`Self::start`].
@@ -411,15 +513,23 @@ impl Publisher {
         }
         inner.next = inner.next.checked_add(1).ok_or(Error::Capacity)?;
         let key = format!("job-{}", inner.next);
+        let requests = Arc::new(Requests::default());
         inner.jobs.insert(
             key.clone(),
             Entry {
                 status,
                 visibility,
+                started_at: Instant::now(),
                 visible_at,
                 version: 1,
                 terminal: None,
                 removed: false,
+                report: None,
+                cancellable: false,
+                retryable: false,
+                symbol: None,
+                requests: Arc::clone(&requests),
+                finish_sent: false,
             },
         );
         drop(inner);
@@ -428,6 +538,7 @@ impl Publisher {
             lease: Arc::new(Lease {
                 shared: Arc::downgrade(&self.shared),
                 key,
+                requests,
             }),
         })
     }
@@ -437,6 +548,7 @@ impl Drop for Publisher {
     fn drop(&mut self) {
         self.shared.lock().closed = true;
         self.shared.stopped.notify_one();
+        self.shared.settle();
     }
 }
 
@@ -451,6 +563,7 @@ pub struct Job {
 struct Lease {
     shared: Weak<Shared>,
     key: String,
+    requests: Arc<Requests>,
 }
 
 impl Job {
@@ -581,6 +694,127 @@ impl Job {
         })
     }
 
+    /// Finishes the work and waits, at most `wait`, until the shell has shown
+    /// the outcome: the broker acknowledged it and its completion linger
+    /// ended. Unlike [`Job::finish`], the outcome is kept and sent when the
+    /// connection is not ready yet or drops before the acknowledgement.
+    ///
+    /// Returns whether the broker acknowledged the outcome. A process that is
+    /// about to exit calls this so its last result is not lost with its
+    /// connection; it keeps the [`Publisher`] alive meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Finished`] after an earlier finish or removal and
+    /// [`Error::Closed`] once the publisher is gone.
+    pub fn finish_and_wait(&self, outcome: Outcome, wait: Duration) -> Result<bool, Error> {
+        let report = Arc::new(Report::default());
+        let shared = self.lease.shared.upgrade().ok_or(Error::Closed)?;
+        let reported = Arc::clone(&report);
+        self.change(move |entry| {
+            entry.terminal = Some(outcome);
+            if entry
+                .visible_at
+                .is_some_and(|deadline| deadline > Instant::now())
+            {
+                entry.removed = true;
+            } else {
+                entry.report = Some(reported);
+            }
+        })?;
+        let deadline = Instant::now() + wait;
+        let mut inner = shared.lock();
+        while !inner.closed && inner.jobs.contains_key(&self.lease.key) {
+            let Some(left) = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+            else {
+                break;
+            };
+            inner = shared
+                .settled
+                .wait_timeout(inner, left)
+                .map_or_else(|poisoned| poisoned.into_inner().0, |(guard, _)| guard);
+        }
+        // Past the wait an undelivered outcome is dropped with its connection as usual.
+        if let Some(entry) = inner.jobs.get_mut(&self.lease.key) {
+            entry.report = None;
+        }
+        Ok(report.acknowledged())
+    }
+
+    /// Offers Cancel in the shell while the work runs. Turn it on only when the
+    /// producer really stops on [`Request::Cancel`]; it then still calls
+    /// [`Self::finish`] with the outcome that actually happened.
+    ///
+    /// # Errors
+    /// [`Error::Closed`] or [`Error::Finished`] when the job can no longer change.
+    pub fn set_cancellable(&self, cancellable: bool) -> Result<(), Error> {
+        self.change(|entry| {
+            if entry.cancellable != cancellable {
+                entry.cancellable = cancellable;
+                entry.version += 1;
+            }
+        })
+    }
+
+    /// Offers Try again in the shell if this job finishes as failed. The failure
+    /// then stays published until a [`Request::Retry`] arrives or every handle
+    /// is dropped; the producer starts a new job for the new attempt.
+    ///
+    /// # Errors
+    /// [`Error::Closed`] or [`Error::Finished`] when the job can no longer change.
+    pub fn set_retryable(&self, retryable: bool) -> Result<(), Error> {
+        self.change(|entry| {
+            if entry.retryable != retryable {
+                entry.retryable = retryable;
+                entry.version += 1;
+            }
+        })
+    }
+
+    /// Names a symbolic icon for the shell, such as `download` or `copy`, from the
+    /// enzUI icon set: up to 64 bytes of letters, digits and `._-`. The shell draws
+    /// a generic glyph for names it does not know.
+    ///
+    /// # Errors
+    /// [`Error::InvalidMetadata`] for a malformed name; [`Error::Closed`] or
+    /// [`Error::Finished`] when the job can no longer change.
+    pub fn set_symbol(&self, symbol: Option<&str>) -> Result<(), Error> {
+        if symbol.is_some_and(|name| !identifier(name, 64)) {
+            return Err(Error::InvalidMetadata);
+        }
+        self.change(|entry| {
+            if entry.symbol.as_deref() != symbol {
+                entry.symbol = symbol.map(str::to_owned);
+                entry.version += 1;
+            }
+        })
+    }
+
+    /// Calls `handler` on the publisher thread for every request the shell sends.
+    /// Keep it short: set a flag or signal the worker. Replaces any earlier handler.
+    pub fn on_request(&self, handler: impl Fn(Request) + Send + Sync + 'static) {
+        *self
+            .lease
+            .requests
+            .handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(handler));
+    }
+
+    /// Whether the shell asked to cancel this job.
+    #[must_use]
+    pub fn cancel_requested(&self) -> bool {
+        self.lease.requests.cancel.load(Ordering::SeqCst)
+    }
+
+    /// Whether the shell asked to retry this failed job.
+    #[must_use]
+    pub fn retry_requested(&self) -> bool {
+        self.lease.requests.retry.load(Ordering::SeqCst)
+    }
+
     fn change(&self, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
         let shared = self.lease.shared.upgrade().ok_or(Error::Closed)?;
         let mut inner = shared.lock();
@@ -605,10 +839,20 @@ impl Job {
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Some(shared) = self.shared.upgrade() {
-            if let Some(entry) = shared.lock().jobs.get_mut(&self.key)
-                && entry.terminal.is_none()
-            {
-                entry.removed = true;
+            if let Some(entry) = shared.lock().jobs.get_mut(&self.key) {
+                if entry.terminal.is_none() {
+                    entry.removed = true;
+                } else if entry.awaits_retry() {
+                    // Nobody can retry once the last handle is gone. A failure the broker
+                    // already has is withdrawn; one still queued goes out as an ordinary
+                    // failure, so it is never lost before the shell sees it.
+                    if entry.finish_sent {
+                        entry.removed = true;
+                    } else {
+                        entry.retryable = false;
+                        entry.version += 1;
+                    }
+                }
             }
             shared.changed.notify_one();
         }
@@ -617,8 +861,9 @@ impl Drop for Lease {
 
 #[cfg(test)]
 mod socket_path_tests {
-    use super::default_socket;
+    use super::{DEFAULT_REVEAL_DELAY, Outcome, Publisher, Status, Visibility, default_socket};
     use std::path::PathBuf;
+    use std::time::Duration;
 
     #[test]
     fn relative_paths_are_ignored() {
@@ -628,5 +873,51 @@ mod socket_path_tests {
         );
         assert_eq!(default_socket(None, Some("run/user".into())), None);
         assert_eq!(default_socket(None, None), None);
+    }
+
+    #[test]
+    fn start_publishes_immediately_so_shell_owns_reveal_delay() {
+        assert_eq!(DEFAULT_REVEAL_DELAY, Duration::from_millis(2500));
+        let publisher =
+            Publisher::at_socket("dev.enzim.Test", PathBuf::from("/nonexistent/service.sock"))
+                .expect("publisher");
+        let unfocused = publisher
+            .start(Status::running("Copying files"))
+            .expect("unfocused job");
+        let always = publisher
+            .start_with_visibility(Status::running("Recording"), Visibility::Always)
+            .expect("always job");
+        {
+            let inner = publisher.shared.lock();
+            let unfocused_entry = inner
+                .jobs
+                .get(&unfocused.lease.key)
+                .expect("unfocused entry");
+            assert!(
+                unfocused_entry.visible_at.is_none(),
+                "start() must not stack an SDK delay on top of the Shell reveal gate"
+            );
+            let always_entry = inner.jobs.get(&always.lease.key).expect("always entry");
+            assert!(
+                always_entry.visible_at.is_none(),
+                "Visibility::Always jobs must publish immediately"
+            );
+        }
+        let delayed = publisher
+            .start_after(
+                Status::running("Delayed"),
+                Visibility::WhenUnfocused,
+                DEFAULT_REVEAL_DELAY,
+            )
+            .expect("delayed job");
+        delayed.finish(Outcome::Succeeded).expect("finish early");
+        {
+            let inner = publisher.shared.lock();
+            let delayed_entry = inner.jobs.get(&delayed.lease.key).expect("delayed entry");
+            assert!(
+                delayed_entry.removed,
+                "finishing before an explicit start_after delay must suppress publication"
+            );
+        }
     }
 }
