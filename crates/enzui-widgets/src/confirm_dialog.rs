@@ -334,6 +334,7 @@ pub struct EnzConfirmDialog<'a, Message> {
     confirm_kind: crate::button::ButtonKind,
     cancel_kind: crate::button::ButtonKind,
     destructive: bool,
+    phone_card: bool,
     alert: bool,
     #[cfg(test)]
     enter_route_probe: bool,
@@ -390,6 +391,7 @@ pub fn enz_confirm_dialog<'a, Message>(
         confirm_kind: crate::button::ButtonKind::Accent,
         cancel_kind: crate::button::ButtonKind::Quiet,
         destructive: false,
+        phone_card: crate::phone::is_phone(),
         alert: false,
         #[cfg(test)]
         enter_route_probe: false,
@@ -500,6 +502,15 @@ impl<'a, Message> EnzConfirmDialog<'a, Message> {
     #[must_use]
     pub const fn destructive(mut self, destructive: bool) -> Self {
         self.destructive = destructive;
+        self
+    }
+
+    /// Lay the dialog out as the phone's lower card. The default follows
+    /// [`crate::phone::is_phone`]; the phone's own shell, which isn't a phone
+    /// app's session, asks for it.
+    #[must_use]
+    pub const fn phone_card(mut self, phone_card: bool) -> Self {
+        self.phone_card = phone_card;
         self
     }
 
@@ -635,7 +646,7 @@ impl<'a, Message: Clone + 'a> EnzConfirmDialog<'a, Message> {
         let on_event: std::rc::Rc<dyn Fn(ConfirmDialogEvent) -> Message + 'a> =
             std::rc::Rc::from(self.on_event);
 
-        if crate::phone::is_phone() {
+        if self.phone_card {
             let mut extra: Vec<Element<'a, Message>> = Vec::new();
             if let Some(spec) = self.state.checkbox() {
                 let checked = self.state.is_checked();
@@ -898,6 +909,7 @@ impl<'a, Message: Clone + 'a> EnzConfirmDialog<'a, Message> {
         // methods a test calls, so host and preset cannot disagree.
         let policy = self.policy();
         let alert = self.alert;
+        let phone_card = self.phone_card;
         let label = self.title.clone();
         // Cloned out of the box because `into_surface` consumes `self`; the
         // host needs the same callback the surface got.
@@ -935,7 +947,7 @@ impl<'a, Message: Clone + 'a> EnzConfirmDialog<'a, Message> {
         .policy(policy)
         .alert(alert)
         .label(label);
-        if crate::phone::is_phone() {
+        if phone_card {
             host.placement(crate::modal_host::SurfacePlacement::BottomInset(
                 PHONE_DIALOG_BOTTOM_INSET,
             ))
