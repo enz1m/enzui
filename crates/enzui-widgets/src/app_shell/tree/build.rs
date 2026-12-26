@@ -30,7 +30,16 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
         self.built_width.set(available);
 
         if self.immersive_fullscreen() {
-            return self.retained_content_region(self.geometry_for(available), custody);
+            // The page may leave parts of the window bare, and nothing behind a
+            // fullscreen window may show through them.
+            return enz_surface(
+                self.retained_content_region(self.geometry_for(available), custody),
+            )
+            .tone(self.tokens_normalized().shell_tone)
+            .radius(0.0)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into_element();
         }
 
         debug_assert!(
@@ -646,6 +655,7 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             || self.desktop.tiled.any()
         {
             self.tokens.window_radius = 0.0;
+            self.square_frame = true;
         }
     }
 

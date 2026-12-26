@@ -53,6 +53,8 @@ pub struct EnzAppShell<'a, Message> {
     /// The corner radius the content follows while the compositor, not the
     /// shell, rounds the window.
     pub(crate) desktop_radius: Option<f32>,
+    /// Whether the frame's corners stay square, whatever the layout asks for.
+    pub(crate) square_frame: bool,
     pub(crate) resizable: bool,
     pub(crate) on_window_gesture: Option<std::rc::Rc<dyn Fn(WindowCommand) -> Message + 'a>>,
     pub(crate) on_toggle: Option<Message>,
@@ -134,6 +136,7 @@ fn app_shell_with_content<'a, Message: Clone + 'a>(
         maximized: false,
         desktop: iced::window::Decorations::default(),
         desktop_radius: None,
+        square_frame: false,
         fullscreen: false,
         fullscreen_chrome_visible: false,
         resizable: true,
@@ -638,9 +641,11 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
             tokens.titlebar_height = tokens
                 .titlebar_height
                 .max(island_height() + 2.0 * ISLAND_MARGIN);
-            tokens.window_radius = tokens
-                .window_radius
-                .max(island_height() / 2.0 + ISLAND_MARGIN);
+            if !self.square_frame {
+                tokens.window_radius = tokens
+                    .window_radius
+                    .max(island_height() / 2.0 + ISLAND_MARGIN);
+            }
         }
         tokens
     }
@@ -744,6 +749,22 @@ impl<'a, Message: Clone + 'a> EnzAppShell<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_titlebar_island_leaves_a_fullscreen_frame_square() {
+        let radius = |fullscreen| {
+            let mut shell =
+                enz_app_shell(|| -> Element<'static, ()> { iced::widget::Space::new().into() })
+                    .titlebar_island(enzui_theme::MaterialStyle::Regular, || {
+                        iced::widget::Space::new().into()
+                    });
+            shell.desktop.fullscreen = fullscreen;
+            shell.square_the_frame(false);
+            shell.effective_tokens().window_radius
+        };
+        assert!(radius(false) > 0.0);
+        assert_eq!(radius(true), 0.0);
+    }
 
     #[test]
     fn content_stays_round_where_the_desktop_rounds_the_window() {
