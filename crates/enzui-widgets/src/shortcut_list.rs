@@ -815,18 +815,30 @@ impl EnzShortcutList {
             .size(TextSize::Body)
             .size_px(description_size)
             .color_resolved(move |theme| style.description(&theme_lookup::palette(theme)))
-            .single_line_elided()
             .full_width();
+        let height = self.row_content_height(&entry.key, badge_text_size);
+
+        // A virtual line has a fixed height; an eager row grows with a long description.
+        if self.viewport_height.is_none() {
+            return row![
+                Space::new().width(0.0).height(height),
+                row![key_col, description]
+                    .spacing(row_spacing)
+                    .align_y(iced::Alignment::Center)
+                    .width(Length::Fill),
+            ]
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill)
+            .into();
+        }
 
         container(
-            row![key_col, description]
+            row![key_col, description.single_line_elided()]
                 .spacing(row_spacing)
                 .align_y(iced::Alignment::Center)
                 .width(Length::Fill),
         )
-        .height(Length::Fixed(
-            self.row_content_height(&entry.key, badge_text_size),
-        ))
+        .height(Length::Fixed(height))
         .align_y(iced::alignment::Vertical::Center)
         .width(Length::Fill)
         .into()
