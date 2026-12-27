@@ -198,6 +198,17 @@ pub enum ThemeWatchDiagnostic {
     },
 }
 
+/// The desktop's colour scheme when it started this application, `light` or `dark`: the first
+/// frame's mode until the portal answers (a sandboxed application can't read the shared file).
+pub const COLOR_SCHEME_ENV: &str = "ENZ_COLOR_SCHEME";
+
+fn initial_mode(scheme: Option<&str>) -> EnzThemeMode {
+    match scheme {
+        Some(scheme) if scheme.eq_ignore_ascii_case("light") => EnzThemeMode::Light,
+        _ => EnzThemeMode::Dark,
+    }
+}
+
 /// Reads one session variable, so no test has to mutate process environment
 /// shared with every other thread.
 pub type EnvReader = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -231,7 +242,7 @@ impl ThemeIntegrationConfig {
             paths: ThemePaths::from_env().with_declared_app(),
             watch_backend: Arc::new(FsBackend),
             probe: ProbeOverride::from_env(),
-            initial_os_mode: EnzThemeMode::Dark,
+            initial_os_mode: initial_mode(std::env::var(COLOR_SCHEME_ENV).ok().as_deref()),
             follow_system: true,
             follow_reduced_motion: true,
             poll_interval: DEFAULT_POLL_INTERVAL,
@@ -483,9 +494,10 @@ fn publish_reduced_motion(reduced: bool) {
 impl ThemeIntegration {
     /// Boot with the default shared-XDG policy.
     ///
-    /// The resolved theme is available immediately (the compiled default until
-    /// the service delivers the first file load); platform snapshots are
-    /// returned as tasks and do not block the application's reducer or view.
+    /// The theme files are read once here, before the first window, so the
+    /// first frame already has the user's mode, colours and text size. Later
+    /// changes, and platform snapshots, arrive as events and do not block the
+    /// application's reducer or view.
     /// The application's own theme file (`<id>.toml` beside `theme.toml`)
     /// layers over the shared theme once the application has declared its id
     /// ([`crate::app_identity`]), which `DesktopApplicationIdentity` does.
@@ -507,6 +519,10 @@ impl ThemeIntegration {
     pub fn boot_with(config: ThemeIntegrationConfig) -> (Self, Task<ThemeEvent>) {
         let delivery = read_env_text_scale(|key| (config.env)(key));
         let mut runtime = ThemeRuntime::new(config.probe, config.initial_os_mode);
+        // The service's own first load has a newer generation and replaces this.
+        if config.probe == ProbeOverride::None {
+            let _ = runtime.accept(super::ThemeLoadOp::new(&config.paths, 0).execute());
+        }
         let _ = runtime.set_application_text_scale(config.application_text_scale);
         let _ = runtime.set_platform_text_scale(delivery.scale());
         // A configured feed may already carry application overrides.
@@ -976,4 +992,29 @@ fn watched_desktop_fonts() -> DesktopFontFeed {
             files,
         ));
     DesktopFontFeed::with_backend(files)
+}
+
+#[cfg(test)]
+mod first_frame_tests {
+    use super::*;
+
+    #[test]
+    fn the_session_scheme_is_the_first_mode() {
+        assert_eq!(initial_mode(Some("light")), EnzThemeMode::Light);
+        assert_eq!(initial_mode(Some("dark")), EnzThemeMode::Dark);
+        assert_eq!(initial_mode(None), EnzThemeMode::Dark);
+    }
+
+    #[test]
+    fn boot_reads_the_theme_file() {
+        let dir = std::env::temp_dir().join(format!("enzui-first-frame-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("enzui")).unwrap();
+        std::fs::write(dir.join("enzui/theme.toml"), "version = 1\nmode = \"light\"\n").unwrap();
+        let paths = ThemePaths::new(Some(dir.clone()), Vec::<std::path::PathBuf>::new(), None::<std::path::PathBuf>);
+        let config = ThemeIntegrationConfig::injected(paths, Arc::new(FsBackend), ProbeOverride::None, EnzThemeMode::Dark);
+        let (themes, _) = ThemeIntegration::boot_with(config);
+        let mode = themes.theme().mode();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(mode, EnzThemeMode::Light);
+    }
 }
