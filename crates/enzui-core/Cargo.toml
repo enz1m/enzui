@@ -140,7 +140,7 @@ enzui-test-support = { workspace = true }
 # compile staged sync/rename and parent sync to their plain filesystem
 # operations with no test hook.
 enzui-security = { workspace = true, features = ["fault-injection", "secret-observer"] }
-iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c809382e2c828ef5ffd80cddf070d6d149d9bcc5", version = "0.15.0-dev", default-features = false, features = [
+iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "206c8fbd30e02e5807621c6d8b27bf8a740f5105", version = "0.15.0-dev", default-features = false, features = [
     "tiny-skia",
     "x11",
     "wayland",
@@ -148,7 +148,7 @@ iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c80938
 # `collect::frame`'s unit tests build a `responsive` view to prove the
 # size argument reaches layout. `iced_widget` does not depend on this crate, so
 # there is no dependency cycle.
-iced_widget = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c809382e2c828ef5ffd80cddf070d6d149d9bcc5", version = "0.15.0-dev" }
+iced_widget = { git = "https://github.com/enz1m/enzim-iced.git", rev = "206c8fbd30e02e5807621c6d8b27bf8a740f5105", version = "0.15.0-dev" }
 
 [[test]]
 name = "desktop_notification_portal"
