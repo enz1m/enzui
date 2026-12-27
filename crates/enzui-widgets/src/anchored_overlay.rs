@@ -338,6 +338,9 @@ impl<'a, Message> Widget<Message, iced::Theme, iced::Renderer> for AnchoredOverl
 
     fn diff(&mut self, tree: &mut widget::Tree) {
         let expected = self.child_count();
+        if self.popup.is_none() && tree.children.len() > 1 {
+            crate::tap_guard::closed();
+        }
 
         let mut children: Vec<&mut Element<'a, Message>> = match self.popup.as_mut() {
             Some(popup) => vec![&mut self.content, popup],

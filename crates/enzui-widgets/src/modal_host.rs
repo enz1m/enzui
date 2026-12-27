@@ -737,6 +737,9 @@ where
         // and a tree built this frame holds nothing yet, so a dialog restored
         // with the window appears without motion.
         self.opening.set(tree.children.len() == 1);
+        if !self.active && tree.children.len() > 1 {
+            crate::tap_guard::closed();
+        }
         self.child.as_widget_mut().diff(tree);
     }
 
@@ -789,6 +792,12 @@ where
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &iced::Rectangle,
     ) {
+        if self.active {
+            crate::tap_guard::note(event);
+        } else if crate::tap_guard::drops(event) {
+            shell.capture_event();
+            return;
+        }
         // The child goes first, so a control inside the dialog that owns
         // Escape (an open combo box list) keeps it.
         self.child

@@ -283,6 +283,7 @@ impl<'a, 'b, Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme
         renderer: &iced::Renderer,
         shell: &mut Shell<'_, Message>,
     ) {
+        crate::tap_guard::note(event);
         self.popup.as_widget_mut().update(
             self.tree,
             event,

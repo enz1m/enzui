@@ -1378,6 +1378,7 @@ pub mod qr;
 pub mod responsive;
 pub(crate) mod surface_edge;
 pub mod table;
+mod tap_guard;
 pub mod text;
 
 /// The `portal-dbus` feature must be **off by default**.
