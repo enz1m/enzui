@@ -179,7 +179,7 @@ impl<'a, Message: 'a> FadeTooltip<'a, Message> {
             reduced_motion: None,
             delay: Duration::ZERO,
             overflow: None,
-            insets: Padding::ZERO,
+            insets: Padding::new(12.0),
             bubble_slot: None,
         }
     }
@@ -215,7 +215,7 @@ impl<'a, Message: 'a> FadeTooltip<'a, Message> {
 
     /// Keep the bubble this far inside the window's edges, for a window with a
     /// transparent margin around its content (the shadow of a floating panel).
-    /// Negative and non-finite sides count as zero, the default.
+    /// Defaults to 12 px and gives way when the bubble needs the space.
     /// [`Position::FollowCursor`] ignores it.
     pub fn insets(mut self, insets: impl Into<Padding>) -> Self {
         self.insets = insets.into();
@@ -635,11 +635,20 @@ impl<'a, 'b, Message> crate::overlay_adapter::LegacyOverlay<Message, iced::Theme
                         enzui_core::placement::place_at_point(point, node.size(), viewport, gap);
                     (resolved.bounds, true)
                 } else {
-                    let resolved = tooltip_placement(position, gap).insets(insets).resolve(
-                        anchor,
-                        node.size(),
-                        viewport,
-                    );
+                    let placement = tooltip_placement(position, gap);
+                    let full = placement.resolve(anchor, node.size(), viewport);
+                    let inset = placement.insets(insets).resolve(anchor, node.size(), viewport);
+                    let resolved = if inset.side == full.side
+                        && !inset.occluded
+                        && node.size().width + insets.left.max(0.0) + insets.right.max(0.0)
+                            <= viewport.width
+                        && node.size().height + insets.top.max(0.0) + insets.bottom.max(0.0)
+                            <= viewport.height
+                    {
+                        inset
+                    } else {
+                        full
+                    };
                     (resolved.bounds, !resolved.occluded && !resolved.shrunk)
                 };
                 let fits = fits && crate::anchored_overlay::fits_within(viewport, placed);
