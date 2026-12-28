@@ -520,7 +520,7 @@ fn resolve(archive: &Path) -> Result<Input, ArchiveError> {
 /// A stored path and the metadata available without extracting its contents.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchiveEntry {
-    /// Untrusted path as stored, never a destination for filesystem writes.
+    /// Untrusted path without trailing directory slashes, never a destination for writes.
     pub path: PathBuf,
     /// Whether this header represents a directory.
     pub directory: bool,
@@ -573,6 +573,12 @@ pub fn list(
         entries.push(ArchiveEntry {
             path: if input.format.is_stream() {
                 PathBuf::from(&input.base)
+            } else if entry.kind == native::Kind::Directory {
+                let mut bytes = entry.path.into_os_string().into_vec();
+                while bytes.len() > 1 && bytes.last() == Some(&b'/') {
+                    bytes.pop();
+                }
+                OsString::from_vec(bytes).into()
             } else {
                 entry.path
             },

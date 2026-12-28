@@ -143,3 +143,14 @@ fn publication_refuses_a_folder_planted_at_the_staging_name() {
         case.listing()
     );
 }
+
+#[test]
+fn listed_directory_names_omit_the_trailing_slash() {
+    require_libarchive();
+    let entries = list(&fixture("safe.tar.bz2"), 100, &|| false).unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.directory && entry.path.as_os_str() == "empty")
+    );
+}
