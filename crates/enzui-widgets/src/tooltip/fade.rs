@@ -179,7 +179,7 @@ impl<'a, Message: 'a> FadeTooltip<'a, Message> {
             reduced_motion: None,
             delay: Duration::ZERO,
             overflow: None,
-            insets: Padding::ZERO,
+            insets: Padding::new(12.0),
             bubble_slot: None,
         }
     }
@@ -215,7 +215,7 @@ impl<'a, Message: 'a> FadeTooltip<'a, Message> {
 
     /// Keep the bubble this far inside the window's edges, for a window with a
     /// transparent margin around its content (the shadow of a floating panel).
-    /// Negative and non-finite sides count as zero, the default.
+    /// Defaults to 12 px. Negative and non-finite sides count as zero.
     /// [`Position::FollowCursor`] ignores it.
     pub fn insets(mut self, insets: impl Into<Padding>) -> Self {
         self.insets = insets.into();
