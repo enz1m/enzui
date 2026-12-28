@@ -617,6 +617,20 @@ impl DownloadQueue {
         }
     }
 
+    /// Removes a failed record from history without changing other downloads.
+    pub fn remove_failed(&mut self, id: DownloadId) -> bool {
+        let Some(index) = self.index_of(id) else {
+            return false;
+        };
+        if self.downloads[index].phase != Phase::Failed {
+            return false;
+        }
+        self.downloads.remove(index);
+        self.completion_order.retain(|candidate| *candidate != id);
+        self.rebuild_indices();
+        true
+    }
+
     /// The state of one download, if tracked.
     #[must_use]
     pub fn get(&self, id: DownloadId) -> Option<&Download> {

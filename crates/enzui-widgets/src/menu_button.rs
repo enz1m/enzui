@@ -976,22 +976,13 @@ impl<'a, Message: Clone + 'a> EnzMenuButton<'a, Message> {
 
             let mut btn = focus_button_maybe_with(
                 container(
-                    // The label keeps clear of the chevron, so a long one is cut
-                    // instead of pushing the chevron out.
-                    iced::widget::Stack::new()
-                        .push(
-                            container(menu_label)
-                                .padding(Padding::ZERO.right(
-                                    8.0 + enzui_theme::text_scale::ui_px(CHEVRON_ICON_SIZE),
-                                )),
-                        )
-                        .push(
-                            container(chevron.into_element::<Message>())
-                                .width(Length::Fill)
-                                .height(Length::Fill)
-                                .align_x(iced::Alignment::End)
-                                .align_y(iced::Alignment::Center),
-                        ),
+                    row![
+                        menu_label,
+                        container(chevron.into_element::<Message>())
+                            .width(enzui_theme::text_scale::ui_px(CHEVRON_ICON_SIZE)),
+                    ]
+                    .spacing(8.0)
+                    .align_y(iced::Alignment::Center),
                 )
                 .padding(
                     Padding::ZERO
