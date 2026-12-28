@@ -18,7 +18,8 @@
 //!
 //! Ids default to the accessible label and namespace; use explicit ids for
 //! repeated labels or identities that must survive renaming. [`on_context`](EnzListRowSurface::on_context)
-//! adds a row-sized context target and reports the window-space press point.
+//! adds a row-sized context target and reports the press point or the focused
+//! row's lower left corner for Menu and Shift+F10.
 //! Its accessible affordance needs a derived or explicitly pinned context id.
 //! [`crate::sidebar_row`] provides a constrained icon-and-label row builder.
 
@@ -307,6 +308,7 @@ where
         on_activate_with_modifiers: None,
         on_activate_with_point: None,
         on_context: None,
+        on_keyboard_context: None,
         context_label: None,
         context_identity: ContextIdentity::Derive,
         inert: false,
@@ -360,6 +362,7 @@ where
         on_activate_with_modifiers: None,
         on_activate_with_point: None,
         on_context: None,
+        on_keyboard_context: None,
         context_label: None,
         context_identity: ContextIdentity::Derive,
         inert: true,
@@ -421,6 +424,7 @@ pub struct EnzListRowSurface<'a, Message> {
     on_activate_with_point: Option<PointActivation<'a, Message>>,
 
     on_context: Option<Box<dyn Fn(iced::Point) -> Message + 'a>>,
+    on_keyboard_context: Option<Box<dyn Fn(iced::Point) -> Message + 'a>>,
 
     context_label: Option<String>,
 
@@ -759,6 +763,13 @@ where
     /// the caller. Unset composes no context target.
     pub fn on_context(mut self, f: impl Fn(iced::Point) -> Message + 'a) -> Self {
         self.on_context = Some(Box::new(f));
+        self
+    }
+
+    /// Override the row's [`Self::on_context`] callback for Menu and Shift+F10.
+    /// The anchor is the row's lower left corner in window coordinates.
+    pub fn on_keyboard_context(mut self, f: impl Fn(iced::Point) -> Message + 'a) -> Self {
+        self.on_keyboard_context = Some(Box::new(f));
         self
     }
 
@@ -1139,6 +1150,9 @@ where
                     // The target defaults to Fill, which would capture the pane below this row.
                     .height(Length::Shrink);
 
+                if let Some(invoke) = w.on_keyboard_context {
+                    target = target.on_keyboard_context(invoke);
+                }
                 let context_id = match w.context_identity {
                     ContextIdentity::Pinned(id) => id,
                     ContextIdentity::Derive => owner.as_ref().map(|o| o.id(ROW_CONTEXT_ROLE)),

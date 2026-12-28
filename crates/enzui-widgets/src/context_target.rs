@@ -1,4 +1,4 @@
-//! Transparent right-click capture surface with optional routed context-menu actions.
+//! Transparent pointer and keyboard context-menu surface with optional routed context-menu actions.
 //!
 //! Width and height default to Fill, and the resolved frame is the hit region.
 //! The child updates first; a captured pointer event suppresses this target's
@@ -6,7 +6,8 @@
 //! retaining ordinary child behavior.
 //!
 //! Callbacks receive logical window coordinates: the pointer position for a
-//! right-button press, or the frame centre for a routed request. Translation
+//! right-button press, the lower left corner for Shift+F10 or Menu on a focused button,
+//! or the frame centre for a routed request. Translation
 //! comes from the last overlay traversal, so ancestors must delegate overlays;
 //! a scroll and press in one event batch can use the preceding translation.
 //! Mount the menu host at the page root to use these points directly.
@@ -43,6 +44,7 @@ where
     EnzContextTarget {
         child: child.into(),
         on_right_click: Box::new(on_right_click),
+        on_keyboard: None,
         width: Length::Fill,
         height: Length::Fill,
         enabled: true,
@@ -67,6 +69,7 @@ where
 pub struct EnzContextTarget<'a, Message> {
     child: Element<'a, Message>,
     on_right_click: Box<dyn Fn(Point) -> Message + 'a>,
+    on_keyboard: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     width: Length,
     height: Length,
     enabled: bool,
@@ -75,6 +78,13 @@ pub struct EnzContextTarget<'a, Message> {
 }
 
 impl<'a, Message> EnzContextTarget<'a, Message> {
+    /// Override the point callback for Menu and Shift+F10 on a focused child.
+    /// The point is the lower left corner in window coordinates.
+    pub fn on_keyboard_context(mut self, f: impl Fn(Point) -> Message + 'a) -> Self {
+        self.on_keyboard = Some(Box::new(f));
+        self
+    }
+
     /// Set the capture-frame width; defaults to [`Length::Fill`].
     /// Shrink uses the child's measured width; parent layout limits still apply.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
@@ -215,6 +225,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for EnzContextTarget<
 
         if shell.is_event_captured() {
             return;
+        }
+
+        if let Event::Keyboard(key @ iced::keyboard::Event::KeyPressed { repeat: false, .. }) =
+            event
+            && enzui_core::context_menu::opens_context_menu(key)
+            && crate::focus_button::any_focused_in(&tree.children[0])
+        {
+            let translation = tree.state.downcast_ref::<State>().translation;
+            let at = to_window(
+                layout.bounds().position() + Vector::new(0.0, layout.bounds().height),
+                translation,
+            );
+            let invoke = self.on_keyboard.as_ref().unwrap_or(&self.on_right_click);
+            shell.publish(invoke(at));
+            shell.capture_event();
         }
 
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) = event {
