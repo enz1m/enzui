@@ -474,45 +474,28 @@ impl ExtractProgress {
     }
 }
 
-/// Extracts the archive into a new folder named after it in the request's
-/// destination, never replacing anything there.
-///
-/// # Errors
-///
-/// See [`ArchiveError`]; on any error nothing is published.
-pub fn extract(
-    request: &ExtractRequest,
-    progress: &ExtractProgress,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<ExtractReport, ArchiveError> {
-    let name = request
-        .archive
-        .file_name()
-        .ok_or(ArchiveError::Unsupported)?;
+struct Input {
+    set: volumes::VolumeSet,
+    format: ArchiveFormat,
+    base: OsString,
+    volumes: Vec<PathBuf>,
+}
+
+fn resolve(archive: &Path) -> Result<Input, ArchiveError> {
+    let name = archive.file_name().ok_or(ArchiveError::Unsupported)?;
     let mut set = volumes::parse(name.as_bytes());
     let (format, suffix) =
         ArchiveFormat::from_suffix(&set.base_name).ok_or(ArchiveError::Unsupported)?;
     if !capabilities().reads(format) {
         return Err(ArchiveError::CodecUnavailable(format));
     }
-    let dir = request.archive.parent().unwrap_or_else(|| Path::new("."));
+    let dir = archive.parent().unwrap_or_else(|| Path::new("."));
     let volumes = set.resolve(dir)?;
     for volume in &volumes {
         if !fs::metadata(volume)?.is_file() {
             return Err(ArchiveError::Unsupported);
         }
     }
-    let sizes: Vec<u64> = volumes
-        .iter()
-        .map(|volume| fs::metadata(volume).map(|metadata| metadata.len()))
-        .collect::<io::Result<_>>()?;
-    progress
-        .0
-        .input
-        .store(sizes.iter().sum(), Ordering::Relaxed);
-    // Byte splits are equal-sized but for the last: a full-sized last part
-    // means more were expected.
-    let full_tail = set.is_joined() && sizes.first() == sizes.last();
     if let Some(magic) = format.stream_magic() {
         let mut head = vec![0; magic.len()];
         io::Read::read_exact(&mut File::open(&volumes[0])?, &mut head)
@@ -526,6 +509,112 @@ pub fn extract(
 
     let stem = &set.base_name[..set.base_name.len() - suffix];
     let base = OsString::from_vec(stem.to_vec());
+    Ok(Input {
+        set,
+        format,
+        base,
+        volumes,
+    })
+}
+
+/// A stored path and the metadata available without extracting its contents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveEntry {
+    /// Untrusted path as stored, never a destination for filesystem writes.
+    pub path: PathBuf,
+    /// Whether this header represents a directory.
+    pub directory: bool,
+    /// Uncompressed byte count when the header supplies one.
+    pub size: Option<u64>,
+}
+
+/// Reads at most `limit` headers in archive order without creating files.
+///
+/// # Errors
+///
+/// Returns an error for unreadable or encrypted headers, encrypted entries,
+/// or cancellation between headers. File contents are not validated.
+pub fn list(
+    archive: &Path,
+    limit: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+    if cancelled() {
+        return Err(ArchiveError::Cancelled);
+    }
+    let input = resolve(archive)?;
+    let classify = |error: native::NativeError| {
+        let lower = error.message.to_ascii_lowercase();
+        if lower.contains("passphrase") || lower.contains("encrypt") || lower.contains("password") {
+            ArchiveError::PasswordRequired
+        } else {
+            ArchiveError::Corrupt(error.message)
+        }
+    };
+    let mut reader = native::Reader::open(
+        &input.volumes,
+        input.set.is_joined(),
+        input.format.reader(),
+        input.format.filter(),
+        None,
+    )
+    .map_err(classify)?;
+    let mut entries = Vec::new();
+    while entries.len() < limit {
+        if cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+        let Some(entry) = reader.next().map_err(classify)? else {
+            break;
+        };
+        if entry.encrypted {
+            return Err(ArchiveError::PasswordRequired);
+        }
+        entries.push(ArchiveEntry {
+            path: if input.format.is_stream() {
+                PathBuf::from(&input.base)
+            } else {
+                entry.path
+            },
+            directory: entry.kind == native::Kind::Directory,
+            size: entry.size,
+        });
+    }
+    if cancelled() {
+        return Err(ArchiveError::Cancelled);
+    }
+    Ok(entries)
+}
+
+/// Extracts the archive into a new folder named after it in the request's
+/// destination, never replacing anything there.
+///
+/// # Errors
+///
+/// See [`ArchiveError`]; on any error nothing is published.
+pub fn extract(
+    request: &ExtractRequest,
+    progress: &ExtractProgress,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ExtractReport, ArchiveError> {
+    let Input {
+        set,
+        format,
+        base,
+        volumes,
+    } = resolve(&request.archive)?;
+    let dir = request.archive.parent().unwrap_or_else(|| Path::new("."));
+    let sizes: Vec<u64> = volumes
+        .iter()
+        .map(|volume| fs::metadata(volume).map(|metadata| metadata.len()))
+        .collect::<io::Result<_>>()?;
+    progress
+        .0
+        .input
+        .store(sizes.iter().sum(), Ordering::Relaxed);
+    // Byte splits are equal-sized but for the last: a full-sized last part
+    // means more were expected.
+    let full_tail = set.is_joined() && sizes.first() == sizes.last();
     let staging = Staging::create(&request.destination, &base)?;
     let mut run = Run {
         request,
