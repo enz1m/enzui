@@ -374,13 +374,14 @@ impl<'a, Message> EnzSchedule<'a, Message> {
 
     fn frame(&self, bounds: Rectangle, scroll: f32) -> ScheduleFrame {
         let config = self.effective_config();
-        ScheduleFrame::resolve(
+        ScheduleFrame::resolve_with_title_size(
             bounds,
             &config,
             &self.columns,
             &self.blocks,
             self.now,
             scroll,
+            self.tokens.unwrap_or_default().block_title_size,
         )
     }
 

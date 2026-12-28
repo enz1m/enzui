@@ -305,7 +305,7 @@ pub const LANE_GAP_PX: f32 = 2.0;
 ///
 /// Cascaded chips use this width, capped to the usable column width and floored
 /// to one pixel. Later chips overlap earlier ones.
-pub const MIN_LANE_WIDTH_PX: f32 = 56.0;
+pub const MIN_LANE_WIDTH_PX: f32 = 32.0;
 
 /// Preferred horizontal indent between cascaded lanes, clamped at the column edge.
 pub const CASCADE_INDENT_PX: f32 = 12.0;
@@ -491,6 +491,26 @@ impl ScheduleFrame {
         now: Option<ScheduleNow>,
         scroll: f32,
     ) -> Self {
+        Self::resolve_with_title_size(
+            bounds,
+            config,
+            columns,
+            blocks,
+            now,
+            scroll,
+            super::ScheduleTokens::default().block_title_size,
+        )
+    }
+
+    pub(super) fn resolve_with_title_size(
+        bounds: Rectangle,
+        config: &ScheduleConfig,
+        columns: &[ScheduleColumn],
+        blocks: &[ScheduleBlock],
+        now: Option<ScheduleNow>,
+        scroll: f32,
+        title_size: f32,
+    ) -> Self {
         let column_count = columns.len().max(1);
 
         let header_h = sane_len(config.header_height).min(bounds.height);
@@ -625,7 +645,17 @@ impl ScheduleFrame {
             })
         });
 
-        let timed_events = to_timed_segments(blocks, column_count);
+        let mut timed_events = to_timed_segments(blocks, column_count);
+        // Allocate lanes using the painted intervals, keeping the source times for editing.
+        let minimum = ((line_box(title_size) + 4.0) / ppm).ceil() as i32;
+        for event in &mut timed_events {
+            if event.start_minute >= vs && event.start_minute < ve {
+                event.end_minute = event
+                    .end_minute
+                    .max(event.start_minute.saturating_add(minimum).min(ve));
+                event.start_minute = event.start_minute.min(ve.saturating_sub(minimum).max(vs));
+            }
+        }
         let laid = layout_overlaps(&timed_events);
         let mut block_geometry = Vec::with_capacity(laid.len());
         for l in &laid {
@@ -1010,6 +1040,9 @@ fn to_timed_segments(blocks: &[ScheduleBlock], column_count: usize) -> Vec<Sched
             } else {
                 24 * 60
             };
+            if column != b.column && end == 0 {
+                continue;
+            }
             out.push(ScheduleEvent {
                 id: b.id,
                 column,
