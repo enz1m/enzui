@@ -46,6 +46,8 @@ pub const MAX_FILTER_TOTAL_BYTES: usize = 64 * 1024;
 pub enum ChooserLimit {
     /// The dialog title exceeded [`MAX_TITLE_BYTES`].
     Title,
+    /// The confirmation label exceeded [`MAX_TITLE_BYTES`].
+    AcceptLabel,
     /// The suggested name exceeded [`MAX_CURRENT_NAME_BYTES`].
     CurrentName,
     /// The starting folder exceeded [`MAX_CURRENT_FOLDER_BYTES`].
@@ -67,7 +69,7 @@ impl ChooserLimit {
     #[must_use]
     pub fn limit(self) -> usize {
         match self {
-            Self::Title => MAX_TITLE_BYTES,
+            Self::Title | Self::AcceptLabel => MAX_TITLE_BYTES,
             Self::CurrentName => MAX_CURRENT_NAME_BYTES,
             Self::CurrentFolder => MAX_CURRENT_FOLDER_BYTES,
             Self::FilterCount => MAX_FILTERS,
@@ -83,6 +85,7 @@ impl ChooserLimit {
     pub fn describe(self) -> &'static str {
         match self {
             Self::Title => "chooser title over its byte limit",
+            Self::AcceptLabel => "confirmation label over its byte limit",
             Self::CurrentName => "suggested name over its byte limit",
             Self::CurrentFolder => "starting folder over its byte limit",
             Self::FilterCount => "too many filters",
@@ -263,6 +266,7 @@ impl FileFilter {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChooserOptions {
     title: Option<String>,
+    accept_label: Option<String>,
     filters: Vec<FileFilter>,
     current_filter: Option<FileFilter>,
     current_folder: Option<PathBuf>,
@@ -297,6 +301,24 @@ impl ChooserOptions {
         }
         self.title = Some(title);
         self
+    }
+
+    /// Sets the confirmation button text. Blank labels use the operation default.
+    #[must_use]
+    pub fn accept_label(mut self, label: impl Into<String>) -> Self {
+        let label = label.into();
+        if label.len() > MAX_TITLE_BYTES {
+            self.refuse(ChooserLimit::AcceptLabel);
+        } else {
+            self.accept_label = (!label.trim().is_empty()).then_some(label);
+        }
+        self
+    }
+
+    /// The custom confirmation button text, if set.
+    #[must_use]
+    pub fn accept_label_str(&self) -> Option<&str> {
+        self.accept_label.as_deref()
     }
 
     /// Adds a non-empty filter to the file-type dropdown.
@@ -456,6 +478,7 @@ impl ChooserOptions {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.title.is_none()
+            && self.accept_label.is_none()
             && self.filters.is_empty()
             && self.current_filter.is_none()
             && self.current_folder.is_none()

@@ -422,6 +422,9 @@ impl DbusBackend {
         chooser: &ChooserOptions,
         member: &str,
     ) {
+        if let Some(label) = chooser.accept_label_str() {
+            options.insert("accept_label", Value::from(label.to_owned()));
+        }
         let filters = chooser.wire_filters();
         if !filters.is_empty() {
             options.insert("filters", Value::from(filters));

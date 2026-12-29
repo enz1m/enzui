@@ -103,6 +103,7 @@ type Listing = (u64, PathBuf, Result<Vec<FileEntry>, String>);
 pub struct FallbackChooser {
     operation: PortalOperation,
     title: String,
+    accept_label: Option<String>,
     filters: Vec<FileFilter>,
     filter_index: usize,
     directory: PathBuf,
@@ -169,6 +170,7 @@ impl FallbackChooser {
         let mut chooser = Self {
             operation,
             title,
+            accept_label: options.accept_label_str().map(str::to_owned),
             filters,
             filter_index,
             directory: directory.clone(),
@@ -487,6 +489,9 @@ impl FallbackChooser {
     fn accept_label(&self) -> String {
         if self.confirm_replace {
             return text("enzui-file-chooser-replace");
+        }
+        if let Some(label) = &self.accept_label {
+            return label.clone();
         }
         text(match self.operation {
             PortalOperation::OpenFile | PortalOperation::OpenMultiple => "enzui-file-chooser-open",
