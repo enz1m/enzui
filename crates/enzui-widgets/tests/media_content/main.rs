@@ -29,6 +29,7 @@ pub mod corner_probe;
 mod glyph_selection_scrolled;
 #[path = "../common/honest_frame_driver.rs"]
 pub mod honest_frame_driver;
+mod progress_bar;
 
 #[path = "../common/scratch.rs"]
 pub mod scratch;

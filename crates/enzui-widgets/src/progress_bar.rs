@@ -9,7 +9,9 @@
 //! duration instead of jumping. A bar that stands for work under way
 //! ([`EnzProgressBar::busy`]) also sweeps a soft highlight along its filled
 //! part while it is between empty and full, so a bar waiting on slow work
-//! still reads as alive, as Windows progress bars do; a bar that shows a
+//! still reads as alive, as Windows progress bars do. Before the first
+//! progress, or without a sample, a segment runs along the whole track
+//! instead, so the bar is never empty while work runs. A bar that shows a
 //! level (usage, a meter, how much was read or watched) stays still between
 //! values and asks for no frames. Reduced motion, or
 //! [`EnzProgressBar::animated`]`(false)`, keeps both still.
@@ -225,7 +227,8 @@ impl EnzProgressBar {
 
     /// Whether the bar stands for work under way, such as a running transfer:
     /// a highlight then sweeps along the fill while it is between empty and
-    /// full. Default `false`, for a bar that shows a level; the sweep keeps
+    /// full, and a segment runs along the track while the bar is empty or has
+    /// no sample. Default `false`, for a bar that shows a level; the sweep keeps
     /// the render lane presenting every frame, so leave it off for bars that
     /// stay on screen at rest.
     pub fn busy(mut self, busy: bool) -> Self {
@@ -408,9 +411,21 @@ impl EnzProgressBar {
         };
 
         let bar_style_tokens = pinned_tokens;
-        let sweeping = self.animated && self.busy && value > 0.0 && value < 1.0;
+        // Nothing to fill yet: the track itself shows that work runs.
+        let running = self.animated && self.busy && value <= 0.0;
+        let sweeping = running || self.animated && self.busy && value < 1.0;
         let animated = self.animated;
-        let bar: Element<'a, Message> = if unsampled {
+        let fill_color = move |theme: &iced::Theme| {
+            fill_override.unwrap_or_else(|| match fill_role {
+                Some(role) => role(&crate::theme_lookup::palette(theme)),
+                None => bar_style_tokens
+                    .unwrap_or_else(|| {
+                        crate::theme_lookup::resolve(theme, ProgressBarTokens::from_palette)
+                    })
+                    .fill_for_tone(tone),
+            })
+        };
+        let bar: Element<'a, Message> = if unsampled && !running {
             unsampled_track(height, radius, pinned_tokens)
         } else {
             let painted = std::rc::Rc::new(std::cell::Cell::new(value));
@@ -425,13 +440,9 @@ impl EnzProgressBar {
                     let tokens = bar_style_tokens.unwrap_or_else(|| {
                         crate::theme_lookup::resolve(theme, ProgressBarTokens::from_palette)
                     });
-                    let fill = fill_override.unwrap_or_else(|| match fill_role {
-                        Some(role) => role(&crate::theme_lookup::palette(theme)),
-                        None => tokens.fill_for_tone(tone),
-                    });
                     Style {
                         background: tokens.track.into(),
-                        bar: fill.into(),
+                        bar: fill_color(theme).into(),
                         border: iced::Border {
                             radius: radius.into(),
                             ..iced::Border::default()
@@ -446,6 +457,7 @@ impl EnzProgressBar {
                 painted,
                 gliding,
                 sweeping,
+                segment: running.then(|| Box::new(fill_color) as SegmentColor),
                 radius,
             })
         };
@@ -531,8 +543,12 @@ struct Sheen<'a, Message> {
     /// Whether the fill below is gliding: the band rests until it lands.
     gliding: std::rc::Rc<std::cell::Cell<bool>>,
     sweeping: bool,
+    /// The colour of a segment that runs along the whole track instead.
+    segment: Option<SegmentColor>,
     radius: f32,
 }
+
+type SegmentColor = Box<dyn Fn(&iced::Theme) -> Color>;
 
 /// A track and its fill, gliding to a new value.
 struct Fill {
@@ -702,24 +718,36 @@ struct SheenState {
 }
 
 /// Where the band is in the pass at `now`: `0` entering the fill, `1` past
-/// it, `None` resting between passes.
-fn sheen_travel(epoch: iced::time::Instant, now: iced::time::Instant) -> Option<f32> {
+/// it, `None` resting between passes. A pass takes `share` of the period.
+fn sheen_travel(epoch: iced::time::Instant, now: iced::time::Instant, share: f32) -> Option<f32> {
     let phase =
         (now.saturating_duration_since(epoch).as_secs_f32() % SHEEN_PERIOD_S) / SHEEN_PERIOD_S;
-    // The pass crosses the fill in the first two thirds of the period and
-    // rests for the last third.
-    let travel = phase / SHEEN_TRAVEL;
+    let travel = phase / share;
     (travel < 1.0).then_some(travel)
 }
 
-/// The share of the period the band spends crossing the fill.
+/// The share of the period the band spends crossing the fill; it rests for
+/// the remaining third. A segment never rests, for the bar would be empty.
 const SHEEN_TRAVEL: f32 = 0.66;
 
 impl<Message> Sheen<'_, Message> {
+    fn travel_share(&self) -> f32 {
+        if self.segment.is_some() {
+            1.0
+        } else {
+            SHEEN_TRAVEL
+        }
+    }
+
     /// The fill, the band's width and how far the band travels across it.
     fn geometry(&self, bounds: iced::Rectangle) -> (iced::Rectangle, f32, f32) {
+        let share = if self.segment.is_some() {
+            1.0
+        } else {
+            self.painted.get()
+        };
         let fill = iced::Rectangle {
-            width: bounds.width * self.painted.get(),
+            width: bounds.width * share,
             ..bounds
         };
         let band = (bounds.width * SHEEN_BAND).max(24.0);
@@ -804,7 +832,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for S
         let period = iced::time::Duration::from_secs_f32(SHEEN_PERIOD_S);
         let elapsed = now.saturating_duration_since(epoch).as_secs_f32();
         let pass_start = epoch + period.mul_f32((elapsed / SHEEN_PERIOD_S).floor());
-        let Some(travel) = sheen_travel(epoch, *now) else {
+        let Some(travel) = sheen_travel(epoch, *now, self.travel_share()) else {
             // Resting: nothing moves until the next pass begins.
             shell.schedule_redraw_at(pass_start + period);
             return;
@@ -815,7 +843,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for S
         }
         let node = state.node;
         shell.publish_track(Self::track(node, travel * distance));
-        let pass_end = pass_start + period.mul_f32(SHEEN_TRAVEL);
+        let pass_end = pass_start + period.mul_f32(self.travel_share());
         let remaining = pass_end.saturating_duration_since(*now);
         if !remaining.is_zero() {
             shell.publish_track_animation(iced::advanced::renderer::TrackAnimation {
@@ -862,23 +890,40 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for S
             return;
         };
         let (fill, band, distance) = self.geometry(layout.bounds());
-        if reduced || fill.width <= 1.0 {
+        if fill.width <= 1.0 || reduced && self.segment.is_none() {
             return;
         }
         // Resting, the band waits where the next pass starts: left of the
         // fill and clipped away, but recorded, so that pass moves it by track
         // from its first frame.
-        let travel = sheen_travel(epoch, now).unwrap_or(0.0);
-        let dark = crate::theme_lookup::palette(theme).is_dark();
-        let peak = iced::Color::from_rgba(1.0, 1.0, 1.0, if dark { 0.22 } else { 0.38 });
-        let clear = iced::Color { a: 0.0, ..peak };
-        let gradient = iced::gradient::Linear::new(std::f32::consts::FRAC_PI_2)
-            .add_stop(0.0, clear)
-            .add_stop(0.5, peak)
-            .add_stop(1.0, clear);
+        // Reduced motion holds a segment in the middle of the track.
+        let travel = if reduced {
+            0.5
+        } else {
+            sheen_travel(epoch, now, self.travel_share()).unwrap_or(0.0)
+        };
+        let paint = if let Some(color) = &self.segment {
+            iced::Background::Color(color(theme))
+        } else {
+            let dark = crate::theme_lookup::palette(theme).is_dark();
+            let peak = iced::Color::from_rgba(1.0, 1.0, 1.0, if dark { 0.22 } else { 0.38 });
+            let clear = iced::Color { a: 0.0, ..peak };
+            iced::Background::Gradient(
+                iced::gradient::Linear::new(std::f32::consts::FRAC_PI_2)
+                    .add_stop(0.0, clear)
+                    .add_stop(0.5, peak)
+                    .add_stop(1.0, clear)
+                    .into(),
+            )
+        };
         // The band is painted where the pass starts and moved to where it is:
         // the same paint a replay moves along the pass.
-        renderer.with_layer(fill, |renderer| {
+        let corners = if self.segment.is_some() {
+            self.radius
+        } else {
+            0.0
+        };
+        renderer.with_layer_rounded(fill, corners.into(), |renderer| {
             renderer.with_motion(
                 state.node,
                 iced::Vector::new(travel * distance, 0.0),
@@ -896,7 +941,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for S
                             },
                             ..iced::advanced::renderer::Quad::default()
                         },
-                        iced::Background::Gradient(gradient.into()),
+                        paint,
                     );
                 },
             );
