@@ -9,7 +9,10 @@
 //! animation-enabled default; startup and live events remain distinct so a
 //! delayed snapshot cannot overwrite a newer change.
 
-use super::{ProbeOverride, ReducedMotionSource, ThemeLoad, ThemePaths, ThemeRuntime, ThemeStatus};
+use super::{
+    ProbeOverride, ReducedMotionSource, ThemeLoad, ThemeLoadOp, ThemePaths, ThemeRuntime,
+    ThemeStatus,
+};
 use crate::file_watch::{FileWatchBackend, FsBackend};
 use crate::font_preferences::{
     DesktopFontBackend, DesktopFontFeed, FontFeedStatus, FontPreferenceEvent,
@@ -37,6 +40,9 @@ pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(120);
 // A timeout does not release a probe slot while its worker lease remains alive.
 pub(crate) const MIN_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+// How long an application's start may wait for the look of its first frame.
+const FIRST_LOOK: Duration = Duration::from_millis(200);
 
 /// Whether the framework owns the application's theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,12 +486,64 @@ fn publish_reduced_motion(reduced: bool) {
     }
 }
 
+// Both are read at the same time, away from this thread: a file in the home
+// directory or the portal may hang.
+fn read_first_look(shared: &mut SharedState) {
+    let begun = std::time::Instant::now();
+    let op = ThemeLoadOp::new(&shared.config.paths, 0);
+    let (send, file) = std::sync::mpsc::channel();
+    let reading = std::thread::Builder::new()
+        .name(String::from("enzui-first-look"))
+        .spawn(move || drop(send.send(op.execute())));
+    crate::desktop_settings::wait_ready(FIRST_LOOK);
+    let settings = crate::desktop_settings::current();
+    if let Some(dark) = settings.dark {
+        let mode = if dark {
+            EnzThemeMode::Dark
+        } else {
+            EnzThemeMode::Light
+        };
+        let _ = shared.runtime.set_os_mode(mode);
+    }
+    apply_desktop(shared, &settings);
+    if reading.is_ok()
+        && let Ok(load) = file.recv_timeout(FIRST_LOOK.saturating_sub(begun.elapsed()))
+    {
+        shared.runtime.accept(load);
+        let _ = text_scale::publish(shared.runtime.text_scale());
+    }
+}
+
+fn apply_desktop(shared: &mut SharedState, settings: &crate::desktop_settings::DesktopSettings) {
+    shared
+        .runtime
+        .set_desktop_document(settings.shared_theme.clone());
+    let _ = text_scale::publish(shared.runtime.text_scale());
+    let _ = shared.runtime.set_platform_accent(settings.accent);
+    let high_contrast = settings.high_contrast();
+    let _ = shared
+        .runtime
+        .set_platform_high_contrast(high_contrast.unwrap_or(false));
+    if let Some(owner) = &shared.material {
+        let mut preferences = enzui_theme::material::PreferenceSet::NOTHING;
+        preferences.increased_contrast = high_contrast;
+        let _ = owner.publish_system(preferences);
+    }
+    // A session text scale (the environment) outranks the
+    // desktop setting within the platform layer.
+    if shared.text_scale_delivery.scale().is_none() {
+        let scale = settings.text_scale.map(|factor| TextScale::admit(factor).0);
+        let _ = shared.runtime.set_platform_text_scale(scale);
+        let _ = text_scale::publish(shared.runtime.text_scale());
+    }
+}
+
 impl ThemeIntegration {
     /// Boot with the default shared-XDG policy.
     ///
-    /// The resolved theme is available immediately (the compiled default until
-    /// the service delivers the first file load); platform snapshots are
-    /// returned as tasks and do not block the application's reducer or view.
+    /// Waits briefly for the desktop's settings and the theme file, so that the
+    /// first frame already has the user's colours. What arrives later than
+    /// that is delivered as an event; until then the compiled default stands.
     /// The application's own theme file (`<id>.toml` beside `theme.toml`)
     /// layers over the shared theme once the application has declared its id
     /// ([`crate::app_identity`]), which `DesktopApplicationIdentity` does.
@@ -545,6 +603,7 @@ impl ThemeIntegration {
             // Owning the store means an application's own preference feed,
             // started later, supersedes this one.
             shared.material = Some(enzui_theme::material::install_policy_owner());
+            read_first_look(&mut shared);
         }
         publish_reduced_motion(shared.runtime.reduced_motion());
         let mut tasks = vec![shared.fonts.renderer_sync(shared.runtime.theme())];
@@ -634,27 +693,7 @@ impl ThemeIntegration {
                 shared.watch_error = diagnostic;
             }
             ThemeEvent::Desktop(settings) => {
-                shared
-                    .runtime
-                    .set_desktop_document(settings.shared_theme.clone());
-                let _ = text_scale::publish(shared.runtime.text_scale());
-                let _ = shared.runtime.set_platform_accent(settings.accent);
-                let high_contrast = settings.high_contrast();
-                let _ = shared
-                    .runtime
-                    .set_platform_high_contrast(high_contrast.unwrap_or(false));
-                if let Some(owner) = &shared.material {
-                    let mut preferences = enzui_theme::material::PreferenceSet::NOTHING;
-                    preferences.increased_contrast = high_contrast;
-                    let _ = owner.publish_system(preferences);
-                }
-                // A session text scale (the environment) outranks the
-                // desktop setting within the platform layer.
-                if shared.text_scale_delivery.scale().is_none() {
-                    let scale = settings.text_scale.map(|factor| TextScale::admit(factor).0);
-                    let _ = shared.runtime.set_platform_text_scale(scale);
-                    let _ = text_scale::publish(shared.runtime.text_scale());
-                }
+                apply_desktop(shared, &settings);
             }
         }
         publish_reduced_motion(shared.runtime.reduced_motion());

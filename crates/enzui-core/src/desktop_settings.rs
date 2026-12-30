@@ -22,6 +22,7 @@
 //! | setting | GTK `settings.ini` | Settings portal | effect |
 //! |---|---|---|---|
 //! | middle-click paste | `gtk-enable-primary-paste` | `org.gnome.desktop.interface` `gtk-enable-primary-paste` | [`iced_core::clipboard::set_primary_paste_enabled`] |
+//! | light or dark | - | `org.freedesktop.appearance` `color-scheme` | the mode an app starts in; iced reports later changes |
 //! | accent colour | - | `org.freedesktop.appearance` `accent-color` | the theme's accent, below an explicit `palette.accent` in the theme file; GNOME's stock blue counts as unset |
 //! | text size | - | `org.gnome.desktop.interface` `text-scaling-factor` | the theme's platform text scale, below the theme file and an in-app choice |
 //! | window buttons | `gtk-decoration-layout` | `org.gnome.desktop.wm.preferences` `button-layout` | [`button_layout`]: window control order and side |
@@ -42,7 +43,7 @@
 //! own widgets; `ThemeIntegration` adds the resolved reduced motion.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Condvar, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 /// The settings a desktop publishes; `None` means it did not say.
@@ -50,6 +51,8 @@ use std::time::Duration;
 pub struct DesktopSettings {
     /// Whether a middle click pastes the primary selection.
     pub primary_paste: Option<bool>,
+    /// Whether the desktop asks for dark (`true`) or light apps.
+    pub dark: Option<bool>,
     /// The user's accent colour.
     pub accent: Option<iced_core::Color>,
     /// The text size factor ("Large Text" is 1.25).
@@ -175,6 +178,7 @@ impl DesktopSettings {
     pub fn or(self, lower: Self) -> Self {
         Self {
             primary_paste: self.primary_paste.or(lower.primary_paste),
+            dark: self.dark.or(lower.dark),
             accent: self.accent.or(lower.accent),
             text_scale: self.text_scale.or(lower.text_scale),
             button_layout: self.button_layout.or(lower.button_layout),
@@ -476,6 +480,7 @@ pub fn subscription() -> iced_futures::Subscription<DesktopSettings> {
 pub const READY_TIMEOUT: Duration = Duration::from_secs(2);
 
 static STARTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+static SETTLED: Condvar = Condvar::new();
 static READY: Mutex<Readiness> = Mutex::new(Readiness {
     ready: false,
     waiters: Vec::new(),
@@ -521,6 +526,7 @@ fn started() -> bool {
 
 fn mark_ready() {
     Readiness::settle(&READY);
+    SETTLED.notify_all();
 }
 
 /// Whether [`current`] holds the desktop's values: the first read finished,
@@ -535,6 +541,14 @@ pub fn is_ready() -> bool {
 /// reader started, so a missing or stalled portal cannot hold it.
 pub fn ready() -> impl std::future::Future<Output = ()> + Send + 'static {
     Readiness::wait(&READY, started())
+}
+
+/// Blocks until [`is_ready`] holds, at most for `limit`.
+pub(crate) fn wait_ready(limit: Duration) {
+    if started() {
+        let ready = READY.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = SETTLED.wait_timeout_while(ready, limit, |state| !state.ready);
+    }
 }
 
 /// Starts the background reader: settings files once, then (with
@@ -655,7 +669,7 @@ mod portal {
     use crate::theme_file::{MAX_THEME_FILE_BYTES, PORTAL_KEY, PORTAL_NAMESPACE, ThemeDocument};
 
     /// The `(namespace, key)` pairs this module reads.
-    pub(super) const KEYS: [(&str, &str); 18] = [
+    pub(super) const KEYS: [(&str, &str); 19] = [
         ("org.gnome.desktop.interface", "gtk-enable-primary-paste"),
         ("org.gnome.desktop.interface", "text-scaling-factor"),
         ("org.gnome.desktop.interface", "overlay-scrolling"),
@@ -670,6 +684,7 @@ mod portal {
         ("org.gnome.desktop.peripherals.mouse", "double-click"),
         ("org.gnome.desktop.peripherals.mouse", "drag-threshold"),
         ("org.gnome.desktop.wm.preferences", "button-layout"),
+        ("org.freedesktop.appearance", "color-scheme"),
         ("org.freedesktop.appearance", "accent-color"),
         (KDE, "DoubleClickInterval"),
         (KDE, "StartDragDist"),
@@ -753,6 +768,14 @@ mod portal {
             ("org.freedesktop.appearance", "contrast") => {
                 // `1` asks for more contrast, `0` states no preference.
                 settings.contrast = count().map(|contrast| contrast == 1);
+            }
+            ("org.freedesktop.appearance", "color-scheme") => {
+                // `0` states no preference.
+                settings.dark = match count() {
+                    Some(1) => Some(true),
+                    Some(2) => Some(false),
+                    _ => None,
+                };
             }
             ("org.gnome.desktop.a11y.interface", "high-contrast") => {
                 settings.desktop_high_contrast = boolean();
