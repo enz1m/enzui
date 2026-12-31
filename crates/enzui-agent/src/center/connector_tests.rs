@@ -16,5 +16,6 @@ pub(super) fn invocation_named(invocation_id: &Uuid, function_id: &str) -> Invoc
         },
         deadline_unix_ms: 0,
         idempotency_key: None,
+        approved_subject: None,
     }
 }

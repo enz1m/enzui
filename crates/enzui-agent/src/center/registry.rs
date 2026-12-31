@@ -15,8 +15,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::center::protocol::{
-    AppMetadata, AppRegistration, DEFAULT_RESULT_BYTES, FunctionDescriptor, Invocation,
-    MAX_RESULT_BYTES,
+    AppMetadata, AppRegistration, DEFAULT_RESULT_BYTES, DESCRIBE_CAPABILITY, FunctionDescriptor,
+    Invocation, MAX_RESULT_BYTES,
 };
 pub use crate::center::protocol::{ConsentScope, FunctionRisk};
 
@@ -357,6 +357,7 @@ impl FunctionSpec {
     }
 }
 
+type Describe<M> = Box<dyn Fn(Box<M>) -> M + Send + Sync>;
 type Mapper<M> = Arc<dyn Fn(Value) -> Result<M, ()> + Send + Sync>;
 
 /// A registered function: its wire descriptor plus a mapping from validated
@@ -413,6 +414,7 @@ impl<M: 'static> AppFunction<M> {
 pub struct AppFunctionRegistry<M> {
     functions: Vec<AppFunction<M>>,
     ids: BTreeSet<String>,
+    describe: Option<Describe<M>>,
 }
 
 impl<M: 'static> Default for AppFunctionRegistry<M> {
@@ -428,6 +430,7 @@ impl<M: 'static> AppFunctionRegistry<M> {
         Self {
             functions: Vec::new(),
             ids: BTreeSet::new(),
+            describe: None,
         }
     }
 
@@ -544,6 +547,59 @@ impl<M: 'static> AppFunctionRegistry<M> {
         (function.map)(invocation.arguments.clone()).map_err(|()| DispatchError::Arguments {
             id: invocation.function_id.clone(),
         })
+    }
+
+    /// Lets the broker ask what a call of these registered functions would
+    /// change before it asks the person. Name every function that changes or
+    /// deletes an item the agent picked by id, and no other: the broker starts
+    /// the app to ask.
+    ///
+    /// The call in question is decoded exactly like the call itself and handed
+    /// to `wrap`. The app completes the wrapped message with
+    /// [`Subject::answer`](super::Subject::answer) and changes nothing, or
+    /// fails it. While it still reads its data, the failure code is
+    /// [`LOADING`](super::LOADING).
+    ///
+    /// # Errors
+    /// [`RegistryError::InvalidId`] for a function that is not registered.
+    pub fn describe_subjects(
+        &mut self,
+        functions: &[&str],
+        wrap: impl Fn(Box<M>) -> M + Send + Sync + 'static,
+    ) -> Result<(), RegistryError> {
+        for id in functions {
+            let function = self
+                .functions
+                .iter_mut()
+                .find(|function| function.descriptor.id == *id)
+                .ok_or_else(|| RegistryError::InvalidId {
+                    id: (*id).to_owned(),
+                })?;
+            let capabilities = &mut function.descriptor.required_capabilities;
+            if !capabilities.iter().any(|c| c == DESCRIBE_CAPABILITY) {
+                capabilities.push(DESCRIBE_CAPABILITY.to_owned());
+            }
+        }
+        self.describe = Some(Box::new(wrap));
+        Ok(())
+    }
+
+    /// Maps a call the broker asks about to the app's description message.
+    pub(super) fn dispatch_description(&self, invocation: &Invocation) -> Result<M, DispatchError> {
+        let describes = self
+            .descriptor(&invocation.function_id)
+            .is_some_and(|function| {
+                function
+                    .required_capabilities
+                    .iter()
+                    .any(|c| c == DESCRIBE_CAPABILITY)
+            });
+        match &self.describe {
+            Some(wrap) if describes => self.dispatch(invocation).map(|call| wrap(Box::new(call))),
+            _ => Err(DispatchError::UnknownFunction {
+                id: invocation.function_id.clone(),
+            }),
+        }
     }
 }
 

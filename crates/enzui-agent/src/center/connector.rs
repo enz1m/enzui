@@ -138,6 +138,9 @@ pub enum ConnectorEvent {
     /// The daemon dispatched a call. The app should open it in its
     /// [`crate::center::InvocationTable`] and answer with invocation events.
     Invoke(Box<Invocation>),
+    /// The daemon asked what a call would change. The app answers like a call,
+    /// with a [`Subject`](crate::center::Subject), and changes nothing.
+    Describe(Box<Invocation>),
     /// The daemon asked to cancel an in-flight invocation.
     Cancel {
         /// The invocation to cancel.
@@ -943,9 +946,11 @@ fn register_authenticated<S: std::io::Read + std::io::Write>(
                 )))
             }
         }
-        BrokerToApp::Invoke { .. } | BrokerToApp::Cancel { .. } => Err(SetupError::Transient(
-            "unexpected pre-registration frame".into(),
-        )),
+        BrokerToApp::Invoke { .. } | BrokerToApp::Describe { .. } | BrokerToApp::Cancel { .. } => {
+            Err(SetupError::Transient(
+                "unexpected pre-registration frame".into(),
+            ))
+        }
     }
 }
 
@@ -1026,6 +1031,9 @@ fn read_inbound(stream: &mut UnixStream, reports: bool) -> Result<Inbound, WireE
             Inbound::Broker(BrokerToApp::RegistrationRejected { message })
         }
         BrokerToAppV3::Invoke { invocation } => Inbound::Broker(BrokerToApp::Invoke { invocation }),
+        BrokerToAppV3::Describe { invocation } => {
+            Inbound::Broker(BrokerToApp::Describe { invocation })
+        }
         BrokerToAppV3::Cancel {
             invocation_id,
             reason,
@@ -1077,7 +1085,14 @@ fn reader_loop(
                     return;
                 }
             }
-            Ok(Inbound::Broker(BrokerToApp::Invoke { invocation })) => {
+            Ok(Inbound::Broker(
+                frame @ (BrokerToApp::Invoke { .. } | BrokerToApp::Describe { .. }),
+            )) => {
+                let (invocation, describes) = match frame {
+                    BrokerToApp::Describe { invocation } => (invocation, true),
+                    BrokerToApp::Invoke { invocation } => (invocation, false),
+                    _ => return,
+                };
                 let invocation_id = invocation.invocation_id.clone();
                 // Bind before the app can see the invocation, so an immediate
                 // answer is already bound to this session.
@@ -1090,8 +1105,12 @@ fn reader_loop(
                     );
                     continue;
                 }
-                shared.commits().record(&invocation, scope.generation);
-                let event = ConnectorEvent::Invoke(Box::new(invocation));
+                let event = if describes {
+                    ConnectorEvent::Describe(Box::new(invocation))
+                } else {
+                    shared.commits().record(&invocation, scope.generation);
+                    ConnectorEvent::Invoke(Box::new(invocation))
+                };
                 match event_tx.try_send(event) {
                     Ok(()) => {}
                     Err(TrySendError::Full(_)) => {

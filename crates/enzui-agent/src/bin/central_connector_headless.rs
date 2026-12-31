@@ -450,6 +450,8 @@ fn run(connector: &CentralConnector, registry: &AppFunctionRegistry<AppMessage>)
                     *invocation,
                 );
             }
+            // None of the functions here declares that it can describe a call.
+            Ok(ConnectorEvent::Describe(_)) => {}
             Ok(ConnectorEvent::Cancel {
                 invocation_id,
                 reason,

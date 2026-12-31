@@ -39,6 +39,7 @@ use crate::center::iced_consumer::{ConnectorEvents, connector_subscription};
 use crate::center::lifecycle::{EmitDecision, InvocationTable};
 use crate::center::protocol::{AppMetadata, Invocation, InvocationEvent, Uuid};
 use crate::center::registry::{AppFunctionRegistry, DispatchError, RegistryError};
+use crate::center::subject::{LOADING, Subject};
 
 /// Environment override for the app credential path.
 pub const CREDENTIAL_ENV: &str = "ENZUI_CENTER_CREDENTIAL";
@@ -198,6 +199,7 @@ pub struct CenterCall {
     function_id: String,
     generation: u64,
     reference: CallRef,
+    approved_subject: Option<String>,
 }
 
 impl CenterCall {
@@ -211,6 +213,30 @@ impl CenterCall {
     #[must_use]
     pub fn function_id(&self) -> &str {
         &self.function_id
+    }
+
+    /// The version of the [`Subject`] the person approved this call for, or
+    /// `None` when nobody was shown one.
+    #[must_use]
+    pub fn approved_subject(&self) -> Option<&str> {
+        self.approved_subject.as_deref()
+    }
+
+    /// Checks that the item is still the one the person approved this call
+    /// for. Call it in the turn that makes the change, with a `subject` built
+    /// from the app's current data. It is not built for a call that showed the
+    /// person no item.
+    ///
+    /// # Errors
+    /// The failure to answer the call with, when the item changed or is gone.
+    pub fn confirm(
+        &self,
+        subject: impl FnOnce() -> Result<Subject, CenterFailure>,
+    ) -> Result<(), CenterFailure> {
+        match self.approved_subject() {
+            Some(approved) => subject()?.confirm(Some(approved)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -349,6 +375,7 @@ pub fn test_invocation(function_id: &str, arguments: Value) -> Invocation {
         },
         deadline_unix_ms: 0,
         idempotency_key: None,
+        approved_subject: None,
     }
 }
 
@@ -676,7 +703,14 @@ impl<C: 'static> CenterHost<C> {
             ConnectorEvent::Registered => self.status = CenterStatus::Registered,
             ConnectorEvent::Invoke(invocation) => {
                 return CenterUpdate {
-                    turn: self.admit(*invocation),
+                    turn: self.admit(*invocation, false),
+                    ended,
+                    reported: Vec::new(),
+                };
+            }
+            ConnectorEvent::Describe(invocation) => {
+                return CenterUpdate {
+                    turn: self.admit(*invocation, true),
                     ended,
                     reported: Vec::new(),
                 };
@@ -874,14 +908,15 @@ impl<C: 'static> CenterHost<C> {
         }
     }
 
-    fn admit(&mut self, invocation: Invocation) -> CenterTurn<C> {
+    fn admit(&mut self, mut invocation: Invocation, describes: bool) -> CenterTurn<C> {
         let invocation_id = invocation.invocation_id.clone();
         if self.table.open(&invocation_id).is_err() {
             // A replayed dispatch of a live id: the first one is answered.
             return CenterTurn::Handled;
         }
         if !self.admitting {
-            return self.refuse(invocation_id, "unavailable", "the app is shutting down");
+            let code = if describes { LOADING } else { "unavailable" };
+            return self.refuse(invocation_id, code, "the app is shutting down");
         }
         let deadline = (invocation.deadline_unix_ms != 0)
             .then(|| UNIX_EPOCH + Duration::from_millis(invocation.deadline_unix_ms));
@@ -891,6 +926,9 @@ impl<C: 'static> CenterHost<C> {
                 "deadline_exceeded",
                 "the call's deadline passed before it was admitted",
             );
+        }
+        if describes {
+            invocation.idempotency_key = None;
         }
         // Keys are the caller's own: another agent's key never reaches this
         // caller's results, and a key reused with other arguments is refused
@@ -924,7 +962,11 @@ impl<C: 'static> CenterHost<C> {
             });
             return CenterTurn::Handled;
         }
-        let message = match self.registry.dispatch(&invocation) {
+        let message = match if describes {
+            self.registry.dispatch_description(&invocation)
+        } else {
+            self.registry.dispatch(&invocation)
+        } {
             Ok(message) => message,
             Err(DispatchError::UnknownFunction { .. }) => {
                 return self.refuse(invocation_id, "unknown_function", "no such function");
@@ -936,6 +978,7 @@ impl<C: 'static> CenterHost<C> {
         let max_result_bytes = self
             .registry
             .descriptor(&invocation.function_id)
+            .filter(|_| !describes)
             .map_or(crate::center::protocol::DEFAULT_RESULT_BYTES, |d| {
                 d.max_result_bytes
             });
@@ -960,6 +1003,7 @@ impl<C: 'static> CenterHost<C> {
                 function_id: invocation.function_id,
                 generation: self.generation,
                 reference,
+                approved_subject: invocation.approved_subject,
             },
             message,
         )

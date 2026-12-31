@@ -337,6 +337,10 @@ pub enum AppToBroker {
     },
 }
 
+/// The capability of a function whose calls the app can describe before the
+/// person is asked about them.
+pub const DESCRIBE_CAPABILITY: &str = "consent.describe";
+
 /// Daemon → app: registration outcome, then invocation dispatch and cancel.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -351,6 +355,12 @@ pub enum BrokerToApp {
     /// Run a function.
     Invoke {
         /// The call to run.
+        invocation: Invocation,
+    },
+    /// Say what a call would change, and change nothing. Sent only for a
+    /// function that declares [`DESCRIBE_CAPABILITY`].
+    Describe {
+        /// The call in question.
         invocation: Invocation,
     },
     /// Stop a running call.
@@ -419,6 +429,12 @@ pub enum BrokerToAppV3 {
         /// The call to run.
         invocation: Invocation,
     },
+    /// Say what a call would change, and change nothing. Sent only for a
+    /// function that declares [`DESCRIBE_CAPABILITY`].
+    Describe {
+        /// The call in question.
+        invocation: Invocation,
+    },
     /// Stop a running call.
     Cancel {
         /// The call to stop.
@@ -464,6 +480,10 @@ pub struct Invocation {
     pub deadline_unix_ms: u64,
     /// The caller's key for deduplicating retries, if any.
     pub idempotency_key: Option<String>,
+    /// The version of the item description the person approved, for an app
+    /// that describes its items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_subject: Option<String>,
 }
 
 /// One transition an app reports for an invocation. Only `completed`, `failed`,

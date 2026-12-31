@@ -48,6 +48,7 @@ fn invocation(function_id: &str, arguments: Value) -> Invocation {
         },
         deadline_unix_ms: 0,
         idempotency_key: None,
+        approved_subject: None,
     }
 }
 
@@ -91,6 +92,77 @@ fn an_outbox_that_overflows_ends_the_sessions_calls() {
             .all(|end| end.reason == EndReason::Disconnected)
     );
     assert_eq!(host.live_calls(), 0);
+}
+
+/// The person approves what the app described. The approved call names that
+/// description, and the item having changed since then refuses it.
+#[test]
+fn a_call_approved_for_another_state_of_the_item_is_refused() {
+    use crate::center::{Subject, SubjectLabel, TARGET_CHANGED};
+
+    #[derive(Debug)]
+    enum Ask {
+        Echo(String),
+        Describe(Box<Ask>),
+    }
+    let spec = FunctionSpec::new(
+        "delete",
+        "Delete",
+        "Deletes a note.",
+        json!({"type": "object"}),
+        json!({"type": "object"}),
+        FunctionRisk::Destructive,
+        vec![ConsentScope::Once],
+    );
+    let mut registry =
+        AppFunctionRegistry::from_functions([AppFunction::typed(spec, |input: Echo| {
+            Ask::Echo(input.text)
+        })
+        .expect("valid spec")])
+        .expect("valid registry");
+    registry
+        .describe_subjects(&["delete"], Ask::Describe)
+        .expect("described");
+    let mut host = CenterHost::offline(registry);
+    let subject = |note: &str| Subject::new("note-7").quote(SubjectLabel::Item, note);
+
+    let turn = host
+        .receive_with_ends(ConnectorEvent::Describe(Box::new(invocation(
+            "delete",
+            json!({"text": "note-7"}),
+        ))))
+        .turn;
+    let CenterTurn::Call(call, Ask::Describe(described)) = turn else {
+        panic!("the app is asked to describe the call");
+    };
+    assert!(matches!(*described, Ask::Echo(id) if id == "note-7"));
+    host.complete(call, subject("Milk").answer());
+    let version = host
+        .take_sent()
+        .into_iter()
+        .find_map(|event| match event {
+            InvocationEvent::Completed { result, .. } => {
+                result["version"].as_str().map(str::to_owned)
+            }
+            _ => None,
+        })
+        .expect("a described version");
+
+    let mut approved = invocation("delete", json!({"text": "note-7"}));
+    approved.approved_subject = Some(version);
+    let turn = host
+        .receive_with_ends(ConnectorEvent::Invoke(Box::new(approved)))
+        .turn;
+    let CenterTurn::Call(call, _) = turn else {
+        panic!("the approved call arrives");
+    };
+    assert_eq!(subject("Milk").confirm(call.approved_subject()), Ok(()));
+    assert_eq!(
+        subject("Tax papers")
+            .confirm(call.approved_subject())
+            .map_err(|failure| failure.code),
+        Err(TARGET_CHANGED)
+    );
 }
 
 fn keyed(caller: &str, text: &str) -> Invocation {

@@ -51,6 +51,7 @@ pub mod lifecycle;
 pub(crate) mod peer;
 pub mod registry;
 pub mod review;
+pub mod subject;
 #[cfg(feature = "task-host")]
 pub mod task_host;
 pub(crate) mod unix_connect;
@@ -82,6 +83,7 @@ pub use protocol::{
 pub use registry::{
     AppFunction, AppFunctionRegistry, DispatchError, FunctionSpec, RegistryError, object_schema,
 };
+pub use subject::{LOADING, Subject, SubjectLabel, TARGET_CHANGED};
 
 /// Why the connector could not be configured or started.
 #[derive(Debug)]
