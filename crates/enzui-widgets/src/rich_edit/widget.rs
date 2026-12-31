@@ -454,6 +454,7 @@ pub fn enz_rich_edit_builder<'a, Message: Clone + 'a>(
         on_action: std::rc::Rc::new(on_action),
         editor_height: AreaHeight::Fixed(DEFAULT_EDITOR_HEIGHT),
         editor_id: None,
+        on_paste: None,
         font_family: None,
         font_role: FontRole::Ui,
         text_size: None,
@@ -483,6 +484,7 @@ pub struct EnzRichEdit<'a, Message: Clone + 'a> {
     on_action: std::rc::Rc<dyn Fn(RichEditAction) -> Message + 'a>,
     editor_height: AreaHeight,
     editor_id: Option<iced::advanced::widget::Id>,
+    on_paste: Option<Message>,
     font_family: Option<FontFamily>,
     font_role: FontRole,
     text_size: Option<f32>,
@@ -626,6 +628,14 @@ impl<'a, Message: Clone + 'a> EnzRichEdit<'a, Message> {
         self
     }
 
+    /// Notify before the focused editor requests native text paste, so the host
+    /// can take a picture from the clipboard.
+    /// See [`EnzTextArea::on_paste`](crate::text_area::EnzTextArea::on_paste).
+    pub fn on_paste(mut self, message: Message) -> Self {
+        self.on_paste = Some(message);
+        self
+    }
+
     /// Prepend a caller-owned control to the toolbar row, ahead of the style
     /// toggles.
     pub fn toolbar_leading(mut self, element: impl Into<Element<'a, Message>>) -> Self {
@@ -719,6 +729,10 @@ impl<'a, Message: Clone + 'a> EnzRichEdit<'a, Message> {
         };
         let editor = match self.editor_id {
             Some(id) => editor.id(id),
+            None => editor,
+        };
+        let editor = match self.on_paste {
+            Some(message) => editor.on_paste(message),
             None => editor,
         };
         let editor = match self
