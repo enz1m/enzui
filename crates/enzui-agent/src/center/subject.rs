@@ -82,6 +82,9 @@ pub enum SubjectLabel {
     Replaces,
     /// Where the item moves.
     MoveTo,
+    /// One sentence for the person, for a call that only opens the item and
+    /// changes nothing in it. The prompt shows it in place of the risk.
+    Opens,
 }
 
 impl SubjectLabel {
@@ -117,6 +120,7 @@ impl SubjectLabel {
             Self::PlaceAfter => "place_after",
             Self::Replaces => "replaces",
             Self::MoveTo => "move_to",
+            Self::Opens => "opens",
         }
     }
 }

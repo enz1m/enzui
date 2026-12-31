@@ -4,7 +4,7 @@
 
 - Paste pictures that another app offers only as JPEG, WebP or BMP. Only PNG was read.
 - Copy from a click or touch when no keyboard is connected. Such copies were refused because no window has keyboard focus then.
-- Let an app name the item an agent wants to change or delete (`AppFunctionRegistry::describe_subjects`, `center::Subject`), so the approval prompt shows its title instead of an id. The approved call is refused when the item changed in the meantime.
+- Let an app name the item an agent wants to change or delete (`AppFunctionRegistry::describe_subjects`, `center::Subject`), so the approval prompt shows its title instead of an id. The approved call is refused when the item changed in the meantime. For a call that only opens the item, `SubjectLabel::Opens` carries the sentence the prompt shows in place of the risk.
 - Move a segment along a busy progress bar that is empty or has no sample, which looked stopped.
 - Open windows in the colours of the desktop at once. They were dark for a moment before light mode and the theme file arrived.
 - `EnzSearchField` results can take their own width (`results_width`), answer the field's arrow and other keys (`on_key`), open on a press (`on_press`) and hold controls whose menus open. The surface has the border and shadow of a menu.
