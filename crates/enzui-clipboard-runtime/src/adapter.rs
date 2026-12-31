@@ -1,6 +1,6 @@
-//! Converts clipboard MIME payloads, errors and optional PNG images.
+//! Converts clipboard MIME payloads, errors and optional images.
 //!
-//! Conversion performs no transport I/O. Untrusted PNG size and dimensions are
+//! Conversion performs no transport I/O. Untrusted image size and dimensions are
 //! checked against [`DecodeLimits`] before allocating pixels.
 
 use std::sync::Arc;
@@ -34,9 +34,20 @@ pub(crate) fn preferences_for(kind: Kind) -> Vec<MimeType> {
         _ => None,
     };
 
-    wanted
+    let mut preferences = wanted
         .map(enzui_clipboard::Kind::preferences)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    #[cfg(feature = "image")]
+    if kind == Kind::Image {
+        preferences.retain(|mime| image_format(mime).is_some());
+    }
+    preferences
+}
+
+#[cfg(feature = "image")]
+fn image_format(mime: &MimeType) -> Option<image::ImageFormat> {
+    image::ImageFormat::from_mime_type(mime.normalized())
+        .filter(image::ImageFormat::reading_enabled)
 }
 
 // The requested kind determines the output variant, regardless of other
@@ -63,7 +74,10 @@ pub(crate) fn map_pasted(
             None => Err(Error::ContentNotAvailable),
         },
         #[cfg(feature = "image")]
-        Kind::Image => decode_image(pasted.bytes(), limits),
+        Kind::Image => {
+            let format = image_format(pasted.mime()).ok_or(Error::ConversionFailure)?;
+            decode_image(pasted.bytes(), format, limits)
+        }
         _ => Err(Error::ContentNotAvailable),
     }
 }
@@ -110,15 +124,18 @@ pub(crate) fn translate(error: &ClipboardError) -> Error {
 // A budget refusal reaches the program as `Error::Unknown` naming the failing
 // limit; malformed or unsupported bytes stay `Error::ConversionFailure`.
 #[cfg(feature = "image")]
-fn decode_image(encoded: &[u8], limits: &DecodeLimits) -> Result<Content, Error> {
-    use image::{ImageDecoder, ImageFormat, ImageReader, Limits};
+fn decode_image(
+    encoded: &[u8],
+    format: image::ImageFormat,
+    limits: &DecodeLimits,
+) -> Result<Content, Error> {
+    use image::{ImageDecoder, ImageReader, Limits};
     use std::io::{BufReader, Cursor};
 
     let encoded_bytes = u64::try_from(encoded.len()).unwrap_or(u64::MAX);
     admit(limits.check_encoded(encoded_bytes))?;
 
-    let mut reader =
-        ImageReader::with_format(BufReader::new(Cursor::new(encoded)), ImageFormat::Png);
+    let mut reader = ImageReader::with_format(BufReader::new(Cursor::new(encoded)), format);
     // The declared size must reach this budget rather than the image crate's
     // generic limit error; `into_decoder` allocates no pixel buffer.
     reader.no_limits();
@@ -137,11 +154,14 @@ fn decode_image(encoded: &[u8], limits: &DecodeLimits) -> Result<Content, Error>
         .set_limits(decoder_limits)
         .map_err(|_| Error::ConversionFailure)?;
 
-    let decoded = image::DynamicImage::from_decoder(decoder)
-        .map_err(|_| Error::ConversionFailure)?
-        .into_rgba8();
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut decoded =
+        image::DynamicImage::from_decoder(decoder).map_err(|_| Error::ConversionFailure)?;
+    decoded.apply_orientation(orientation);
 
-    admit_rgba(decoded, limits)
+    admit_rgba(decoded.into_rgba8(), limits)
 }
 
 // A decoder that yields more bytes than its header's layout is refused here
@@ -203,4 +223,22 @@ fn encode_image(image: &iced_core::clipboard::Image) -> Result<Vec<u8>, Error> {
         .map_err(|_| Error::ConversionFailure)?;
 
     Ok(encoded)
+}
+
+#[cfg(all(test, feature = "image"))]
+#[test]
+fn a_picture_offered_only_as_jpeg_is_pasted() {
+    let offered = ["image/tiff", "image/jpeg"].map(MimeType::new);
+    let mime = enzui_clipboard::mime::negotiate(&preferences_for(Kind::Image), &offered).unwrap();
+    assert_eq!(mime.as_str(), "image/jpeg");
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(8, 4, image::Rgb([200, 40, 40]))
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .unwrap();
+    let pasted = Pasted::new(mime, jpeg.into_inner());
+    let Ok(Content::Image(picture)) = map_pasted(pasted, Kind::Image, &DecodeLimits::DEFAULT)
+    else {
+        panic!("no picture");
+    };
+    assert_eq!((picture.size.width, picture.size.height), (8, 4));
 }

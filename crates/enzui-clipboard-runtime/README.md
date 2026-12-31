@@ -50,8 +50,8 @@ fall back to ordinary `Content::Text`.
 |---|---|---|
 | `wayland` | yes | Wayland window and clipboard backend |
 | `x11` | no | optional X11 backend; other clipboard behavior follows iced |
-| `image` | no | PNG clipboard images, converted to and from iced's RGBA |
+| `image` | no | Clipboard images: reads PNG, JPEG, WebP and BMP into iced's RGBA, writes PNG |
 
-Text, HTML and local file paths work without `image`. PNG dimensions and size
+Text, HTML and local file paths work without `image`. Image dimensions and size
 are checked against `enzui_core::decode_limits` before any pixels are
 allocated.

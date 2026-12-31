@@ -32,14 +32,14 @@ futures = { version = "0.3", default-features = false, features = ["std", "execu
 default = ["wayland"]
 x11 = ["iced_winit/x11"]
 wayland = ["iced_winit/wayland", "iced_winit/wayland-dlopen", "iced_winit/wayland-decorations"]
-# Image support converts between clipboard PNG and iced RGBA.
+# Image support reads PNG, JPEG, WebP and BMP into iced RGBA and writes PNG.
 image = ["dep:image", "iced_core/image", "iced_winit/image"]
 
 [dependencies.image]
 version = "0.25"
 optional = true
 default-features = false
-features = ["png"]
+features = ["png", "jpeg", "webp", "bmp"]
 
 [lints]
 workspace = true
