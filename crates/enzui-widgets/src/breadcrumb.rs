@@ -909,7 +909,7 @@ fn editable_trail_style(theme: &iced::Theme, status: FocusStatus) -> Style {
         border: Border {
             color: border_color,
             width: border_width,
-            radius: EDIT_FIELD_SIZE.tokens().radius.into(),
+            radius: EDIT_FIELD_SIZE.resolve_radius(theme, None).into(),
         },
         ..Style::default()
     }

@@ -80,7 +80,7 @@ pub struct SidebarRowTokens {
     ///
     /// [`SizingTokens::sidebar_row_height`]: enzui_theme::SizingTokens::sidebar_row_height
     pub row_height: f32,
-    /// Row corner radius in px (default 8).
+    /// Row corner radius in px (8 with the default theme).
     pub row_radius: f32,
     /// Horizontal padding inside the row in px (default 8). This insets the
     /// content (icon, label, count) inside the painted pill; the pill
@@ -241,7 +241,10 @@ impl SidebarRowTokens {
             // (34.0), which the generic `row_height` (also 34.0) agrees with.
             // The theme's density, grown with the desktop text size.
             row_height: ui_px(enzui_theme::text_defaults::sizing().sidebar_row_height),
-            row_radius: 8.0,
+            // Midway between the theme's `row` step and the next rounder one.
+            row_radius: (enzui_theme::text_defaults::shape_radius(|shape| shape.row)
+                + enzui_theme::text_defaults::shape_radius(|shape| shape.row.rounder()))
+                / 2.0,
             row_padding_x: 8.0,
             // Adopt the shared row-chrome gutter default rather than
             // re-deriving a sidebar-local number, so a retune of
