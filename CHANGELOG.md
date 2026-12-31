@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Copy from a click or touch when no keyboard is connected. Such copies were refused because no window has keyboard focus then.
 - Let an app name the item an agent wants to change or delete (`AppFunctionRegistry::describe_subjects`, `center::Subject`), so the approval prompt shows its title instead of an id. The approved call is refused when the item changed in the meantime.
 - Move a segment along a busy progress bar that is empty or has no sample, which looked stopped.
 - Open windows in the colours of the desktop at once. They were dark for a moment before light mode and the theme file arrived.

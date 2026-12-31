@@ -43,7 +43,8 @@ pub enum ClipboardError {
         requested: String,
     },
 
-    /// No seat holds keyboard focus with a usable input serial.
+    /// No seat holds keyboard focus with a usable input serial, and no seat
+    /// without a keyboard had a recent press in this application's windows.
     ///
     /// `wl_data_device::set_selection` is only honoured for the focused client
     /// and only with a serial the compositor issued to it. Refusing here is the

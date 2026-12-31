@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::GlobalListContents;
+use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_data_device::{self, WlDataDevice};
 use wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager;
 use wayland_client::protocol::wl_data_offer::{self, WlDataOffer};
@@ -40,8 +41,10 @@ mod primary;
 /// The seat a request applies to.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SeatSelector {
-    /// Write to all focused seats with serials; read from the first focused seat
-    /// with a selection, falling back to the first focused seat. The default selector.
+    /// Write to all focused seats with serials, where a recent press in one of
+    /// the application's windows counts as focus on a seat without a keyboard.
+    /// Read from the first focused seat with a selection, falling back to the
+    /// first focused seat. The default selector.
     #[default]
     Focused,
 
@@ -230,6 +233,12 @@ impl ClaimGroup {
     }
 }
 
+/// Marks the round trip that confirms a claim made without a keyboard.
+struct PressedClaim {
+    seat: u32,
+    source: ObjectId,
+}
+
 struct PendingClaim {
     group: Arc<ClaimGroup>,
     source: ObjectId,
@@ -237,6 +246,10 @@ struct PendingClaim {
     deadline: Instant,
     budget: Duration,
 }
+
+/// How long a press lets its window claim the selection on a seat without a
+/// keyboard. It covers work the press starts, such as encoding an image.
+const PRESS_LIFETIME: Duration = Duration::from_secs(5);
 
 struct Seat {
     global: u32,
@@ -246,6 +259,8 @@ struct Seat {
     device: Option<WlDataDevice>,
     focused_surface: Option<ObjectId>,
     serial: Option<u32>,
+    /// The latest click or touch in one of this application's windows.
+    press: Option<(u32, Instant)>,
     selection: Option<WlDataOffer>,
     selection_mimes: Vec<MimeType>,
     source: Option<WlDataSource>,
@@ -266,7 +281,15 @@ impl Seat {
         }
     }
 
+    /// The serial a selection request may carry now. A seat without a keyboard
+    /// focuses no window, so a recent press in one of ours stands in for focus.
     fn selection_serial(&self) -> Option<u32> {
+        if self.keyboard.is_none() {
+            return self
+                .press
+                .filter(|(_, at)| at.elapsed() < PRESS_LIFETIME)
+                .map(|(serial, _)| serial);
+        }
         self.focused_surface.as_ref()?;
         self.serial
     }
@@ -425,6 +448,18 @@ impl State {
                 deadline,
                 budget: limits.claim_timeout,
             });
+
+            // Selection events go to the client with keyboard focus. Without a
+            // keyboard, a round trip that brings no cancellation confirms.
+            if seat.keyboard.is_none() {
+                self.conn.display().sync(
+                    qh,
+                    PressedClaim {
+                        seat: seat.global,
+                        source: source.id(),
+                    },
+                );
+            }
 
             // Cancellation must identify the old source before clearing the current one.
             if let Some(previous) = seat.source.replace(source)
@@ -744,6 +779,7 @@ impl State {
             device: Some(device),
             focused_surface: None,
             serial: None,
+            press: None,
             selection: None,
             selection_mimes: Vec::new(),
             source: None,
@@ -923,6 +959,24 @@ impl Dispatch<WlDataDeviceManager, ()> for State {
     }
 }
 
+impl Dispatch<WlCallback, PressedClaim> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlCallback,
+        event: wl_callback::Event,
+        data: &PressedClaim,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event
+            && let Some(seat) = state.seat_mut(data.seat)
+            && let Some(claim) = seat.claim.take_if(|claim| claim.source == data.source)
+        {
+            claim.group.confirm();
+        }
+    }
+}
+
 impl Dispatch<WlSeat, u32> for State {
     fn event(
         state: &mut Self,
@@ -1073,6 +1127,7 @@ impl Dispatch<WlPointer, u32> for State {
                 seat.serial = Some(serial);
                 match button_state {
                     wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed) => {
+                        seat.press = Some((serial, Instant::now()));
                         if seat.drag.pointer_grab.is_none()
                             && let Some(surface) = &seat.drag.pointer_surface
                         {
@@ -1117,6 +1172,7 @@ impl Dispatch<WlTouch, u32> for State {
                 id,
                 ..
             } => {
+                seat.press = Some((serial, Instant::now()));
                 let track_touch = seat.drag.touches.len() < 16
                     && !seat.drag.touches.iter().any(|(touch, _, _)| *touch == id);
                 if track_touch {

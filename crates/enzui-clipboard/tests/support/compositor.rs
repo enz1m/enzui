@@ -47,6 +47,8 @@ pub struct Config {
     pub primary: bool,
     /// Advertise `wl_shm`, `xdg_wm_base` and the toplevel drag manager.
     pub drag_window: bool,
+    /// Give the seats a keyboard.
+    pub keyboard: bool,
 }
 
 impl Default for Config {
@@ -57,6 +59,7 @@ impl Default for Config {
             ignored_drag_release_leave: false,
             primary: false,
             drag_window: false,
+            keyboard: true,
         }
     }
 }
@@ -472,6 +475,7 @@ struct Server {
     serial: u32,
     stalling: bool,
     discarding: bool,
+    keyboard: bool,
     startup_stall: Option<StartupStall>,
     startup_stalled: Option<StartupStall>,
     ignored_drag_release_leave: bool,
@@ -761,6 +765,7 @@ fn run(
         serial: 0,
         stalling: false,
         discarding: false,
+        keyboard: config.keyboard,
         startup_stall: config.startup_stall,
         startup_stalled: None,
         ignored_drag_release_leave: config.ignored_drag_release_leave,
@@ -818,7 +823,8 @@ fn run(
                 }
                 Control::PointerGrab { client, reply } => {
                     let serial = server.next_serial();
-                    let sent = server.clients.get(client).is_some_and(|record| {
+                    let sent = server.clients.get_mut(client).is_some_and(|record| {
+                        record.serials.insert(serial);
                         let Some(surface) = record.surfaces.first() else {
                             return false;
                         };
@@ -982,7 +988,9 @@ impl GlobalDispatch<WlSeat, SeatIndex> for Server {
     ) {
         let seat = data_init.init(resource, *data);
 
-        seat.capabilities(Capability::Keyboard | Capability::Pointer);
+        let mut capabilities = Capability::Pointer;
+        capabilities.set(Capability::Keyboard, state.keyboard);
+        seat.capabilities(capabilities);
 
         if seat.version() >= 2 {
             seat.name(format!("seat{}", data.0));
@@ -1189,7 +1197,7 @@ impl Dispatch<WlDataDevice, SeatIndex> for Server {
                 return;
             }
 
-            if !focused || !issued {
+            if (state.keyboard && !focused) || !issued {
                 state.refusals += 1;
                 return;
             }

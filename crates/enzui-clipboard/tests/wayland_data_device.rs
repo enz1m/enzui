@@ -76,6 +76,10 @@ fn main() {
             run: an_unfocused_application_gains_no_monitoring_access,
         },
         Case {
+            name: "without_a_keyboard_a_press_lets_only_its_application_copy",
+            run: without_a_keyboard_a_press_lets_only_its_application_copy,
+        },
+        Case {
             name: "an_unfocused_application_cannot_claim_the_selection",
             run: an_unfocused_application_cannot_claim_the_selection,
         },
@@ -538,6 +542,27 @@ fn an_unfocused_application_gains_no_monitoring_access() {
     assert_eq!(observer.paste_text(), "private to alpha");
 
     observer.quit();
+    alpha.quit();
+}
+
+fn without_a_keyboard_a_press_lets_only_its_application_copy() {
+    let session = Session::with_config(Config {
+        keyboard: false,
+        ..Config::default()
+    });
+    let mut alpha = session.peer("alpha");
+    let mut beta = session.peer("beta");
+    let copy = format!("offer text {}", to_hex(b"pressed"));
+    assert_eq!(alpha.expect_err(&copy), "NotFocused");
+
+    session.compositor.pointer_grab(0);
+    session.compositor.settle(Duration::from_millis(100));
+    alpha.copy_text("pressed");
+    assert_eq!(session.compositor.selection_owner(0), Some(0));
+
+    assert_eq!(beta.expect_err(&copy), "NotFocused");
+    assert_eq!(session.compositor.refused_selections(), 0);
+    beta.quit();
     alpha.quit();
 }
 
