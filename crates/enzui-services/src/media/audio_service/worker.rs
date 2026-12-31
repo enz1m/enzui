@@ -545,7 +545,7 @@ pub(super) struct LivePipeline {
 }
 impl LivePipeline {
     fn shutdown(&self) {
-        let _ = self.pipeline.set_state(gst::State::Null);
+        stop_pipeline(&self.pipeline, &self.bus);
     }
     fn is_terminal(&self) -> bool {
         self.terminal.load(Ordering::Acquire)
@@ -628,6 +628,13 @@ impl std::fmt::Debug for LivePipeline {
 
 pub(super) fn is_cancelled(stop: &AtomicBool, gen_cancel: &AtomicBool) -> bool {
     stop.load(Ordering::Acquire) || gen_cancel.load(Ordering::Acquire)
+}
+
+// Queued messages keep their source elements alive, and those elements hold
+// this bus through a pad probe, so an unflushed bus would leak the pipeline.
+fn stop_pipeline(pipeline: &gst::Pipeline, bus: &gst::Bus) {
+    let _ = pipeline.set_state(gst::State::Null);
+    bus.set_flushing(true);
 }
 
 pub(super) fn build_audio_pipeline(
@@ -860,7 +867,7 @@ pub(super) fn build_audio_pipeline(
     });
 
     if pipeline.set_state(gst::State::Paused).is_err() {
-        let _ = pipeline.set_state(gst::State::Null);
+        stop_pipeline(&pipeline, &bus);
         return Err(backend_error("the audio pipeline would not start"));
     }
 
@@ -868,20 +875,20 @@ pub(super) fn build_audio_pipeline(
         let deadline = Instant::now() + config.preroll_timeout;
         loop {
             if is_cancelled(stop, gen_cancel) {
-                let _ = pipeline.set_state(gst::State::Null);
+                stop_pipeline(&pipeline, &bus);
                 return Err(refused_error("audio pipeline setup cancelled"));
             }
             if let Ok(guard) = cfg_slot.lock()
                 && let Some(result) = &*guard
             {
                 if let Err(e) = result.clone() {
-                    let _ = pipeline.set_state(gst::State::Null);
+                    stop_pipeline(&pipeline, &bus);
                     return Err(e);
                 }
                 break;
             }
             if Instant::now() >= deadline {
-                let _ = pipeline.set_state(gst::State::Null);
+                stop_pipeline(&pipeline, &bus);
                 return Err(refused_error("remote audio source not configured in time"));
             }
             thread::sleep(Duration::from_millis(5));
@@ -892,7 +899,7 @@ pub(super) fn build_audio_pipeline(
         let deadline = Instant::now() + config.preroll_timeout;
         loop {
             if is_cancelled(stop, gen_cancel) {
-                let _ = pipeline.set_state(gst::State::Null);
+                stop_pipeline(&pipeline, &bus);
                 return Err(refused_error("audio pipeline setup cancelled"));
             }
             let (_, current, pending) = pipeline.state(gst::ClockTime::from_mseconds(50));
@@ -905,12 +912,12 @@ pub(super) fn build_audio_pipeline(
                     let glib_err = err.error();
                     let received = payload.as_ref().and_then(PayloadCounter::received);
                     let classified = classify_bus_error(&glib_err, src_name.as_deref(), received);
-                    let _ = pipeline.set_state(gst::State::Null);
+                    stop_pipeline(&pipeline, &bus);
                     return Err(classified);
                 }
             }
             if Instant::now() >= deadline {
-                let _ = pipeline.set_state(gst::State::Null);
+                stop_pipeline(&pipeline, &bus);
                 return Err(backend_error(
                     "audio pipeline did not reach preroll in time",
                 ));
