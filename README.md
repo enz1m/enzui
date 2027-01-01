@@ -191,3 +191,7 @@ Web content lives in the separate `enzui-webkit` project. Its WPE engine and
 The framework is MIT licensed. Bundled icons, fonts, fixtures and native source
 retain their own notices; see [LICENSE](LICENSE) and
 [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Community
+
+Questions, ideas or something to show? Join the [enzimOS forum](https://forum.enzim.dev).
