@@ -366,17 +366,8 @@ pub(super) fn run_stop_transaction(
     evt_tx: &EventSender,
 ) {
     live.reset_stop_debounce();
-    // Seek before changing state: a refused seek must not queue a Stopped bus outcome.
-    if seek_at_confirmed_rate(live, Duration::ZERO).is_err() {
-        evt_tx.send(MediaEvent {
-            generation,
-            kind: MediaEventKind::Error(MediaError {
-                kind: MediaErrorKind::SeekFailed,
-                message: "the audio pipeline refused the stop seek".to_owned(),
-            }),
-        });
-        return;
-    }
+    // A track that is still loading refuses this seek. Ready returns it to the start as well.
+    let _ = seek_at_confirmed_rate(live, Duration::ZERO);
     if live.pipeline.set_state(gst::State::Ready).is_err() {
         evt_tx.send(MediaEvent {
             generation,
