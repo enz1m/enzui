@@ -52,3 +52,28 @@ fn crc32(bytes: &[u8]) -> u32 {
     }
     !crc
 }
+
+#[test]
+fn a_much_larger_jpeg_shrinks_to_the_same_picture_as_a_full_decode() {
+    let photo = image::RgbImage::from_fn(1543, 1121, |x, y| {
+        let wave = |v: u32| u8::try_from((v % 510).abs_diff(255)).unwrap();
+        image::Rgb([wave(x), wave(y), wave(x + y)])
+    });
+    let mut bytes = Vec::new();
+    photo
+        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
+        .unwrap();
+    let small = decode_static_resized(&bytes, &DecodeLimits::DEFAULT, 128, 128, || false).unwrap();
+    let Handle::Rgba { pixels, .. } = &small.handle else {
+        panic!("decoded pixels")
+    };
+    assert_eq!((small.width, small.height), (128, 93));
+    let full = DynamicImage::from(photo).resize(128, 93, image::imageops::FilterType::Lanczos3);
+    let apart = |(a, b): (&u8, &u8)| u64::from(a.abs_diff(*b));
+    let total: u64 = pixels
+        .iter()
+        .zip(full.into_rgba8().as_raw())
+        .map(apart)
+        .sum();
+    assert!(total < 3 * pixels.len() as u64, "{total}");
+}

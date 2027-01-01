@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Shrink large JPEG photos several times faster in `decode_static_resized`. They are decoded at a reduced size instead of in full.
 - Paste pictures that another app offers only as JPEG, WebP or BMP. Only PNG was read.
 - Copy from a click or touch when no keyboard is connected. Such copies were refused because no window has keyboard focus then.
 - Let an app name the item an agent wants to change or delete (`AppFunctionRegistry::describe_subjects`, `center::Subject`), so the approval prompt shows its title instead of an id. The approved call is refused when the item changed in the meantime. For a call that only opens the item, `SubjectLabel::Opens` carries the sentence the prompt shows in place of the risk.

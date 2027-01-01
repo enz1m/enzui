@@ -169,7 +169,8 @@ pub fn decode_static(
 }
 
 /// Decode a static raster and high-quality downsample it to fit within the
-/// requested bounds. Smaller images are never enlarged. This is intended for
+/// requested bounds. Smaller images are never enlarged. A much larger JPEG is
+/// decoded at a reduced size right away. This is intended for
 /// remote icons and thumbnails whose source pixels otherwise rely on a
 /// single GPU bilinear sample at draw time, producing visibly stair-stepped
 /// edges when a large source is reduced into compact UI chrome.
@@ -232,7 +233,13 @@ fn decode_static_inner(
     }
 
     let profile = decoder.icc_profile().ok().flatten();
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| DecodeError::InvalidImage)?;
+    let reduced = target
+        .filter(|_| format == StaticFormat::Jpeg)
+        .and_then(|target| decode_reduced_jpeg(bytes, decoder.dimensions(), orientation, target));
+    let mut image = match reduced {
+        Some(image) => image,
+        None => DynamicImage::from_decoder(decoder).map_err(|_| DecodeError::InvalidImage)?,
+    };
     image.apply_orientation(orientation);
 
     finish_static(
@@ -243,6 +250,63 @@ fn decode_static_inner(
         target,
         profile.as_deref(),
         &cancelled,
+    )
+}
+
+/// Decodes a JPEG at 1/2, 1/4 or 1/8 of its size if that leaves enough pixels
+/// to shrink it to `target` without losing sharpness. `None` leaves the file
+/// to the full decoder.
+fn decode_reduced_jpeg(
+    bytes: &[u8],
+    (width, height): (u32, u32),
+    orientation: Orientation,
+    (max_width, max_height): (u32, u32),
+) -> Option<DynamicImage> {
+    let (max_width, max_height) = if swaps_sides(orientation) {
+        (max_height, max_width)
+    } else {
+        (max_width, max_height)
+    };
+    let shrink = (width.checked_div(max_width)?).max(height.checked_div(max_height)?);
+    if shrink < 3 {
+        return None;
+    }
+    // Fitted to the whole photo, as a reduced size is rounded up.
+    let (w, h) = (u64::from(width), u64::from(height));
+    let (max_w, max_h) = (u64::from(max_width), u64::from(max_height));
+    let fitted = |side: u64, max: u64, of: u64| {
+        u32::try_from(((2 * side * max + of) / (2 * of)).max(1)).ok()
+    };
+    let (fit_width, fit_height) = if w * max_h >= h * max_w {
+        (max_width, fitted(h, max_w, w)?)
+    } else {
+        (fitted(w, max_h, h)?, max_height)
+    };
+    // Half as large again as the result.
+    let wanted = |side: u32| u16::try_from((side * 3).div_ceil(2 * shrink)).ok();
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
+    let (width, height) = decoder.scale(wanted(width)?, wanted(height)?).ok()?;
+    let format = decoder.info()?.pixel_format;
+    let (width, height) = (u32::from(width), u32::from(height));
+    let reduced: DynamicImage = match format {
+        jpeg_decoder::PixelFormat::RGB24 => {
+            image::RgbImage::from_raw(width, height, decoder.decode().ok()?)?.into()
+        }
+        jpeg_decoder::PixelFormat::L8 => {
+            image::GrayImage::from_raw(width, height, decoder.decode().ok()?)?.into()
+        }
+        _ => return None,
+    };
+    Some(reduced.resize_exact(fit_width, fit_height, image::imageops::FilterType::Lanczos3))
+}
+
+fn swaps_sides(orientation: Orientation) -> bool {
+    matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
     )
 }
 
@@ -364,12 +428,10 @@ pub(crate) fn probe_static(
     }
     let (decoder, orientation) = open_static_decoder(bytes, format, limits)?;
     let (width, height) = decoder.dimensions();
-    let size = match orientation {
-        Orientation::Rotate90
-        | Orientation::Rotate270
-        | Orientation::Rotate90FlipH
-        | Orientation::Rotate270FlipH => (height, width),
-        _ => (width, height),
+    let size = if swaps_sides(orientation) {
+        (height, width)
+    } else {
+        (width, height)
     };
     if let Some(refused) = RefusedVerdict::new(limits.check_decoded(size.0, size.1)) {
         return Err(DecodeError::Limit(refused));

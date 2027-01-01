@@ -45,6 +45,8 @@ image = { version = "0.25", default-features = false, features = [
     "webp",
     "bmp",
 ] }
+# `image` always decodes a JPEG in full. This one can decode it at 1/2, 1/4 or 1/8.
+jpeg-decoder = { version = "0.3.2", default-features = false }
 # Dynamic system libcurl + platform OpenSSL on Linux. No bundled C build, HTTP/2,
 # compression, cookies, auth or proxy features are enabled.
 curl = { version = "0.4.50", default-features = false, features = ["ssl"], optional = true }
